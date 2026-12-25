@@ -1,347 +1,199 @@
-# Xournal++
+<div align="center">
+  <img src="ui/pixmaps/zournalpp-logo.png" alt="Zournal++ Logo" width="128" height="128" />
+  <h1>Zournal++</h1>
+  <p><strong>A fast, portable Windows fork of Xournal++ tailored for mathematical PDF annotation, stylus tablets, dynamic themes, multi-file tabs, and seamless LaTeX workflows.</strong></p>
 
-[![Build Status](https://dev.azure.com/xournalpp/xournalpp/_apis/build/status/CI?branchName=master)](https://dev.azure.com/xournalpp/xournalpp/_build/latest?definitionId=1&branchName=master)
-[![Join the chat at https://gitter.im/xournalpp/xournalpp](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/xournalpp/xournalpp?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+  <p>
+    <img src="https://img.shields.io/badge/Status-Primary%20%26%20Recommended-2ea043?style=flat-square" alt="Status: Primary & Recommended" />
+    <img src="https://img.shields.io/badge/Base-Xournal%2B%2B%20v1.3.8-1f6feb?style=flat-square" alt="Base: Xournal++ v1.3.8" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20(Portable%20UCRT64)-0078D4?style=flat-square" alt="Platform: Windows Portable" />
+    <img src="https://img.shields.io/badge/Themes-19%20Dynamic%20Palettes-8957e5?style=flat-square" alt="19 Dynamic Themes" />
+    <img src="https://img.shields.io/badge/License-GPL--2.0--or--later-blue?style=flat-square" alt="License: GPL-2.0-or-later" />
+  </p>
 
-<img src="readme/main.png" width=550px% title="Xournal++ on GNU/Linux"/>
+  <p>
+    <a href="#quick-start">Quick Start</a> •
+    <a href="#visual-showcase">Visual Showcase</a> •
+    <a href="#ecosystem-comparison">Ecosystem Comparison</a> •
+    <a href="docs/WORKFLOW_TUTORIAL.md">End-to-End Walkthrough Tutorial</a> •
+    <a href="#roadmap">Roadmap</a> •
+    <a href="#acknowledgements--built-with">Acknowledgements</a>
+  </p>
+</div>
 
-## Translations
+---
 
-Would you like to see Xournal++ in your own language? Translators are welcome to contribute to Xournal++.
+> **Zournal++ is the primary, actively developed tool in this workflow ecosystem** — recommended for daily stylus note-taking, deep PDF annotation, and mathematical study alongside [LaTeX-IDE-Workflow](https://github.com/Diamond-paz/LaTeX-IDE-Workflow).  
+> It ships as a **self-contained portable Windows build** with isolated config/cache folders so any existing stock Xournal++ installation remains completely untouched.
 
-You can contribute translations on [Crowdin](https://crowdin.com/project/xournalpp/)
+---
 
-Interested in translating a new language? Discuss on [Gitter](https://gitter.im/xournalpp/xournalpp) or create a [new issue](https://github.com/xournalpp/xournalpp/issues) to unlock the language on Crowdin.
+## Why Zournal++?
 
-**Thanks in advance!**
+Zournal++ builds directly on the battle-tested native C++ / GTK3 / Cairo ink engine of **Xournal++ `v1.3.8`**, adding the daily ergonomics math students and pen-tablet users miss most:
 
-## Features
+- **Zero-Friction Start Layout:** Launches in dark **Floating Toolbox** mode on a warm `#fee7c4` graph canvas with **Hand** active, **adaptive black** pen ready, pure-black Windows DWM title bars across the main window and every dialog, `Fine / Medium / Thick` right above colors on the left sidebar, and shortcut keys shown in every toolbar tooltip.
+- **Dynamic 19-Theme PDF & Stroke Engine:** Switch between **Original White**, **Sepia**, **Nord**, **Dracula**, **Catppuccin (Latte / Frappé / Macchiato / Mocha)**, **Gruvbox**, **Tokyo Night**, **Solarized**, **Everforest**, **Rosé Pine**, **Obsidian**, and **Warm Graph Cream** with 6 toolbar quick slots (drag-and-drop reorderable + `T` to cycle). Adaptive black ink, dark-mode highlighters, and left-sidebar `.gpl` palettes all update dynamically — **while exported PDFs always stay clean white with crisp ink**.
+- **Multi-File Tabs & Conflict-Free Auto-Save:** Open multiple PDFs and notebooks in one window (`Ctrl+Tab`, `Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+T`, drag-and-drop). Re-opening an already-open file focuses its existing tab. On your **first stroke** on a PDF, Zournal++ atomically creates and updates both `<doc>.xopp` (editable ink) and `<doc>_annotated.pdf` (clean white export) on a background thread without locking open PDFs on Windows. Blank notebooks create zero auto-save files.
+- **Okular-Inspired Navigation & Stylus Controls:** VSync kinetic Hand drag, zero-delay **Hold `Spacebar`** temporary Hand, smooth continuous **Middle-Drag** / **`Z` Eyeglass** / **Stylus Button 2** drag-to-zoom, **Stylus Button 1 Hold** temporary Eraser, **`G`** toggleable 5 mm PDF graph grid overlay with opacity slider, keyboard-focusable left sidebar (`P` / `E` / `L`), and complete OS fullscreen **Full View (`Ctrl+Shift+F`)**.
 
-Xournal++ (/ˌzɚnl̟ˌplʌsˈplʌs/) is a hand note-taking software written in C++ with the target of flexibility, functionality and speed.
-Stroke recognizer and other parts are based on Xournal Code, which you can find at [SourceForge](http://sourceforge.net/projects/xournal/).
+---
 
-Xournal++ features:
+## Visual Showcase
 
-- Supports pressure-sensitive styluses and digital pen tables (e.g. Wacom, Huion, XP Pen, etc. tablets)
-- Paper backgrounds for note-taking, scratch paper, or whiteboarding
-- Annotate on top of PDFs
-- Select text from the background PDF, copy, highlight or underline it or strike it through
-- Follow links from the background PDF
-- Export to a variety of formats including SVG, PNG and PDF, both from the GUI and command line
-- Different drawing tools (e.g. pen, highlighter) and stroke styles (e.g. solid, dotted)
-- Shape drawing (line, arrow, circle, rectangle, spline)
-- Use the set-square and compass tools for measurements or as a guide for drawing straight lines, circular arcs and radii
-- Fill shape functionality
-- Shape resizing and rotation
-- Rotation and grid snapping for precise alignment of objects
-- Input stabilization for smoother writing/drawing
-- Text tool for adding text in different fonts, colors, and sizes
-- Enhanced support for image insertion
-- Eraser with multiple configurations
-- LaTeX support (requires a working LaTeX installation) with customizable template and a resizable editor with syntax highlighting
-- Sidebar containing page previews with advanced page sorting, PDF bookmarks and layers (can be individually hidden/edited)
-- Allows mapping different tools/colors etc. to stylus/mouse buttons
-- Customizable toolbar with multiple configurations, e.g. to optimize toolbar for portrait/landscape
-- Custom color palette support using the .gpl format
-- Page template definitions
-- Bug reporting, auto-save, and auto backup tools
-- Audio recording and playback alongside with handwritten notes
-- Multi language support (over 20 languages supported)
-- Plugins using Lua scripting
+### 1. Theme Switcher & Side-by-Side Comparison (Original White · Sepia · Dracula)
 
-## Mobile & web app
+<p align="center">
+  <img src="docs/assets/theme-switcher-comparison.svg" alt="Zournal++ Dynamic Theme Switcher and Light vs Sepia vs Dracula Comparison" width="100%" />
+</p>
 
-From mid 2020 to May 2021, a Flutter-written mobile app for **Android**, **Chrome OS** and **iOS** (unreleased) and the **web**
-has been developed, which supports the file format and most of the basic features of Xournal++.
-Unfortunately development has stalled and we have lost contact to the (single) developer. The web app is no longer available.
-You can still check out the [separate repository on GitLab](https://gitlab.com/TheOneWithTheBraid/xournalpp_mobile) or
-[Get it on Google Play](https://play.google.com/store/apps/details?id=online.xournal.mobile)
+### 2. Shared PDF Annotation Workflow (`.xopp` + Clean White `_annotated.pdf`)
 
+<p align="center">
+  <img src="docs/assets/shared-pdf-workflow.svg" alt="Shared PDF Annotation Workflow between VS Code LaTeX and Zournal++" width="100%" />
+</p>
 
-<table>
-<tr>
-<td>
+<details>
+<summary><strong>Desktop Screenshots & GIFs (Capture Slots — Click to Expand)</strong></summary>
 
-## GNU/Linux
+Live desktop screenshots can be dropped into [`docs/screenshots/`](docs/screenshots/README.md) using these exact paths (see [docs/screenshots/README.md](docs/screenshots/README.md) for privacy-safe capture sizes and instructions):
 
-<img src="readme/main.png" width=100% title="Xournal++ on GNU/Linux"/>
+- `docs/screenshots/zournal-floating-toolbox.png` — Floating toolbox, pure-black Win32 title bars, `#fee7c4` graph canvas & LaTeX dialog (`675 × 415`)
+- `docs/screenshots/zournal-themes-side-by-side.png` — Theme switcher drag-and-drop popover & live Light / Sepia / Dark pages
+- `docs/screenshots/shared-pdf-export-white.png` — Dark-themed Zournal++ session alongside its clean white `_annotated.pdf` export
+- `docs/screenshots/vscode-pdf-reader-ink.png` — Companion VS Code LaTeX Workshop PDF Reader with adaptive black ink and page counter
 
-</td><td>
+</details>
 
-## Windows 10
+---
 
-<img src="readme/main-win.png" width=100% title="Xournal++ on Windows 10"/>
+## Ecosystem Comparison
 
-</td></tr><tr><td>
+This project spans two repositories and three complementary components that share the same `_annotated.pdf` convention:
 
-## macOS Catalina
+| Feature | **Zournal++** *(This Repo)* | **LaTeX Workshop PDF Reader** *(in `LaTeX-IDE-Workflow`)* | **Zournal PDF Studio** *(in `LaTeX-IDE-Workflow`)* |
+| :--- | :--- | :--- | :--- |
+| **Stability & Role** | **Primary & Recommended** — daily driver for stylus notes & PDF markup | **Stable** — best for instant side-by-side LaTeX compilation & SyncTeX | **Experimental (Not Yet Stable)** — webview prototype, low priority |
+| **Runtime** | Native C++20 / GTK3 / Cairo / Poppler / QPDF desktop app | Patched PDF.js viewer inside VS Code / Antigravity IDE | Standalone VS Code Custom Editor webview (`pdfjs-dist` + `pdf-lib`) |
+| **Stylus Feel & Latency** | Native WinInk / GDK pressure-sensitive ink, layers, shapes, LaTeX (`Σ`) | Low-latency GPU `<canvas>` pen, 3-size highlighter, stroke eraser | Mass-spring canvas ink + pressure taper inside Chromium webview |
+| **Theme Engine** | **19 dynamic themes** + 6 drag-and-drop quick slots + dynamic `.gpl` palettes | **6 GPU-baked themes** auto-synced with IDE Light/Dark (`Ctrl+Alt+T`) | 19 themes + drag-and-drop slots (mirrors Zournal++) |
+| **PDF Grid Overlay** | Built-in (`G` + 5%–100% opacity slider) | — | Built-in (`G` + opacity slider) |
+| **Multi-Tab & Dedup Focus** | Native multi-file tab strip + single-instance duplicate-tab focus | Managed by VS Code editor tabs | Managed by VS Code tabs + canonical duplicate-tab focus |
+| **Output Files** | `<doc>.xopp` (editable) + `<doc>_annotated.pdf` (clean white) | `<doc>.ink.json` + `<doc>_annotated.pdf` (clean white) | `<doc>.xopp` + `<doc>_annotated.pdf` (clean white) |
+| **SyncTeX with `.tex`** | Planned via native VS Code ↔ Zournal++ integration | Native bidirectional SyncTeX (`Alt+Enter` / `Ctrl+Click`) | Not built-in |
 
-<img src="readme/main-mac.png" width=100% title="Xournal++ on macOS Catalina"/>
+---
 
-</td><td>
+## Quick Start
 
-## Xournal++ Mobile on Chromium OS
+> **New here?** Follow the step-by-step **[End-to-End Workflow Walkthrough Tutorial](docs/WORKFLOW_TUTORIAL.md)** to practice every tool, shortcut, theme, tab feature, and the VS Code LaTeX handoff in 15 minutes.
 
-<img src="https://gitlab.com/TheOneWithTheBraid/xournalpp_mobile/-/raw/master/fastlane/metadata/android/en_US/images/tenInchScreenshots/03.png" width=100% title="Xournal++ Mobile on Chromium OS"/>
+### 1. Launch Portable Zournal++ (Windows)
 
-</td></tr><tr><td>
+From the cloned repository root (after building/unpacking `build/dist/`):
 
-## Toolbar / Page Background / Layer
+```powershell
+# Launch with an isolated portable profile (never touches stock Xournal++)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\launch-zournal.ps1
 
-Multiple page background, easy selectable on the toolbar
-<img src="readme/background.png" width=100% title="Changing the page background in Xournal++"/>
-
-</td><td>
-
-## Layer sidebar and advanced layer selection
-
-<img src="readme/layer.png" width=100% title="Layers in Xournal++"/>
-
-</td></tr><tr><td>
-
-## Multiple predefined and fully customizable toolbars
-
-<img src="readme/toolbar.png" width=100% title="Custom toolbars in Xournal++"/>
-
-</td></tr></table>
-
-## User Manual and FAQ
-
-For general usage, consult the [User
-Manual](https://github.com/xournalpp/xournalpp/wiki/User-Manual). Answers to
-some common questions can be found in the
-[FAQ](https://github.com/xournalpp/xournalpp/wiki/Frequently-Asked-Questions-&-Problem-Solving).
-
-## Experimental Features
-
-Sometimes a feature is added that might not be rock solid, or the developers aren't sure if it is useful.
-Try these out and give us some feedback.
-
-Here are a few under development that you can play with now:
-
-- <img src="readme/floatingtoolboxmbmenu.png"  title="Xournal++"/> Assign a mouse button or stylus button to bring up a toolbox of toolbars right under the cursor. You can also modify what is in the toolbox through the usual View → Toolbars → Customize although **it won't appear unless you've assigned a button in preferences: mouse or stylus** (or selected a toolbar configuration that uses it).
-
-  - This is an experimental feature because not everything you can put in the toolbox behaves. So be aware.
-
-    <img src="readme/floatingtoolbox.png" width=25% />
-
-* Keep your eyes out for other experimental features in preferences as seen here:
-
-  DrawingTools: When drawing a box, circle etc, simulate ctrl or shift modifiers by the initial direction you move the mouse.
-
-  Action on Tool Tap: Allow a brief tap on the screen to bring up the floating toolbox and/or select an object. May work with pen and highlighter only.
-
-   <img src="readme/moreexperimentals.png" width=50% />
-
-## Installing
-
-The official releases of Xournal++ can be found on the
-[Releases](https://github.com/xournalpp/xournalpp/releases) page. We provide
-binaries for Debian, Ubuntu, MacOS and Windows.
-For other GNU/Linux distributions (or older/newer ones), we also provide an
-AppImage that is binary compatible with any distribution released around or
-after Ubuntu 22.04. For installing Xournal++ Mobile on handheld devices, please check out [Xournal++ Mobile's instructions](https://gitlab.com/TheOneWithTheBraid/xournalpp_mobile#try-it-out)
-
-**A note for Ubuntu/Debian users**: The official binaries that we provide are
-only compatible with the _specific version of Debian or Ubuntu_ indicated by the
-file name. For example, if you are on Ubuntu 20.04, the binary whose name
-contains `Ubuntu-bionic` is _only_ compatible with Ubuntu 18.04. If your system
-is not one of the specific Debian or Ubuntu versions that are supported by the
-official binaries, we recommend you use either the PPA (Ubuntu only), the Flatpak, or the
-AppImage.
-
-There is also an _unstable_, [automated nightly
-release](https://github.com/xournalpp/xournalpp/releases/tag/nightly) that
-includes the very latest features and bug fixes.
-
-With the help of the community, Xournal++ is also available on official repositories
-of some popular GNU/Linux distros and platforms.
-
-### Debian
-
-On Debian bookworm and Debian sid the `xournalpp` package (stable version) is contained in the official repositories. Simply install via
-
-```sh
-sudo apt install xournalpp
+# Optional: pass one or more PDF / .xopp files directly into tabs
+powershell -NoProfile -ExecutionPolicy Bypass -File .\launch-zournal.ps1 path\to\lecture.pdf
 ```
 
-There are also the official [Stable releases](https://github.com/xournalpp/xournalpp/releases) and
-_unstable_ [automated nightly releases](https://github.com/xournalpp/xournalpp/releases/tag/nightly).
+### 2. Optional Start Menu & "Open With" Registration (No Admin Required)
 
-### Ubuntu and derivatives
-
-On distros based on Ubuntu 22.04 Jammy Jellyfish (and later) the `xournalpp` package (stable version) is contained in the official repositories.
-Simply install via
-
-```sh
-sudo apt install xournalpp
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\windows-setup\register-zournalpp.ps1
+# Add -CreateDesktopShortcut for a Desktop icon; pass -Uninstall to remove cleanly
 ```
 
-#### Stable PPA
-The latest stable version is available via the following [_unofficial_ PPA](https://github.com/xournalpp/xournalpp/issues/1013#issuecomment-692656810):
+### 3. Build from Source (Windows MSYS2 UCRT64)
 
-```sh
-sudo add-apt-repository ppa:apandada1/xournalpp-stable
-sudo apt update
-sudo apt install xournalpp
+Prerequisites: [MSYS2](https://www.msys2.org/) with the `UCRT64` toolchain (`mingw-w64-ucrt-x86_64-cmake`, `ninja`, `gcc`, `gtk3`, `poppler`, `qpdf`, `gtksourceview4`, `librsvg`, `libxml2`, `libzip`, `lua`, `portaudio`, `libsndfile`, `imagemagick`, `pkgconf`). See [readme/WindowsBuild.md](readme/WindowsBuild.md) for the full upstream build details.
+
+```bash
+# Inside MSYS2 UCRT64 shell at the repository root:
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+bash windows-setup/package-portable.sh build
 ```
 
-#### Unstable PPA
-An _unstable_, nightly release is available for Ubuntu-based distributions via the following PPA:
+This creates a self-contained portable folder at `build/dist/` (`Zournal++.exe`, DLLs, GTK/Poppler/QPDF/Fontconfig assets, and all 19 `.gpl` palettes).
 
-```sh
-sudo add-apt-repository ppa:andreasbutti/xournalpp-master
-sudo apt update
-sudo apt install xournalpp
-```
+---
 
-This PPA is provided by the Xournal++ team. While it has the latest features and
-bug fixes, it has also not been tested thoroughly and may break periodically (we
-try our best not to break things, though).
+## Essential Hotkeys & Stylus Controls
 
-### Fedora
+| Input | Action |
+| :--- | :--- |
+| **`P`** / **`L`** | Select **Pen** / **Highlighter** & focus left sidebar (use `↑`/`↓` + `Enter` to pick thickness/color, `Esc` to return) |
+| **`E`** | Tap: toggle **Eraser** ↔ previous tool · Hold (≥ 240 ms / while erasing): temporary Eraser |
+| **`H`** / **Hold `Space`** | **Hand** tool / Zero-delay temporary Hand panning with smooth VSync kinetic scroll |
+| **`S`** | **Region / Lasso Select** tool |
+| **`1`–`9`**, **`0`** | Select dynamic palette colors 1–10 (adapts automatically when switching themes) |
+| **`T`** | Cycle through the 6 quick-toggle PDF themes (drag swatches to reorder or pin from `▾ More Themes`) |
+| **`G`** | Toggle 5 mm **PDF Graph Grid Overlay** (click chevron for live 5%–100% opacity slider) |
+| **`W`** | Toggle **Fit Width** ↔ **Fit Page** |
+| **`Z`** / **Middle-Drag** | **Eyeglass Zoom** toggle (`Esc` exits) / Hold middle mouse button & drag up/down to zoom smoothly |
+| **`Ctrl+Shift+F`** | **Full View** — complete OS fullscreen hiding menubar, toolbars, sidebar, and tab bar |
+| **`Ctrl+Shift+X`** | Open **Insert LaTeX** dialog (`675 × 415` default size, dark title bar) |
+| **`Ctrl+T`** / **`Ctrl+W`** / **`Ctrl+Shift+T`** | New blank graph tab / Close active tab / Reopen last closed tab |
+| **`Ctrl+Tab`** / **`Ctrl+Shift+Tab`** | Switch to next / previous tab |
+| **Stylus Button 1 (Hold)** | Temporary **Eraser** (supports native stylus button and Huion default `'E'` hold) |
+| **Stylus Button 2** *(or `Space` + Btn 1/2)* | Hold + drag up/down for smooth continuous **zoom in/out** |
 
-The [released version of
-xournalpp](https://src.fedoraproject.org/rpms/xournalpp) is available in the
-[main repository](https://bodhi.fedoraproject.org/updates/?packages=xournalpp)
-via _Software_ application or the following command:
+---
 
-```sh
-sudo dnf install xournalpp
-```
+## Roadmap
 
-or
+- **Primary Focus — Zournal++ Stability & Polish:** Continue refining stylus responsiveness, drag-zoom feel, edge-case UI polish, and deferred quality-of-life upgrades directly in Zournal++.
+- **Native VS Code ↔ Zournal++ Integration:** Enable VS Code / LaTeX Workshop to open compiled PDFs directly inside **Zournal++** and automatically refresh/reload the open PDF inside Zournal++ every time LaTeX finishes compiling — reusing the existing tab and preserving all active `.xopp` annotations seamlessly.
+- **Zournal PDF Studio (Low Priority / Experimental):** Kept on a separate experimental branch inside `LaTeX-IDE-Workflow`; active feature investment is prioritized on Zournal++ and native VS Code ↔ Zournal++ integration.
 
-```sh
-pkcon install xournalpp
-```
+---
 
-The bleeding edge packages synced to xournalpp git master on a daily basis are available from [COPR luya/xournalpp](https://copr.fedorainfracloud.org/coprs/luya/xournalpp/).
-[![Copr build status](https://copr.fedorainfracloud.org/coprs/luya/xournalpp/package/xournalpp/status_image/last_build.png)](https://copr.fedorainfracloud.org/coprs/luya/xournalpp/package/xournalpp/)
+## Acknowledgements & Built With
 
-### openSUSE
+Zournal++ stands on the shoulders of an extraordinary open-source community. Thank you to every project and maintainer below:
 
-On openSUSE Tumbleweed, the released version of Xournal++ is available from the
-main repository:
+### Upstream Applications & Workflow Inspiration
+| Project | Role | License |
+| :--- | :--- | :--- |
+| **[Xournal++](https://github.com/xournalpp/xournalpp)** (`v1.3.8`) | Upstream C++/GTK3 note-taking engine this fork is built upon (originally descended from [Xournal](https://sourceforge.net/projects/xournal/)) | GPL-2.0-or-later |
+| **[KDE Okular](https://invent.kde.org/graphics/okular)** ([okular.kde.org](https://okular.kde.org/)) | Open-source architectural reference for smooth kinetic Hand panning and deferred-raster drag-to-zoom ergonomics | GPL-2.0-or-later |
+| **[LaTeX Workshop](https://github.com/James-Yu/LaTeX-Workshop)** | Companion VS Code LaTeX compilation, SyncTeX, and PDF preview environment | MIT |
+| **[doq](https://github.com/shivaprsd/doq)** & **[doqment](https://github.com/shivaprsd/doqment)** *(Shiva Prasad)* | Inspiration for non-destructive reader-mode PDF color-remapping themes across the companion VS Code workflow | MIT |
 
-```sh
-sudo zypper in xournalpp
-```
+### Theme Palettes & Color Schemes
+| Theme / Source | Upstream Link | License / Notes |
+| :--- | :--- | :--- |
+| **Dracula for Xournal++** | [draculatheme.com/xournalpp](https://draculatheme.com/xournalpp) · [dracula/xournalpp](https://github.com/dracula/xournalpp) | MIT |
+| **Catppuccin** *(Latte, Frappé, Macchiato, Mocha)* | [catppuccin/catppuccin](https://github.com/catppuccin/catppuccin) (Xournal++ integration inspired by [myNicole98/Xournalpp-Catppuccin](https://github.com/myNicole98/Xournalpp-Catppuccin)) | MIT *(palettes authored from official Catppuccin spec)* |
+| **Nord** *(Nord Light & Nord Dark)* | [nordtheme/nord](https://github.com/nordtheme/nord) | MIT |
+| **Firefox Reader View Sepia** | [Mozilla Firefox](https://www.mozilla.org/firefox/) Reader View sepia palette | MPL-2.0 |
+| **Gruvbox** *(Dark & Light)* | [morhetz/gruvbox](https://github.com/morhetz/gruvbox) | MIT |
+| **Tokyo Night** | [enkia/tokyo-night-vscode-theme](https://github.com/enkia/tokyo-night-vscode-theme) · [folke/tokyonight.nvim](https://github.com/folke/tokyonight.nvim) | MIT / Apache-2.0 |
+| **Solarized** *(Light & Dark)* | [altercation/solarized](https://github.com/altercation/solarized) | MIT |
+| **Everforest** *(Dark)* | [sainnhe/everforest](https://github.com/sainnhe/everforest) | MIT |
+| **Rosé Pine** | [rose-pine/rose-pine-theme](https://github.com/rose-pine/rose-pine-theme) | MIT |
+| **Obsidian Dark, Pure B&W Inverted & Warm Graph Cream** | Custom palettes tuned for this project | GPL-2.0-or-later |
 
-For openSUSE Leap 15.0 and earlier, use the install link from
-[X11:Utilities](https://software.opensuse.org//download.html?project=X11%3AUtilities&package=xournalpp).
+### Core Native Libraries, APIs & Build Toolchain
+| Library / Tool | Role | License |
+| :--- | :--- | :--- |
+| **[GTK 3](https://www.gtk.org/)** & **[GLib](https://gitlab.gnome.org/GNOME/glib)** | Cross-platform desktop UI toolkit, input events, and frame-clock animation | LGPL-2.1-or-later |
+| **[Cairo](https://www.cairographics.org/)** | Hardware/2D vector graphics rendering for strokes, grids, and PDF overlays | LGPL-2.1 / MPL-1.1 |
+| **[Poppler](https://poppler.freedesktop.org/)** (`poppler-glib`) | Fast RAM-backed PDF parsing and page rasterization | GPL-2.0 / GPL-3.0 |
+| **[QPDF](https://github.com/qpdf/qpdf)** | Structural PDF manipulation for clean background `_annotated.pdf` export | Apache-2.0 |
+| **[GtkSourceView 4](https://gitlab.gnome.org/GNOME/gtksourceview)** | Syntax-highlighted embedded LaTeX formula editor | LGPL-2.1-or-later |
+| **[Fontconfig](https://gitlab.freedesktop.org/fontconfig/fontconfig)** | Font discovery and configuration bundled for portable Windows builds | MIT / HPND |
+| **[librsvg](https://gitlab.gnome.org/GNOME/librsvg)**, **[libxml2](https://gitlab.gnome.org/GNOME/libxml2)**, **[libzip](https://libzip.org/)**, **[zlib](https://www.zlib.net/)** | SVG icons, `.xopp` XML/gzip serialization, and archive handling | LGPL-2.1 / MIT / BSD-3 / zlib |
+| **[Lua](https://www.lua.org/)**, **[PortAudio](http://www.portaudio.com/)**, **[libsndfile](https://libsndfile.github.io/libsndfile/)**, **[cpptrace](https://github.com/jeremy-rifkin/cpptrace)** | Plugin scripting, optional audio notes, and diagnostic stack traces | MIT / LGPL-2.1 |
+| **[CMake](https://gitlab.kitware.com/cmake/cmake)**, **[Ninja](https://github.com/ninja-build/ninja)**, **[MSYS2 UCRT64](https://github.com/msys2)**, **[ImageMagick](https://imagemagick.org/)** | Build system, fast incremental compilation, Windows UCRT64 runtime, and `.ico` generation | BSD-3 / Apache-2.0 / ImageMagick |
+| **[Win32 DWM API (`dwmapi`)](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmsetwindowattribute)** | `DwmSetWindowAttribute` (`DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMWA_CAPTION_COLOR`) for pure-black Windows title bars | Microsoft Win32 SDK |
 
-For all versions of openSUSE, bleeding edge packages synced to xournalpp git
-master on a weekly basis are available from
-[home:badshah400:Staging](https://software.opensuse.org//download.html?project=home%3Abadshah400%3AStaging&package=xournalpp).
+---
 
-### Arch Linux
+## License
 
-The latest stable release is available [in the [extra]
-repository](https://www.archlinux.org/packages/extra/x86_64/xournalpp/).
-
-To build the latest state of the master branch yourself, use [this AUR
-package](https://aur.archlinux.org/packages/xournalpp-git/).
-
-### Solus
-
-The latest stable release is available in the main repository:
-
-```sh
-sudo eopkg it xournalpp
-```
-
-
-### Chrome OS
-
-You can [enable the linux container](https://support.google.com/chromebook/answer/9145439?hl=en), and install the [Debian package](https://github.com/xournalpp/xournalpp?tab=readme-ov-file#debian) from the official Debian repositories.
-```sh
-sudo apt install xournalpp
-```
-
-### Flatpak
-
-The Xournal++ team officially supports a [FlatHub
-release](https://flathub.org/apps/details/com.github.xournalpp.xournalpp), which
-can be installed with
-
-```sh
-flatpak install flathub com.github.xournalpp.xournalpp
-```
-
-Note that for Xournal++ to work properly, you must have at least one GTK theme
-and one icon theme installed on Flatpak. To enable LaTeX support, you will also
-need to install the TeX Live extension:
-
-```sh
-flatpak install flathub org.freedesktop.Sdk.Extension.texlive
-```
-
-The Flatpak manifest can be found at the [Xournal++ Flatpak packaging
-repository](https://github.com/flathub/com.github.xournalpp.xournalpp), and all
-Flatpak-related packaging issues should be reported there.
-
-### Android
-
-Android is supported by Xournal++ Mobile. It can be downloaded either on the [Tags page](https://gitlab.com/TheOneWithTheBraid/xournalpp_mobile/-/tags) or [from Google Play](https://play.google.com/store/apps/details?id=online.xournal.mobile).
-
-
-### iOS
-
-Unfortunately, the iOS app is not published yet in the Apple App Store. See [here](#mobile--web-app) to learn, why. Anyway, in the [Building section](#building) you can learn how to build an early preview.
-
-### Windows
-
-Official Windows releases are provided on the [Releases
-page](https://github.com/xournalpp/xournalpp/releases).
-
-### Mac OS X
-
-Mac OS X releases are provided on the [Releases
-page](https://github.com/xournalpp/xournalpp/releases).
-
-**Notes:**
-
-- There have been compatibility problems with Mac OS X Catalina regarding both
-  file permissions and stylus support
-  ([#1772](https://github.com/xournalpp/xournalpp/issues/1772) and
-  [#1757](https://github.com/xournalpp/xournalpp/issues/1757)). Unfortunately,
-  we don't have the resources to adequately support Catalina at this time. Help
-  would be appreciated!
-- Xournal++ will be delivered with a patched GTK. Else, pressure sensitivity will not work on Mac
-  [#569](https://github.com/xournalpp/xournalpp/issues/569).
-
-## Building
-
-[GNU/Linux Build](readme/LinuxBuild.md)
-
-[Mac Build](readme/MacBuild.md)
-
-[Windows Build](readme/WindowsBuild.md)
-
-[Android Build](https://gitlab.com/TheOneWithTheBraid/xournalpp_mobile#getting-started)
-
-[iOS Build](https://gitlab.com/TheOneWithTheBraid/xournalpp_mobile#getting-started)
-
-## File format
-
-The file extension `.xopp` is a gzipped XML file. PDFs are not embedded into the file, so if the PDF is deleted, the background is lost. `.xopp` is basically the same file format as `.xoj`, which is used by Xournal. Therefore, Xournal++ is able to read `.xoj` files, and can also export to `.xoj`. As soon as notes are exported to a `.xoj` file, all Xournal++ specific extensions like additional background types, are lost.
-
-`.xopp` files can theoretically be read by Xournal, as long as you do not use any new features. Xournal does not open files that contain new attributes or unknown values, so Xournal++ will add the extension `.xopp` to all saved files to indicate the potential presence of Xournal++-only features.
-
-All new files will be saved as `.xopp`. If an `.xoj` file that was created by Xournal is opened, the Save-As dialog will be displayed on save. If the `.xoj` file was created by Xournal++, the file will be overwritten on save and the file extension will not change.
-
-**We are currently introducing a new file format that can efficiently store attached PDF files and other attachments internally. We will still allow for attachments that are linked to external files. Please refer to [#937](https://github.com/xournalpp/xournalpp/issues/937) for further details.**
-
-## Building
-
-We support building on three operating systems:
-
-- [Linux](readme/LinuxBuild.md)
-- [MacOS](readme/MacBuild.md)
-- [Windows](readme/WindowsBuild.md)
-- [Windows on ARM (not officially supported)](readme/WindowsBuildArm.md)
-
-## Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md)
+Zournal++ is a derivative fork of **Xournal++** and is distributed under the **[GNU General Public License v2.0 or later (GPL-2.0-or-later)](LICENSE)**, in full compliance with upstream Xournal++ licensing obligations. All upstream copyright notices ([`LICENSE`](LICENSE), [`AUTHORS`](AUTHORS), [`copyright.txt`](copyright.txt)) are preserved verbatim.
