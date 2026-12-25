@@ -37,11 +37,15 @@ find "$prefix/lib/gdk-pixbuf-2.0" -type f -name "*.dll" -exec strings {} \; | gr
     [ -f "$prefix/bin/$dll" ] && cp -u "$prefix/bin/$dll" "$setup_dir/bin/"
 done
 
-echo "Copying GTK / GLib / Poppler / GtkSourceView / QPDF runtime assets..."
+echo "Copying GTK / GLib / Poppler / GtkSourceView / Fontconfig / QPDF runtime assets..."
 cp -r "$prefix/share/icons" "$setup_dir/share/"
 cp -r "$prefix/share/glib-2.0" "$setup_dir/share/"
 [ -d "$prefix/share/poppler" ] && cp -r "$prefix/share/poppler" "$setup_dir/share/"
 [ -d "$prefix/share/gtksourceview-4" ] && cp -r "$prefix/share/gtksourceview-4" "$setup_dir/share/"
+if [ -d "$prefix/etc/fonts" ]; then
+    mkdir -p "$setup_dir/etc"
+    cp -r "$prefix/etc/fonts" "$setup_dir/etc/"
+fi
 
 for helper in gspawn-win64-helper.exe gspawn-win64-helper-console.exe gdbus.exe; do
     [ -f "$prefix/bin/$helper" ] && cp -u "$prefix/bin/$helper" "$setup_dir/bin/"
