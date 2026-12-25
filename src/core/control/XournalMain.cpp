@@ -404,27 +404,22 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
         return;
     }
     auto* files = (GFile**)f;
-    if (numFiles != 1) {
-        const std::string msg = _("Sorry, Xournal++ can only open one file at once.\n"
-                                  "Others are ignored.");
-        XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
-    }
-
-    const fs::path p = Util::fromGFile(files[0]);
-
-    try {
-        if (fs::exists(p)) {
-            app_data->control->openFile(fs::absolute(p));
-        } else {
-            const std::string msg = FS(_F("File {1} does not exist.") % p.u8string());
+    for (gint i = 0; i < numFiles; ++i) {
+        const fs::path p = Util::fromGFile(files[i]);
+        try {
+            if (fs::exists(p)) {
+                app_data->control->openFileInTab(fs::absolute(p));
+            } else {
+                const std::string msg = FS(_F("File {1} does not exist.") % p.u8string());
+                XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
+            }
+        } catch (const fs::filesystem_error& e) {
+            const std::string msg = FS(_F("Filesystem error: {1}\n"
+                                          "Sorry, Zournal cannot open the file: {2}\n"
+                                          "Consider copying the file to a local directory.") %
+                                       e.what() % p.u8string());
             XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
         }
-    } catch (const fs::filesystem_error& e) {
-        const std::string msg = FS(_F("Filesystem error: {1}\n"
-                                      "Sorry, Xournal++ cannot open the file: {2}\n"
-                                      "Consider copying the file to a local directory.") %
-                                   e.what() % p.u8string());
-        XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
     }
     gtk_window_present(GTK_WINDOW(app_data->win->getWindow()));
 }
@@ -464,50 +459,60 @@ void on_startup(GApplication* application, XMPtr app_data) {
 
     app_data->win->show(nullptr);
 
-    fs::path p;
+    std::vector<fs::path> startupFiles;
     if (app_data->optFilename) {
-        if (g_strv_length(app_data->optFilename) != 1) {
-            const std::string msg = _("Sorry, Xournal++ can only open one file at once.\n"
-                                      "Others are ignored.");
-            XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
-        }
-        p = Util::fromGFilename(app_data->optFilename[0]);
-        try {
-            p = fs::absolute(p);
-        } catch (const fs::filesystem_error& e) {
-            g_warning("Unable to convert path %s to absolute path: %s", app_data->optFilename[0], e.what());
+        for (gchar** it = app_data->optFilename; *it != nullptr; ++it) {
+            fs::path fp = Util::fromGFilename(*it);
+            try {
+                fp = fs::absolute(fp);
+            } catch (const fs::filesystem_error& e) {
+                g_warning("Unable to convert path %s to absolute path: %s", *it, e.what());
+            }
+            startupFiles.push_back(std::move(fp));
         }
     } else if (app_data->control->getSettings()->isAutoloadMostRecent()) {
         auto most_recent = RecentManager::getMostRecent();
         if (most_recent) {
+            fs::path p;
             if (auto opt = Util::fromUri(gtk_recent_info_get_uri(most_recent.get()))) {
                 p = opt.value();
             }
-            if (std::error_code err; !fs::exists(p, err)) {
-                if (err) {
-                    g_warning("Failed to determine if recent path exists \"%s\": %s", char_cast(p.u8string().c_str()),
-                              err.message().c_str());
-                } else {
-                    g_warning("Tried to open the most recent file but it no longer exists:\n\"%s\"",
-                              char_cast(p.u8string().c_str()));
-                }
-                p = fs::path();
+            if (std::error_code err; !p.empty() && fs::exists(p, err)) {
+                startupFiles.push_back(std::move(p));
             }
         }
     }
 
-    app_data->control->openFileWithoutSavingTheCurrentDocument(
-            std::move(p), app_data->attachMode, app_data->openAtPageNumber - 1,
-            [ctrl = app_data->control.get(), app = GTK_APPLICATION(application)](bool) {
-                ctrl->getScheduler()->start();
+    fs::path firstStartupFile;
+    if (!startupFiles.empty()) {
+        firstStartupFile = startupFiles.front();
+    }
 
-                checkForEmergencySave(ctrl);
+    auto finishStartup = [ctrl = app_data->control.get(), app = GTK_APPLICATION(application),
+                          extraFiles = std::move(startupFiles)](bool) mutable {
+        ctrl->getScheduler()->start();
 
-                // There is a timing issue with the layout
-                // This fixes it, see #405
-                Util::execInUiThread([ctrl]() { ctrl->getWindow()->getXournal()->layoutPages(); });
-                gtk_application_add_window(app, ctrl->getGtkWindow());
-            });
+        checkForEmergencySave(ctrl);
+
+        // Open any additional CLI files in separate tabs
+        for (size_t i = 1; i < extraFiles.size(); ++i) {
+            ctrl->openFileInTab(extraFiles[i]);
+        }
+
+        // There is a timing issue with the layout
+        // This fixes it, see #405
+        Util::execInUiThread([ctrl]() { ctrl->getWindow()->getXournal()->layoutPages(); });
+        gtk_application_add_window(app, ctrl->getGtkWindow());
+    };
+
+    if (!firstStartupFile.empty()) {
+        app_data->control->openFileInTab(std::move(firstStartupFile), app_data->openAtPageNumber - 1,
+                                         std::move(finishStartup));
+    } else {
+        app_data->control->openFileWithoutSavingTheCurrentDocument(fs::path{}, app_data->attachMode,
+                                                                   app_data->openAtPageNumber - 1,
+                                                                   std::move(finishStartup));
+    }
 }
 
 auto on_handle_local_options(GApplication* app, GVariantDict*, XMPtr app_data) -> gint {

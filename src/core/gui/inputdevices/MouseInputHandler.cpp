@@ -26,6 +26,23 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Only handle events when there is no active gesture
     GtkXournal* xournal = inputContext->getXournal();
 
+    // Zournal Okular-style middle-button drag-to-zoom (button 2 = middle scroll wheel)
+    if (event.type == BUTTON_PRESS_EVENT && event.button == 2) {
+        pressedButton = event.button;
+        this->beginDragZoom(event);
+        return true;
+    }
+    if (event.type == MOTION_EVENT && this->dragZoomActive) {
+        this->updateDragZoom(event);
+        return true;
+    }
+    if ((event.type == BUTTON_RELEASE_EVENT && event.button == 2 && this->dragZoomActive) ||
+        (event.type == GRAB_BROKEN_EVENT && this->dragZoomActive)) {
+        pressedButton = BUTTON_NONE;
+        this->endDragZoom();
+        return true;
+    }
+
     // Determine the pressed states of devices and associate them to the current event
     setPressedState(event);
 

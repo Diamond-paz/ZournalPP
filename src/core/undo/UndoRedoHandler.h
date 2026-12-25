@@ -55,6 +55,16 @@ public:
     void documentAutosaved();
     void documentSaved();
 
+    struct Snapshot {
+        std::deque<UndoActionPtr> undoList;
+        std::deque<UndoActionPtr> redoList;
+        UndoAction* savedUndo = nullptr;
+        UndoAction* autosavedUndo = nullptr;
+    };
+
+    Snapshot takeSnapshot();
+    void restoreSnapshot(Snapshot&& snapshot);
+
 private:
     void clearRedo();
     void printContents();

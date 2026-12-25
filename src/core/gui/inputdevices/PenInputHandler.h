@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <deque>
+
+#include <gtk/gtk.h>
+
 #include "gui/inputdevices/InputEvents.h"  // for InputEvent
 #include "util/Point.h"
 
@@ -78,6 +82,25 @@ protected:
     guint32 lastActionStartTimeStamp = 0U;
     xoj::util::Point<double> sequenceStartPosition;
 
+    // Zournal Okular-style VSync kinetic panning + continuous deferred-raster drag zoom
+    struct PanSample {
+        double dx = 0.0;
+        double dy = 0.0;
+        gint64 timeUs = 0;
+    };
+    double pendingScrollX = 0.0;
+    double pendingScrollY = 0.0;
+    double kineticVelX = 0.0;
+    double kineticVelY = 0.0;
+    bool kineticCoasting = false;
+    bool handDragging = false;
+    guint scrollTickId = 0;
+    gint64 lastTickTimeUs = 0;
+    std::deque<PanSample> panHistory;
+
+    bool dragZoomActive = false;
+    double dragZoomLastRootY = 0.0;
+
 public:
     explicit PenInputHandler(InputContext* inputContext);
     ~PenInputHandler() override;
@@ -119,9 +142,22 @@ protected:
     virtual bool changeTool(InputEvent const& event) = 0;
 
     /**
-     * Do the scrolling with the hand tool
+     * Do the scrolling with the hand tool (Okular-style VSync kinetic drag)
      */
     void handleScrollEvent(InputEvent const& event);
+    void beginHandDrag(InputEvent const& event);
+    void endHandDrag();
+    void stopKineticPan();
+    void ensureScrollTick();
+    void stopScrollTick();
+    static gboolean onScrollFrameTick(GtkWidget* widget, GdkFrameClock* clock, gpointer data);
+
+    // Okular-style continuous middle-drag / stylus button 2 zoom
+    void beginDragZoom(InputEvent const& event);
+    void updateDragZoom(InputEvent const& event);
+    void endDragZoom();
+    static bool wrapCursorAtMonitorEdgeWin32(double& refX, double& refY, double curX, double curY,
+                                             bool wrapHorizontal, bool wrapVertical);
 
     /**
      * Stores references to the provided event in lastEvent and lastHitEvent

@@ -15,6 +15,7 @@
 #include "control/Control.h"                    // for Control
 #include "control/ToolEnums.h"                  // for TOOL_HAND, TOOL_IMAGE
 #include "control/ToolHandler.h"                // for ToolHandler
+#include "control/jobs/XournalScheduler.h"      // for XournalScheduler
 #include "control/settings/Settings.h"          // for Settings
 #include "control/tools/CursorSelectionType.h"  // for CursorSelectionType
 #include "control/tools/EditSelection.h"        // for EditSelection
@@ -36,11 +37,18 @@
 #include "PositionInputData.h"     // for PositionInputData
 #include "config-debug.h"          // for DEBUG_INPUT
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #define WIDGET_SCROLL_BORDER 25
 
 PenInputHandler::PenInputHandler(InputContext* inputContext): AbstractInputHandler(inputContext) {}
 
-PenInputHandler::~PenInputHandler() = default;
+PenInputHandler::~PenInputHandler() { stopScrollTick(); }
 
 void PenInputHandler::updateLastEvent(InputEvent const& event) {
     if (!event) {
@@ -52,31 +60,289 @@ void PenInputHandler::updateLastEvent(InputEvent const& event) {
     }
 }
 
-void PenInputHandler::handleScrollEvent(InputEvent const& event) {
-    // use root coordinates as reference point because
-    // scrolling changes window relative coordinates
-    // see github Gnome/evince@1adce5486b10e763bed869
+bool PenInputHandler::wrapCursorAtMonitorEdgeWin32(double& refX, double& refY, double curX, double curY,
+                                                   bool wrapHorizontal, bool wrapVertical) {
+#ifdef _WIN32
+    POINT pt{static_cast<LONG>(std::lround(curX)), static_cast<LONG>(std::lround(curY))};
+    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!mon || !GetMonitorInfoW(mon, &mi)) {
+        return false;
+    }
+    const RECT r = mi.rcMonitor;
+    constexpr LONG kEdge = 2;
+    constexpr LONG kInset = 6;
+    LONG newX = pt.x;
+    LONG newY = pt.y;
+    bool wrapped = false;
 
-    // GTK handles event compression/filtering differently between versions - this may be needed on certain hardware/GTK
-    // combinations.
-    if (std::abs((this->scrollStartPosition.x - event.absolute.x)) < 0.1 &&
-        std::abs((this->scrollStartPosition.y - event.absolute.y)) < 0.1) {
+    if (wrapHorizontal && (r.right - r.left) > 32) {
+        if (pt.x <= r.left + kEdge) {
+            newX = r.right - kInset;
+            wrapped = true;
+        } else if (pt.x >= r.right - 1 - kEdge) {
+            newX = r.left + kInset;
+            wrapped = true;
+        }
+    }
+    if (wrapVertical && (r.bottom - r.top) > 32) {
+        if (pt.y <= r.top + kEdge) {
+            newY = r.bottom - kInset;
+            wrapped = true;
+        } else if (pt.y >= r.bottom - 1 - kEdge) {
+            newY = r.top + kInset;
+            wrapped = true;
+        }
+    }
+
+    if (wrapped) {
+        SetCursorPos(newX, newY);
+        refX += static_cast<double>(newX - pt.x);
+        refY += static_cast<double>(newY - pt.y);
+        return true;
+    }
+#else
+    (void)refX;
+    (void)refY;
+    (void)curX;
+    (void)curY;
+    (void)wrapHorizontal;
+    (void)wrapVertical;
+#endif
+    return false;
+}
+
+void PenInputHandler::ensureScrollTick() {
+    if (this->scrollTickId != 0) {
+        return;
+    }
+    if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
+        if (GtkWidget* w = view->getWidget()) {
+            this->lastTickTimeUs = g_get_monotonic_time();
+            this->scrollTickId = gtk_widget_add_tick_callback(w, &PenInputHandler::onScrollFrameTick, this, nullptr);
+        }
+    }
+}
+
+void PenInputHandler::stopScrollTick() {
+    if (this->scrollTickId != 0) {
+        if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
+            if (GtkWidget* w = view->getWidget()) {
+                gtk_widget_remove_tick_callback(w, this->scrollTickId);
+            }
+        }
+        this->scrollTickId = 0;
+    }
+}
+
+void PenInputHandler::stopKineticPan() {
+    this->kineticCoasting = false;
+    this->kineticVelX = 0.0;
+    this->kineticVelY = 0.0;
+    this->pendingScrollX = 0.0;
+    this->pendingScrollY = 0.0;
+    this->panHistory.clear();
+    if (!this->handDragging) {
+        stopScrollTick();
+    }
+}
+
+void PenInputHandler::beginHandDrag(InputEvent const& event) {
+    stopKineticPan();
+    this->handDragging = true;
+    this->scrollStartPosition = event.absolute;
+    ensureScrollTick();
+}
+
+void PenInputHandler::endHandDrag() {
+    if (!this->handDragging) {
+        return;
+    }
+    this->handDragging = false;
+
+    const gint64 nowUs = g_get_monotonic_time();
+    while (!this->panHistory.empty() && (nowUs - this->panHistory.front().timeUs) > 95000) {
+        this->panHistory.pop_front();
+    }
+
+    if (this->panHistory.size() >= 2) {
+        double sumDx = 0.0;
+        double sumDy = 0.0;
+        for (const auto& s: this->panHistory) {
+            sumDx += s.dx;
+            sumDy += s.dy;
+        }
+        const double spanSec =
+                std::max(0.012, static_cast<double>(nowUs - this->panHistory.front().timeUs) / 1e6);
+        double vx = sumDx / spanSec;
+        double vy = sumDy / spanSec;
+        const double speed = std::hypot(vx, vy);
+        if (speed > 80.0) {
+            constexpr double kMaxSpeed = 3800.0;
+            if (speed > kMaxSpeed) {
+                vx *= kMaxSpeed / speed;
+                vy *= kMaxSpeed / speed;
+            }
+            this->kineticVelX = vx;
+            this->kineticVelY = vy;
+            this->kineticCoasting = true;
+            this->lastTickTimeUs = nowUs;
+            ensureScrollTick();
+            return;
+        }
+    }
+
+    if (std::abs(this->pendingScrollX) < 0.01 && std::abs(this->pendingScrollY) < 0.01) {
+        stopScrollTick();
+    }
+}
+
+gboolean PenInputHandler::onScrollFrameTick(GtkWidget*, GdkFrameClock*, gpointer data) {
+    auto* self = static_cast<PenInputHandler*>(data);
+    if (!self || !self->inputContext) {
+        return G_SOURCE_REMOVE;
+    }
+    GtkXournal* xournal = self->inputContext->getXournal();
+    if (!xournal || !xournal->layout) {
+        self->scrollTickId = 0;
+        return G_SOURCE_REMOVE;
+    }
+
+    const gint64 nowUs = g_get_monotonic_time();
+    const double dt = std::clamp(static_cast<double>(nowUs - self->lastTickTimeUs) / 1e6, 0.001, 0.05);
+    self->lastTickTimeUs = nowUs;
+
+    if (std::abs(self->pendingScrollX) >= 0.01 || std::abs(self->pendingScrollY) >= 0.01) {
+        const double dx = self->pendingScrollX;
+        const double dy = self->pendingScrollY;
+        self->pendingScrollX = 0.0;
+        self->pendingScrollY = 0.0;
+        xournal->layout->scrollRelative(dx, dy);
+    }
+
+    if (self->kineticCoasting) {
+        auto* sh = self->inputContext->getScrollHandling();
+        const double prevH = gtk_adjustment_get_value(sh->getHorizontal());
+        const double prevV = gtk_adjustment_get_value(sh->getVertical());
+
+        xournal->layout->scrollRelative(self->kineticVelX * dt, self->kineticVelY * dt);
+
+        const double newH = gtk_adjustment_get_value(sh->getHorizontal());
+        const double newV = gtk_adjustment_get_value(sh->getVertical());
+
+        // OvershootAlwaysOff: kill velocity axis immediately if clamped at document edge
+        if (std::abs(newH - prevH) < 0.01 && std::abs(self->kineticVelX * dt) > 0.25) {
+            self->kineticVelX = 0.0;
+        }
+        if (std::abs(newV - prevV) < 0.01 && std::abs(self->kineticVelY * dt) > 0.25) {
+            self->kineticVelY = 0.0;
+        }
+
+        // Smooth Okular-style exponential deceleration (DecelerationFactor ~= 0.3)
+        const double decay = std::exp(-3.8 * dt);
+        self->kineticVelX *= decay;
+        self->kineticVelY *= decay;
+
+        if (std::hypot(self->kineticVelX, self->kineticVelY) < 12.0) {
+            self->kineticCoasting = false;
+            self->kineticVelX = 0.0;
+            self->kineticVelY = 0.0;
+        }
+    }
+
+    if (!self->handDragging && !self->kineticCoasting && std::abs(self->pendingScrollX) < 0.01 &&
+        std::abs(self->pendingScrollY) < 0.01) {
+        self->scrollTickId = 0;
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+void PenInputHandler::handleScrollEvent(InputEvent const& event) {
+    // Okular-style DragStartDistance = 0: accumulate every sub-pixel delta smoothly without ever dropping moves!
+    const double dx = this->scrollStartPosition.x - event.absolute.x;
+    const double dy = this->scrollStartPosition.y - event.absolute.y;
+    if (std::abs(dx) < 0.05 && std::abs(dy) < 0.05) {
         return;
     }
 
-    if (this->scrollOffsetVector == xoj::util::Point<double>(0., 0.)) {
-        this->scrollOffsetVector = this->scrollStartPosition - event.absolute;
+    this->pendingScrollX += dx;
+    this->pendingScrollY += dy;
+    this->scrollStartPosition = event.absolute;
 
-        Util::execInUiThread([&]() {
-            this->inputContext->getXournal()->layout->scrollRelative(this->scrollOffsetVector.x,
-                                                                     this->scrollOffsetVector.y);
+    // Wrap cursor cleanly at monitor boundaries for continuous infinite panning across long PDFs
+    wrapCursorAtMonitorEdgeWin32(this->scrollStartPosition.x, this->scrollStartPosition.y, event.absolute.x,
+                                 event.absolute.y, true, true);
 
-            // Scrolling done, so reset our counters
-            this->scrollOffsetVector = xoj::util::Point<double>(0., 0.);
-        });
+    const gint64 nowUs = g_get_monotonic_time();
+    this->panHistory.push_back(PanSample{dx, dy, nowUs});
+    while (this->panHistory.size() > 24 ||
+           (!this->panHistory.empty() && (nowUs - this->panHistory.front().timeUs) > 100000)) {
+        this->panHistory.pop_front();
+    }
 
-        // Update the reference for the scroll-offset
-        this->scrollStartPosition = event.absolute;
+    ensureScrollTick();
+}
+
+void PenInputHandler::beginDragZoom(InputEvent const& event) {
+    stopKineticPan();
+    this->inputContext->focusWidget();
+
+    XournalView* view = this->inputContext->getView();
+    Control* control = view->getControl();
+    ZoomControl* zoom = control->getZoomControl();
+    if (!zoom || zoom->isZoomPresentationMode()) {
+        return;
+    }
+
+    if (zoom->isZoomFitMode()) {
+        zoom->setZoomFitMode(false);
+    }
+
+    GtkWidget* viewport = gtk_widget_get_parent(view->getWidget());
+    GtkWidget* scrolledWin = viewport ? gtk_widget_get_parent(viewport) : view->getWidget();
+    const auto anchor = Util::toWidgetCoords(scrolledWin, event.absolute);
+
+    zoom->startZoomSequence(anchor);
+    this->dragZoomActive = true;
+    this->dragZoomLastRootY = event.absolute.y;
+}
+
+void PenInputHandler::updateDragZoom(InputEvent const& event) {
+    if (!this->dragZoomActive) {
+        return;
+    }
+    const double deltaY = this->dragZoomLastRootY - event.absolute.y;
+    this->dragZoomLastRootY = event.absolute.y;
+
+    double dummyX = event.absolute.x;
+    wrapCursorAtMonitorEdgeWin32(dummyX, this->dragZoomLastRootY, event.absolute.x, event.absolute.y, false, true);
+
+    if (std::abs(deltaY) < 0.1) {
+        return;
+    }
+
+    // Okular continuous drag-zoom formula: drag UP zooms IN, drag DOWN zooms OUT
+    const double factor = std::clamp(1.0 + deltaY / 500.0, 0.5, 2.0);
+    ZoomControl* zoom = this->inputContext->getView()->getControl()->getZoomControl();
+    if (zoom && zoom->isZoomSequenceActive()) {
+        zoom->zoomSequenceChange(zoom->getZoom() * factor, false);
+    }
+}
+
+void PenInputHandler::endDragZoom() {
+    if (!this->dragZoomActive) {
+        return;
+    }
+    this->dragZoomActive = false;
+    Control* control = this->inputContext->getView()->getControl();
+    if (ZoomControl* zoom = control->getZoomControl(); zoom && zoom->isZoomSequenceActive()) {
+        zoom->endZoomSequence();
+    }
+    // Trigger one crisp high-resolution rerender immediately upon button release!
+    if (auto* sched = control->getScheduler()) {
+        sched->unblockRerenderZoom();
     }
 }
 
@@ -118,7 +384,12 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     // Save the starting offset when hand-tool is selected to get a reference for the scroll-offset
     if (toolType == TOOL_HAND) {
-        this->scrollStartPosition = event.absolute;
+        this->beginHandDrag(event);
+    } else {
+        this->stopKineticPan();
+        if (toolType == TOOL_ERASER) {
+            xournal->view->notifyEraserStrokeUsed();
+        }
     }
 
     this->sequenceStartPage = currentPage;
@@ -401,6 +672,9 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 }
 
 auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
+    if (this->handDragging) {
+        this->endHandDrag();
+    }
     GtkXournal* xournal = inputContext->getXournal();
     XournalppCursor* cursor = xournal->view->getCursor();
     ToolHandler* toolHandler = inputContext->getToolHandler();

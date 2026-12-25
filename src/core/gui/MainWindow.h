@@ -42,6 +42,10 @@ class GladeSearchpath;
 
 class Menubar;
 
+namespace zournal {
+class TabBar;
+}  // namespace zournal
+
 typedef std::array<xoj::util::WidgetSPtr, TOOLBAR_DEFINITIONS_LEN> ToolbarWidgetArray;
 
 class MainWindow: public GladeGui {
@@ -87,6 +91,7 @@ public:
     void setSidebarVisible(bool visible);
     void setToolbarVisible(bool visible);
     void setToolbarVisibleNoSave(bool visible);
+    void setTabBarVisible(bool visible);
     bool focusLeftToolbarForKeyboard();
     bool isLeftToolbarFocused() const;
 
@@ -183,6 +188,7 @@ private:
     ToolbarData* selectedToolbar = nullptr;
 
     std::unique_ptr<Menubar> menubar;
+    std::unique_ptr<zournal::TabBar> tabBar;
 
     bool maximized = false;
     bool darkMode = false;

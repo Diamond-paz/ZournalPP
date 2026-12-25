@@ -11,6 +11,7 @@
 #include "control/Control.h"                            // for Control
 #include "control/DeviceListHelper.h"                   // for getSourceMapping
 #include "control/ScrollHandler.h"                      // for ScrollHandler
+#include "control/TabManager.h"                         // for TabManager
 #include "control/actions/ActionDatabase.h"             // for ActionDatabase
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
 #include "control/layer/LayerController.h"              // for LayerController
@@ -43,6 +44,7 @@
 #include "util/raii/CStringWrapper.h"                   // for OwnedCString
 
 #include "GladeSearchpath.h"     // for GladeSearchpath
+#include "TabBar.h"              // for TabBar
 #include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIO...
 #include "Win32DarkTitlebar.h"   // for applyDarkTitlebar
 #include "XournalView.h"         // for XournalView
@@ -98,12 +100,72 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                      this);
 #endif
 
-    // "watch over" all key events
-    auto keyPropagate = +[](GtkWidget* w, GdkEvent* e, gpointer) {
-        return gtk_window_propagate_key_event(GTK_WINDOW(w), (GdkEventKey*)(e));
+    // "watch over" all key events (Zournal tab shortcuts + left-sidebar keyboard return-to-canvas)
+    auto keyPressHandler = +[](GtkWidget* w, GdkEvent* e, gpointer data) -> gboolean {
+        auto* self = static_cast<MainWindow*>(data);
+        auto* ke = reinterpret_cast<GdkEventKey*>(e);
+        const auto mods = ke->state & gtk_accelerator_get_default_mod_mask();
+        const guint kv = ke->keyval;
+
+        if (self && self->control && self->control->getTabManager()) {
+            auto* tm = self->control->getTabManager();
+            if (mods == GDK_CONTROL_MASK && (kv == GDK_KEY_Tab || kv == GDK_KEY_KP_Tab)) {
+                tm->nextTab();
+                return TRUE;
+            }
+            if (mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) &&
+                (kv == GDK_KEY_ISO_Left_Tab || kv == GDK_KEY_Tab || kv == GDK_KEY_KP_Tab)) {
+                tm->prevTab();
+                return TRUE;
+            }
+            if (mods == GDK_CONTROL_MASK && (kv == GDK_KEY_t || kv == GDK_KEY_T)) {
+                tm->newBlankTab();
+                return TRUE;
+            }
+            if (mods == GDK_CONTROL_MASK && (kv == GDK_KEY_w || kv == GDK_KEY_W)) {
+                tm->closeTab(tm->activeIndex());
+                return TRUE;
+            }
+        }
+
+        if (self && self->isLeftToolbarFocused()) {
+            if (kv == GDK_KEY_Escape) {
+                self->xournal->requestFocus();
+                return TRUE;
+            }
+            if (kv == GDK_KEY_Return || kv == GDK_KEY_KP_Enter) {
+                if (GtkWidget* focused = gtk_window_get_focus(GTK_WINDOW(w))) {
+                    gtk_widget_activate(focused);
+                }
+                self->xournal->requestFocus();
+                return TRUE;
+            }
+            if (mods == 0 && (kv == GDK_KEY_p || kv == GDK_KEY_P || kv == GDK_KEY_e || kv == GDK_KEY_E ||
+                              kv == GDK_KEY_l || kv == GDK_KEY_L || kv == GDK_KEY_h || kv == GDK_KEY_H ||
+                              kv == GDK_KEY_t || kv == GDK_KEY_T || kv == GDK_KEY_space)) {
+                KeyEvent wrapped{kv, static_cast<GdkModifierType>(0), e};
+                if (self->xournal->onKeyPressEvent(wrapped)) {
+                    return TRUE;
+                }
+            }
+        }
+
+        return gtk_window_propagate_key_event(GTK_WINDOW(w), ke);
     };
-    g_signal_connect(this->window, "key-press-event", G_CALLBACK(keyPropagate), nullptr);
-    g_signal_connect(this->window, "key-release-event", G_CALLBACK(keyPropagate), nullptr);
+    auto keyReleaseHandler = +[](GtkWidget* w, GdkEvent* e, gpointer data) -> gboolean {
+        auto* self = static_cast<MainWindow*>(data);
+        auto* ke = reinterpret_cast<GdkEventKey*>(e);
+        const guint kv = ke->keyval;
+        if (self && self->xournal && (kv == GDK_KEY_space || kv == GDK_KEY_e || kv == GDK_KEY_E)) {
+            KeyEvent wrapped{kv, static_cast<GdkModifierType>(ke->state & gtk_accelerator_get_default_mod_mask()), e};
+            if (self->xournal->onKeyReleaseEvent(wrapped)) {
+                return TRUE;
+            }
+        }
+        return gtk_window_propagate_key_event(GTK_WINDOW(w), ke);
+    };
+    g_signal_connect(this->window, "key-press-event", G_CALLBACK(keyPressHandler), this);
+    g_signal_connect(this->window, "key-release-event", G_CALLBACK(keyReleaseHandler), this);
 
     updateScrollbarSidebarPosition();
 
@@ -140,6 +202,17 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
     toolbar->populate(gladeSearchPath);
     menubar->populate(gladeSearchPath, this);
+
+    // Mount Zournal multi-file tab strip right above mainContainerBox (below top toolbars)
+    this->tabBar = std::make_unique<zournal::TabBar>();
+    if (GtkWidget* mainBox = get("mainBox")) {
+        gtk_box_pack_start(GTK_BOX(mainBox), this->tabBar->getWidget(), FALSE, TRUE, 0);
+        gtk_box_reorder_child(GTK_BOX(mainBox), this->tabBar->getWidget(), 2);
+    }
+    if (auto* tm = this->control->getTabManager()) {
+        tm->attachTabBar(this->tabBar.get());
+        tm->ensureInitialTab();
+    }
 
     // need to create tool buttons registered in plugins, so they can be added to toolbars
     control->registerPluginToolButtons(this->toolbar.get());
@@ -368,13 +441,28 @@ void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext,
 
     gchar** uris = gtk_selection_data_get_uris(data);
     if (uris) {
-        for (int i = 0; uris[i] != nullptr && i < 3; i++) {
+        for (int i = 0; uris[i] != nullptr; i++) {
             const char* uri = uris[i];
+
+            xoj::util::GObjectSPtr<GFile> file(g_file_new_for_uri(uri), xoj::util::adopt);
+            fs::path droppedPath = Util::fromGFile(file.get());
+            if (!droppedPath.empty()) {
+                std::string ext(char_cast(droppedPath.extension().u8string()));
+                std::transform(ext.begin(), ext.end(), ext.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (ext == ".pdf" || ext == ".xopp" || ext == ".xoj" || ext == ".xopt") {
+                    win->control->openFileInTab(std::move(droppedPath));
+                    continue;
+                }
+            }
+
+            if (i >= 3) {
+                continue;
+            }
 
             GCancellable* cancel = g_cancellable_new();
             auto cancelTimeout = g_timeout_add(3000, xoj::util::wrap_for_once_v<cancellable_cancel>, cancel);
 
-            xoj::util::GObjectSPtr<GFile> file(g_file_new_for_uri(uri), xoj::util::adopt);
             GError* err = nullptr;
             GFileInputStream* in = g_file_read(file.get(), cancel, &err);
             if (g_cancellable_is_cancelled(cancel)) {
@@ -408,6 +496,7 @@ void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext,
         gtk_drag_finish(dragContext, true, false, time);
 
         g_strfreev(uris);
+        return;
     }
 
     gtk_drag_finish(dragContext, false, false, time);
@@ -609,6 +698,12 @@ void MainWindow::setToolbarVisibleNoSave(bool visible) {
         if (!visible || (gtk_toolbar_get_n_items(GTK_TOOLBAR(w.get())) != 0)) {
             gtk_widget_set_visible(w.get(), visible);
         }
+    }
+}
+
+void MainWindow::setTabBarVisible(bool visible) {
+    if (this->tabBar) {
+        this->tabBar->setVisible(visible);
     }
 }
 

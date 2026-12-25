@@ -31,6 +31,21 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Only handle events when there is no active gesture
     GtkXournal* xournal = inputContext->getXournal();
 
+    // Zournal Stylus Button 2 (middle-click equivalent / Huion factory right-click button 3 on pen) -> Drag-to-Zoom!
+    if (event.type == BUTTON_PRESS_EVENT && event.deviceClass == INPUT_DEVICE_PEN && event.button == 3) {
+        this->beginDragZoom(event);
+        return true;
+    }
+    if (event.type == MOTION_EVENT && this->dragZoomActive) {
+        this->updateDragZoom(event);
+        return true;
+    }
+    if ((event.type == BUTTON_RELEASE_EVENT && event.button == 3 && this->dragZoomActive) ||
+        (event.type == GRAB_BROKEN_EVENT && this->dragZoomActive)) {
+        this->endDragZoom();
+        return true;
+    }
+
     // Determine the pressed states of devices and associate them to the current event
     setPressedState(event);
 

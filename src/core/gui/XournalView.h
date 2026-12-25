@@ -22,6 +22,7 @@
 #include <glib.h>     // for gboolean
 #include <gtk/gtk.h>  // for GtkWidget, GtkAllocation
 
+#include "control/ToolEnums.h"             // for ToolType
 #include "control/zoom/ZoomListener.h"     // for ZoomListener
 #include "gui/inputdevices/InputEvents.h"  // for KeyEvent
 #include "model/DocumentChangeType.h"      // for DocumentChangeType
@@ -153,6 +154,8 @@ public:
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
 
+    void notifyEraserStrokeUsed();
+
     void onSettingsChanged();
 
 private:
@@ -190,6 +193,14 @@ private:
      * Memory cleanup timeout
      */
     guint cleanupTimeout = std::numeric_limits<guint>::max();
+
+    // Zournal hold-Spacebar temporary Hand + dual E tap/hold (Huion Button 1) state
+    bool spaceTempHandActive = false;
+    ToolType spacePrevTool = TOOL_HAND;
+    bool eKeyHeld = false;
+    bool eKeyUsedForErasing = false;
+    gint64 eKeyDownTimeUs = 0;
+    ToolType eKeyPrevTool = TOOL_HAND;
 
     friend class Layout;
 };

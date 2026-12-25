@@ -12,11 +12,13 @@
 #include <utility>     // for move
 
 #include "control/AudioController.h"                             // for Audi...
+#include "control/AnnotatedPdfSync.h"                            // for AnnotatedPdfSync
 #include "control/ClipboardHandler.h"                            // for Clip...
 #include "control/CompassController.h"                           // for Comp...
 #include "control/RecentManager.h"                               // for Rece...
 #include "control/ScrollHandler.h"                               // for Scro...
 #include "control/SetsquareController.h"                         // for Sets...
+#include "control/TabManager.h"                                  // for TabManager
 #include "control/Tool.h"                                        // for Tool
 #include "control/ToolHandler.h"                                 // for Tool...
 #include "control/actions/ActionDatabase.h"                      // for Acti...
@@ -184,9 +186,18 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
 
     this->pluginController = new PluginController(this);
     this->pluginController->registerToolbar();
+
+    this->annotatedPdfSync = std::make_unique<zournal::AnnotatedPdfSync>();
+    this->tabManager = std::make_unique<zournal::TabManager>(this);
 }
 
 Control::~Control() {
+    if (this->annotatedPdfSync) {
+        this->annotatedPdfSync->flush();
+    }
+    this->tabManager.reset();
+    this->annotatedPdfSync.reset();
+
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
 
@@ -336,6 +347,16 @@ void Control::initWindow(MainWindow* win) {
 auto Control::autosaveCallback(Control* control) -> bool {
     if (!control->undoRedo->isChangedAutosave()) {
         // do nothing, nothing changed
+        return true;
+    }
+
+    // Zournal rule: blank/new unsaved journals do not auto-save, and PDF-backed tabs already
+    // auto-save on every stroke via AnnotatedPdfSync.
+    control->doc->lock_shared();
+    const bool hasFilepath = !control->doc->getFilepath().empty();
+    const bool isPdf = control->doc->getPdfPageCount() > 0;
+    control->doc->unlock_shared();
+    if (!hasFilepath || isPdf) {
         return true;
     }
 
@@ -665,6 +686,7 @@ void Control::setFullViewMode(bool enabled) {
         this->win->setMenubarVisible(false);
         this->win->setToolbarVisibleNoSave(false);
         this->win->setSidebarVisible(false);
+        this->win->setTabBarVisible(false);
         if (this->searchBar) {
             this->searchBar->showSearchBar(false);
         }
@@ -674,6 +696,7 @@ void Control::setFullViewMode(bool enabled) {
         this->win->setMenubarVisible(this->preFullViewMenubar);
         this->win->setToolbarVisibleNoSave(this->preFullViewToolbar);
         this->win->setSidebarVisible(this->preFullViewSidebar);
+        this->win->setTabBarVisible(true);
     }
 }
 
@@ -1174,6 +1197,10 @@ void Control::undoRedoChanged() {
     win->setUndoDescription(undoRedo->undoDescription());
     win->setRedoDescription(undoRedo->redoDescription());
 
+    if (this->tabManager) {
+        this->tabManager->onActiveDocumentModified();
+    }
+
     updateWindowTitle();
 }
 
@@ -1523,6 +1550,10 @@ static std::unique_ptr<Document> createNewDocument(Control* ctrl, fs::path filep
 }
 
 void Control::newFile(fs::path filepath) {
+    if (this->tabManager && filepath.empty()) {
+        this->tabManager->newBlankTab();
+        return;
+    }
     this->close(
             [ctrl = this, filepath = std::move(filepath)](bool closed) {
                 if (closed) {
@@ -1549,20 +1580,9 @@ static auto shouldFileOpen(fs::path const& filepath, GtkWindow* win) -> bool {
 }
 
 void Control::askToOpenFile() {
-    /**
-     * Question: in case the current file has not been saved yet, do we want:
-     *      1. First ask to save it, save it or discard it and then show the FileChooserDialog to open a new file
-     *      2. First show the FileChooserDialog, and if a valid file has been selected and successfully opened, ask to
-     *         save or discard the current file
-     * For now, this implements option 1.
-     */
-    this->close([ctrl = this](bool closed) {
-        if (closed) {
-            xoj::OpenDlg::showOpenFileDialog(ctrl->getGtkWindow(), ctrl->settings, [ctrl](fs::path path) {
-                g_message("%s", (_F("file: {1}") % path.string()).c_str());
-                ctrl->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
-            });
-        }
+    xoj::OpenDlg::showOpenFileDialog(this->getGtkWindow(), this->settings, [ctrl = this](fs::path path) {
+        g_message("%s", (_F("file: {1}") % path.string()).c_str());
+        ctrl->openFileInTab(std::move(path), -1, [](bool) {});
     });
 }
 
@@ -1753,6 +1773,11 @@ void Control::openFile(fs::path filepath, std::function<void(bool)> callback, in
         return;
     }
 
+    if (this->tabManager && !forceOpen) {
+        this->tabManager->openFileInTab(std::move(filepath), scrollToPage, std::move(callback));
+        return;
+    }
+
     this->close(
             [ctrl = this, filepath = std::move(filepath), cb = std::move(callback), scrollToPage](bool closed) mutable {
                 if (closed) {
@@ -1762,6 +1787,30 @@ void Control::openFile(fs::path filepath, std::function<void(bool)> callback, in
             },
             false, true, forceOpen);
 }
+
+void Control::openFileInTab(fs::path filepath, int scrollToPage, std::function<void(bool)> callback) {
+    if (filepath.empty() || !shouldFileOpen(filepath, getGtkWindow())) {
+        callback(false);
+        return;
+    }
+    if (this->tabManager) {
+        this->tabManager->openFileInTab(std::move(filepath), scrollToPage, std::move(callback));
+    } else {
+        this->openFile(std::move(filepath), std::move(callback), scrollToPage, false);
+    }
+}
+
+void Control::newBlankTab() {
+    if (this->tabManager) {
+        this->tabManager->newBlankTab();
+    } else {
+        this->newFile();
+    }
+}
+
+zournal::AnnotatedPdfSync* Control::getAnnotatedPdfSync() const { return this->annotatedPdfSync.get(); }
+
+zournal::TabManager* Control::getTabManager() const { return this->tabManager.get(); }
 
 void Control::fileLoaded(int scrollToPage) {
     this->doc->lock_shared();
@@ -1904,16 +1953,12 @@ void Control::loadMetadata(MetadataEntry md) {
 }
 
 void Control::askToAnnotatePdf() {
-    this->close([ctrl = this](bool closed) {
-        if (closed) {
-            xoj::OpenDlg::showAnnotatePdfDialog(ctrl->getGtkWindow(), ctrl->settings,
-                                                [ctrl](fs::path path, bool attachPdf) {
-                                                    if (!path.empty()) {
-                                                        ctrl->openPdfFile(std::move(path), attachPdf, -1);
-                                                    }
-                                                });
-        }
-    });
+    xoj::OpenDlg::showAnnotatePdfDialog(this->getGtkWindow(), this->settings,
+                                        [ctrl = this](fs::path path, bool) {
+                                            if (!path.empty()) {
+                                                ctrl->openFileInTab(std::move(path), -1, [](bool) {});
+                                            }
+                                        });
 }
 
 void Control::print() {
@@ -2112,6 +2157,9 @@ void Control::resetSavedStatus() {
 
 void Control::quit(bool allowCancel) {
     g_message("Quitting");
+    if (this->annotatedPdfSync) {
+        this->annotatedPdfSync->flush();
+    }
     auto afterClosed = [this, allowCancel](bool closed) {
         if (!closed) {
             g_message("Closing document failed or cancelled");

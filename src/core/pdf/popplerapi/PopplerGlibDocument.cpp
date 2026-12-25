@@ -1,5 +1,6 @@
 #include "PopplerGlibDocument.h"
 
+#include <fstream>   // for ifstream
 #include <memory>    // for make_shared, unique_ptr
 #include <optional>  // for optional
 
@@ -61,6 +62,23 @@ auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bo
 }
 
 auto PopplerGlibDocument::load(fs::path const& file, string password, GError** error) -> bool {
+#ifdef _WIN32
+    // Load PDF bytes into RAM on Windows so Poppler never holds an exclusive file lock on disk.
+    // This allows atomic MoveFileExW updates onto *_annotated.pdf without sharing violations.
+    {
+        std::ifstream ifs(file, std::ios::binary | std::ios::ate);
+        if (ifs) {
+            const auto endPos = ifs.tellg();
+            if (endPos > 0) {
+                auto data = std::make_unique<std::string>(static_cast<size_t>(endPos), '\0');
+                ifs.seekg(0, std::ios::beg);
+                if (ifs.read(data->data(), static_cast<std::streamsize>(data->size()))) {
+                    return this->load(std::move(data), std::move(password), error);
+                }
+            }
+        }
+    }
+#endif
     auto uri = Util::toUri(file);
     if (!uri) {
         return false;

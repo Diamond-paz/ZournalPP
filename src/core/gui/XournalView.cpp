@@ -205,27 +205,51 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
     Layout* layout = this->getLayout();
 
     if (!state) {
+        if (keyval == GDK_KEY_p || keyval == GDK_KEY_P) {
+            control->selectTool(TOOL_PEN);
+            control->getWindow()->focusLeftToolbarForKeyboard();
+            return true;
+        }
+        if (keyval == GDK_KEY_e || keyval == GDK_KEY_E) {
+            if (!this->eKeyHeld) {
+                this->eKeyHeld = true;
+                this->eKeyUsedForErasing = false;
+                this->eKeyDownTimeUs = g_get_monotonic_time();
+                this->eKeyPrevTool = control->getToolHandler()->getToolType();
+                control->selectTool(TOOL_ERASER);
+            }
+            return true;
+        }
+        if (keyval == GDK_KEY_l || keyval == GDK_KEY_L) {
+            control->selectTool(TOOL_HIGHLIGHTER);
+            control->getWindow()->focusLeftToolbarForKeyboard();
+            return true;
+        }
+        if (keyval == GDK_KEY_h || keyval == GDK_KEY_H) {
+            control->selectTool(TOOL_HAND);
+            this->requestFocus();
+            return true;
+        }
+        if (keyval == GDK_KEY_t || keyval == GDK_KEY_T) {
+            control->cycleQuickPdfTheme();
+            return true;
+        }
+        if (keyval == GDK_KEY_space) {
+            if (!this->spaceTempHandActive) {
+                this->spaceTempHandActive = true;
+                this->spacePrevTool = control->getToolHandler()->getToolType();
+                if (this->spacePrevTool != TOOL_HAND) {
+                    control->selectTool(TOOL_HAND);
+                }
+            }
+            return true;
+        }
         if (keyval == GDK_KEY_Page_Down || keyval == GDK_KEY_KP_Page_Down) {
             control->getScrollHandler()->goToNextPage();
             return true;
         }
         if (keyval == GDK_KEY_Page_Up || keyval == GDK_KEY_KP_Page_Up) {
             control->getScrollHandler()->goToPreviousPage();
-            return true;
-        }
-    }
-
-    if (keyval == GDK_KEY_space) {
-        GtkAllocation alloc = {0};
-        gtk_widget_get_allocation(gtk_widget_get_parent(this->widget), &alloc);
-        int windowHeight = alloc.height - scrollKeySize;
-
-        if (!state) {
-            layout->scrollRelative(0, windowHeight);
-            return true;
-        }
-        if (state == GDK_SHIFT_MASK) {
-            layout->scrollRelative(0, -windowHeight);
             return true;
         }
     }
@@ -284,7 +308,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
     }
 
-    if (keyval == GDK_KEY_Left || keyval == GDK_KEY_h) {
+    if (keyval == GDK_KEY_Left) {
         if (state == GDK_SHIFT_MASK) {
             this->pageRelativeXY(-1, 0);
             return true;
@@ -299,7 +323,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
     }
 
-    if (keyval == GDK_KEY_Right || keyval == GDK_KEY_l) {
+    if (keyval == GDK_KEY_Right) {
         if (state == GDK_SHIFT_MASK) {
             this->pageRelativeXY(1, 0);
             return true;
@@ -349,7 +373,34 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         }
     }
 
+    if (event.keyval == GDK_KEY_space && this->spaceTempHandActive) {
+        this->spaceTempHandActive = false;
+        control->selectTool(this->spacePrevTool);
+        return true;
+    }
+
+    if ((event.keyval == GDK_KEY_e || event.keyval == GDK_KEY_E) && this->eKeyHeld) {
+        const gint64 heldMs = (g_get_monotonic_time() - this->eKeyDownTimeUs) / 1000;
+        const bool wasHoldErase = this->eKeyUsedForErasing || heldMs >= 240;
+        this->eKeyHeld = false;
+        this->eKeyUsedForErasing = false;
+        if (wasHoldErase) {
+            control->selectTool(this->eKeyPrevTool);
+            this->requestFocus();
+        } else {
+            // Short keyboard tap 'E': keep Eraser active and shift focus to left sidebar
+            control->getWindow()->focusLeftToolbarForKeyboard();
+        }
+        return true;
+    }
+
     return false;
+}
+
+void XournalView::notifyEraserStrokeUsed() {
+    if (this->eKeyHeld) {
+        this->eKeyUsedForErasing = true;
+    }
 }
 
 void XournalView::onSettingsChanged() {

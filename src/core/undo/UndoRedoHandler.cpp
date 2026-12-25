@@ -227,3 +227,23 @@ void UndoRedoHandler::documentAutosaved() {
 void UndoRedoHandler::documentSaved() {
     this->savedUndo = this->undoList.empty() ? nullptr : this->undoList.back().get();
 }
+
+auto UndoRedoHandler::takeSnapshot() -> Snapshot {
+    Snapshot snap;
+    snap.undoList = std::move(this->undoList);
+    snap.redoList = std::move(this->redoList);
+    snap.savedUndo = this->savedUndo;
+    snap.autosavedUndo = this->autosavedUndo;
+    this->undoList.clear();
+    this->redoList.clear();
+    this->savedUndo = nullptr;
+    this->autosavedUndo = nullptr;
+    return snap;
+}
+
+void UndoRedoHandler::restoreSnapshot(Snapshot&& snapshot) {
+    this->undoList = std::move(snapshot.undoList);
+    this->redoList = std::move(snapshot.redoList);
+    this->savedUndo = snapshot.savedUndo;
+    this->autosavedUndo = snapshot.autosavedUndo;
+}

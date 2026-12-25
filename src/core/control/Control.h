@@ -72,6 +72,11 @@ class XojPdfRectangle;
 class Callback;
 class ActionDatabase;
 
+namespace zournal {
+class AnnotatedPdfSync;
+class TabManager;
+}  // namespace zournal
+
 class Control:
         public ToolListener,
         public DocumentHandler,
@@ -372,6 +377,13 @@ public:
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
     void loadPaletteFromSettings();
 
+    // Zournal Multi-File Tabs & PDF Sync
+    zournal::AnnotatedPdfSync* getAnnotatedPdfSync() const;
+    zournal::TabManager* getTabManager() const;
+    void openFileInTab(fs::path filepath, int scrollToPage = -1,
+                       std::function<void(bool)> callback = [](bool) {});
+    void newBlankTab();
+
     // Zournal Dynamic PDF & Stroke Theme Engine
     void applyPdfTheme(const std::string& themeId, bool saveToSettings = true);
     void cycleQuickPdfTheme();
@@ -588,4 +600,8 @@ private:
     std::string activePdfThemeId = "original-white";
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> quickPdfThemeSlots = {
             "dracula", "catppuccin-mocha", "nord-dark", "obsidian-dark", "firefox-sepia"};
+
+    // Zournal Multi-File Tabs & Background PDF Sync
+    std::unique_ptr<zournal::AnnotatedPdfSync> annotatedPdfSync;
+    std::unique_ptr<zournal::TabManager> tabManager;
 };
