@@ -637,6 +637,37 @@ void Control::setFullscreen(bool enabled) {
     actionDB->setActionState(Action::FULLSCREEN, enabled);
 }
 
+void Control::setFullViewMode(bool enabled) {
+    if (this->fullViewActive == enabled) {
+        return;
+    }
+    this->fullViewActive = enabled;
+    actionDB->setActionState(Action::FULL_VIEW, enabled);
+
+    if (enabled) {
+        this->preFullViewMenubar =
+                gtk_application_window_get_show_menubar(GTK_APPLICATION_WINDOW(this->win->getWindow()));
+        this->preFullViewToolbar = settings->isToolbarVisible();
+        this->preFullViewSidebar = settings->isSidebarVisible();
+        this->preFullViewFullscreen = settings->isFullscreen();
+
+        this->win->setMenubarVisible(false);
+        this->win->setToolbarVisibleNoSave(false);
+        this->win->setSidebarVisible(false);
+        if (this->searchBar) {
+            this->searchBar->showSearchBar(false);
+        }
+        this->win->setFullscreen(true);
+    } else {
+        this->win->setFullscreen(this->preFullViewFullscreen);
+        this->win->setMenubarVisible(this->preFullViewMenubar);
+        this->win->setToolbarVisibleNoSave(this->preFullViewToolbar);
+        this->win->setSidebarVisible(this->preFullViewSidebar);
+    }
+}
+
+bool Control::isFullViewMode() const { return this->fullViewActive; }
+
 void Control::setShowSidebar(bool enabled) {
     win->setSidebarVisible(enabled);
     actionDB->setActionState(Action::SHOW_SIDEBAR, enabled);
@@ -1988,7 +2019,7 @@ void Control::updateWindowTitle() {
     }
     this->doc->unlock_shared();
 
-    title += " - Xournal++";
+    title += " - Zournal";
 
     gtk_window_set_title(getGtkWindow(), title.c_str());
 }

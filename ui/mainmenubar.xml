@@ -194,6 +194,11 @@
      <attribute name="action">win.fullscreen</attribute>
      <attribute name="accel">F11</attribute>
     </item>
+    <item>
+     <attribute name="label" translatable="yes">Full _View</attribute>
+     <attribute name="action">win.full-view</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;f</attribute>
+    </item>
    </section>
    <section>
     <item>
@@ -817,7 +822,6 @@
     <item>
      <attribute name="label" translatable="yes">Text Font...</attribute>
      <attribute name="action">win.select-font</attribute>
-     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;f</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Record / Stop</attribute>

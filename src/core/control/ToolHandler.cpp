@@ -54,7 +54,7 @@ void ToolHandler::initTools() {
     thickness[TOOL_SIZE_MEDIUM] = 1.41;
     thickness[TOOL_SIZE_THICK] = 2.26;
     thickness[TOOL_SIZE_VERY_THICK] = 5.67;
-    tools[TOOL_PEN - TOOL_PEN] = std::make_unique<Tool>("pen", TOOL_PEN, Colors::xopp_royalblue, thickness);
+    tools[TOOL_PEN - TOOL_PEN] = std::make_unique<Tool>("pen", TOOL_PEN, Colors::black, thickness);
 
     thickness[TOOL_SIZE_VERY_FINE] = 1;
     thickness[TOOL_SIZE_FINE] = 2.83;
@@ -140,8 +140,8 @@ void ToolHandler::initTools() {
     tools[TOOL_LASER_POINTER_HIGHLIGHTER - TOOL_PEN] =
             std::make_unique<Tool>("laserPointerHighlighter", TOOL_LASER_POINTER_HIGHLIGHTER, Colors::red, thickness);
 
-    this->toolbarSelectedTool = &getTool(TOOL_PEN);
-    this->activeTool = &getTool(TOOL_PEN);
+    this->toolbarSelectedTool = &getTool(TOOL_HAND);
+    this->activeTool = &getTool(TOOL_HAND);
 }
 
 ToolHandler::~ToolHandler() {
@@ -492,10 +492,6 @@ void ToolHandler::loadSettings() {
     if (s.getString("current", selectedTool)) {
         for (auto&& tool: tools) {
             SElement& st = s.child(tool->getName());
-
-            if (selectedTool == tool->getName()) {
-                this->activeTool = tool.get();
-            }
 
             int iColor{};
             if (tool->hasCapability(TOOL_CAP_COLOR) && st.getInt("color", iColor)) {

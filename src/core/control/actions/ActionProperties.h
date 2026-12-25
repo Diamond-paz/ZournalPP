@@ -306,6 +306,18 @@ struct ActionProperties<Action::FULLSCREEN> {
 };
 
 template <>
+struct ActionProperties<Action::FULL_VIEW> {
+    using state_type = bool;
+    static constexpr const char* accelerators[] = {"<Ctrl><Shift>f", nullptr};
+    static constexpr state_type initialState(Control*) { return false; }
+    static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
+        g_simple_action_set_state(ga, p);
+        bool enabled = g_variant_get_boolean(p);
+        ctrl->setFullViewMode(enabled);
+    }
+};
+
+template <>
 struct ActionProperties<Action::SHOW_SIDEBAR> {
     using state_type = bool;
     static state_type initialState(Control* ctrl) { return ctrl->getSettings()->isSidebarVisible(); }

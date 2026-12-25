@@ -213,3 +213,76 @@ label.setting-touch-indicator {
 label.setting-touch-indicator.pressed {
     background: radial-gradient(circle at center, red 0%, red 20%, alpha(red, .1) 60%, alpha(red, 0.) 100%);
 }
+
+/* Zournal dark titlebars / CSD fallback & left-sidebar keyboard focus indicator */
+window.darkMode headerbar,
+window.darkMode .titlebar {
+    background-color: #000000;
+    background-image: none;
+    color: #ffffff;
+    border-bottom: 1px solid #1e1e1e;
+}
+
+#tbLeft1 button.zournal-sidebar-focusable:focus {
+    outline: 2px solid #58a6ff;
+    outline-offset: -2px;
+    border-radius: 4px;
+    background-color: rgba(88, 166, 255, 0.22);
+}
+
+/* Zournal PDF Theme Quick Switcher */
+.zournal-theme-box {
+    padding: 0 2px;
+}
+
+.zournal-theme-swatch {
+    min-width: 18px;
+    min-height: 18px;
+    padding: 2px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.zournal-theme-swatch.active-theme {
+    border-color: #58a6ff;
+    box-shadow: 0 0 0 1px #58a6ff;
+}
+
+/* Zournal Multi-File Tab Bar */
+#zournalTabBar {
+    background-color: #181818;
+    border-bottom: 1px solid #2c2c2c;
+    padding: 2px 4px 0 4px;
+}
+
+#zournalTabBar .zournal-tab {
+    background-color: #232323;
+    color: #cccccc;
+    border-radius: 6px 6px 0 0;
+    padding: 2px 6px;
+    margin-right: 2px;
+    border: 1px solid #2e2e2e;
+    border-bottom: none;
+}
+
+#zournalTabBar .zournal-tab.active {
+    background-color: #323232;
+    color: #ffffff;
+    border-color: #4a4a4a;
+}
+
+#zournalTabBar .zournal-tab button {
+    padding: 1px 4px;
+    min-height: 20px;
+    min-width: 18px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    color: inherit;
+}
+
+#zournalTabBar .zournal-tab-close:hover {
+    background-color: rgba(255, 85, 85, 0.35);
+    border-radius: 3px;
+}
+

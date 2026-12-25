@@ -196,6 +196,8 @@ public:
     void manageToolbars();
     void customizeToolbars();
     void setFullscreen(bool enabled);
+    void setFullViewMode(bool enabled);
+    bool isFullViewMode() const;
     void setShowSidebar(bool enabled);
     void setShowToolbar(bool enabled);
     void setShowMenubar(bool enabled);
@@ -566,4 +568,11 @@ private:
 
     // Keep after the ActionDatabase so it is destroyed first: ~AudioController refers to the ActionDatabase
     std::unique_ptr<AudioController> audioController;
+
+    // Zournal Full View (OS fullscreen + hide all chrome) state
+    bool fullViewActive = false;
+    bool preFullViewMenubar = true;
+    bool preFullViewToolbar = true;
+    bool preFullViewSidebar = true;
+    bool preFullViewFullscreen = false;
 };

@@ -41,6 +41,7 @@
 #include "ToolPdfCombocontrol.h"         // for ToolPdfCombocontrol
 #include "ToolSelectCombocontrol.h"      // for ToolSelectComboc...
 #include "ToolZoomSlider.h"              // for ToolZoomSlider
+#include "ToolbarTooltipHelper.h"        // for applyShortcutTooltips
 #include "TooltipToolButton.h"           // for TooltipToolButton
 #include "config-dev.h"                  // for TOOLBAR_CONFIG
 #include "config-features.h"             // for ENABLE_PLUGINS
@@ -99,6 +100,8 @@ void ToolMenuHandler::unloadToolbar(GtkWidget* toolbar) {
 void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char* toolbarName, bool horizontal) {
     int count = 0;
     const auto palette = this->control->getPalette();
+    const bool isLeftPrimary = (std::string_view(toolbarName) == "toolbarLeft1");
+    GtkApplication* app = parent ? gtk_window_get_application(parent) : nullptr;
 
     const auto& recolorParams = control->getSettings()->getRecolorParameters();
     auto recolor = recolorParams.recolorizeMainView ? std::make_optional(recolorParams.recolor) : std::nullopt;
@@ -152,6 +155,10 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                             this->toolbarColorItems.emplace_back(std::make_unique<ColorToolItem>(namedColor, recolor));
 
                     auto it = item->createToolItem(horizontal);
+                    zournal::tooltips::applyShortcutTooltips(it.get(), name, app);
+                    if (isLeftPrimary) {
+                        zournal::tooltips::enableKeyboardFocusOnToolbarItem(it.get());
+                    }
                     gtk_toolbar_insert(GTK_TOOLBAR(toolbar), GTK_TOOL_ITEM(it.get()), -1);
 
                     ToolitemDragDrop::attachMetadataColor(it.get(), dataItem.getId(), paletteIndex, item.get());
@@ -164,6 +171,10 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                     if (name == item->getId()) {
                         count++;
                         auto it = item->createToolItem(horizontal);
+                        zournal::tooltips::applyShortcutTooltips(it.get(), name, app);
+                        if (isLeftPrimary) {
+                            zournal::tooltips::enableKeyboardFocusOnToolbarItem(it.get());
+                        }
                         gtk_toolbar_insert(GTK_TOOLBAR(toolbar), GTK_TOOL_ITEM(it.get()), -1);
 
                         ToolitemDragDrop::attachMetadata(it.get(), dataItem.getId(), item.get());
@@ -300,10 +311,14 @@ void ToolMenuHandler::initToolItems() {
     // Undo / Redo Texts are updated
     emplaceItem<TooltipToolButton>(
             "UNDO", Cat::MISC, Action::UNDO, iconName("edit-undo"), _("Undo"),
-            [undoredo = control->getUndoRedoHandler()]() { return undoredo->undoDescription(); });
+            [undoredo = control->getUndoRedoHandler()]() {
+                return zournal::tooltips::formatWithShortcut(undoredo->undoDescription(), "Ctrl+Z");
+            });
     emplaceItem<TooltipToolButton>(
             "REDO", Cat::MISC, Action::REDO, iconName("edit-redo"), _("Redo"),
-            [undoredo = control->getUndoRedoHandler()]() { return undoredo->redoDescription(); });
+            [undoredo = control->getUndoRedoHandler()]() {
+                return zournal::tooltips::formatWithShortcut(undoredo->redoDescription(), "Ctrl+Y");
+            });
 
     emplaceCustomItem("CUT", Cat::MISC, Action::CUT, "edit-cut", _("Cut"));
     emplaceCustomItem("COPY", Cat::MISC, Action::COPY, "edit-copy", _("Copy"));

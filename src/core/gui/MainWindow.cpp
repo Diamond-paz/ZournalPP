@@ -44,6 +44,7 @@
 
 #include "GladeSearchpath.h"     // for GladeSearchpath
 #include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIO...
+#include "Win32DarkTitlebar.h"   // for applyDarkTitlebar
 #include "XournalView.h"         // for XournalView
 #include "config-dev.h"          // for TOOLBAR_CONFIG
 #include "filesystem.h"          // for path, exists
@@ -600,11 +601,66 @@ void MainWindow::setToolbarVisible(bool visible) {
     Settings* settings = control->getSettings();
 
     settings->setToolbarVisible(visible);
+    setToolbarVisibleNoSave(visible);
+}
+
+void MainWindow::setToolbarVisibleNoSave(bool visible) {
     for (auto& w: this->toolbarWidgets) {
         if (!visible || (gtk_toolbar_get_n_items(GTK_TOOLBAR(w.get())) != 0)) {
             gtk_widget_set_visible(w.get(), visible);
         }
     }
+}
+
+namespace {
+GtkWidget* findFirstFocusableButton(GtkWidget* root, bool preferChecked) {
+    if (!root || !gtk_widget_get_visible(root) || !gtk_widget_get_sensitive(root)) {
+        return nullptr;
+    }
+    if (GTK_IS_BUTTON(root) && gtk_widget_get_can_focus(root)) {
+        if (!preferChecked || (GTK_IS_TOGGLE_BUTTON(root) && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(root)))) {
+            return root;
+        }
+    }
+    if (GTK_IS_CONTAINER(root)) {
+        GList* children = gtk_container_get_children(GTK_CONTAINER(root));
+        GtkWidget* found = nullptr;
+        for (GList* it = children; it != nullptr; it = it->next) {
+            found = findFirstFocusableButton(GTK_WIDGET(it->data), preferChecked);
+            if (found) {
+                break;
+            }
+        }
+        g_list_free(children);
+        return found;
+    }
+    return nullptr;
+}
+}  // namespace
+
+bool MainWindow::focusLeftToolbarForKeyboard() {
+    GtkWidget* tbLeft1 = get("tbLeft1");
+    if (!tbLeft1 || !gtk_widget_get_visible(tbLeft1)) {
+        return false;
+    }
+    GtkWidget* target = findFirstFocusableButton(tbLeft1, true);
+    if (!target) {
+        target = findFirstFocusableButton(tbLeft1, false);
+    }
+    if (target) {
+        gtk_widget_grab_focus(target);
+        return true;
+    }
+    return false;
+}
+
+bool MainWindow::isLeftToolbarFocused() const {
+    GtkWidget* tbLeft1 = const_cast<MainWindow*>(this)->get("tbLeft1");
+    if (!tbLeft1 || !this->window) {
+        return false;
+    }
+    GtkWidget* focused = gtk_window_get_focus(GTK_WINDOW(this->window));
+    return focused && gtk_widget_is_ancestor(focused, tbLeft1);
 }
 
 void MainWindow::setMenubarVisible(bool visible) {
@@ -709,7 +765,10 @@ void MainWindow::updatePageNumbers(size_t page, size_t pagecount, size_t pdfpage
 
 auto MainWindow::getMenubar() const -> Menubar* { return menubar.get(); }
 
-void MainWindow::show(GtkWindow* parent) { gtk_widget_show(this->window); }
+void MainWindow::show(GtkWindow* parent) {
+    gtk_widget_show(this->window);
+    zournal::win32::applyDarkTitlebar(this->window);
+}
 
 void MainWindow::setUndoDescription(const string& description) { menubar->setUndoDescription(description); }
 

@@ -25,7 +25,7 @@ FloatingToolbox::FloatingToolbox(MainWindow* theMainWindow, GtkOverlay* overlay)
     this->floatingToolboxState = recalcSize;
 
     gtk_overlay_add_overlay(overlay, this->floatingToolbox);
-    gtk_overlay_set_overlay_pass_through(overlay, this->floatingToolbox, true);
+    gtk_overlay_set_overlay_pass_through(overlay, this->floatingToolbox, false);
     gtk_widget_add_events(this->floatingToolbox, GDK_LEAVE_NOTIFY_MASK);
     g_signal_connect(this->floatingToolbox, "leave-notify-event",
                      xoj::util::wrap_for_g_callback_v<handleLeaveFloatingToolbox>, this);
@@ -208,6 +208,18 @@ auto FloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widget,
 
 bool FloatingToolbox::handleLeaveFloatingToolbox(GtkWidget* floatingToolbox, GdkEvent* event, FloatingToolbox* self) {
     if (floatingToolbox == self->floatingToolbox) {
+        if (event && event->type == GDK_LEAVE_NOTIFY) {
+            auto* crossing = reinterpret_cast<GdkEventCrossing*>(event);
+            // Ignore leave events triggered when pointer moves into child buttons inside the floating toolbox
+            if (crossing->detail == GDK_NOTIFY_INFERIOR) {
+                return false;
+            }
+            GtkAllocation alloc{};
+            gtk_widget_get_allocation(floatingToolbox, &alloc);
+            if (crossing->x >= 0 && crossing->y >= 0 && crossing->x <= alloc.width && crossing->y <= alloc.height) {
+                return false;
+            }
+        }
         if (self->floatingToolboxState != configuration) {
             self->hide();
         }

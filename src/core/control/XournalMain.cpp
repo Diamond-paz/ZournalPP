@@ -31,6 +31,7 @@
 #include "control/xojfile/SaveHandler.h"     // for SaveHandler
 #include "gui/GladeSearchpath.h"             // for GladeSearchpath
 #include "gui/MainWindow.h"                  // for MainWindow
+#include "gui/Win32DarkTitlebar.h"           // for installGlobalDarkTitlebarHook
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "undo/EmergencySaveRestore.h"       // for EmergencySaveRestore
@@ -52,7 +53,7 @@
 namespace {
 
 constexpr auto APP_FLAGS =
-        GApplicationFlags(G_APPLICATION_SEND_ENVIRONMENT | G_APPLICATION_NON_UNIQUE | G_APPLICATION_HANDLES_OPEN);
+        GApplicationFlags(G_APPLICATION_SEND_ENVIRONMENT | G_APPLICATION_HANDLES_OPEN);
 
 /// Configuration migration status.
 enum class MigrateStatus {
@@ -385,7 +386,11 @@ void initResourcePath(GladeSearchpath* gladePath, const gchar* relativePathAndFi
     }
 }
 
-void on_activate(GApplication*, XMPtr) {}
+void on_activate(GApplication*, XMPtr app_data) {
+    if (app_data && app_data->win && app_data->win->getWindow()) {
+        gtk_window_present(GTK_WINDOW(app_data->win->getWindow()));
+    }
+}
 
 gint on_command_line(GApplication*, GApplicationCommandLine*, XMPtr) {
     g_message("XournalMain::on_command_line: This should never happen, please file a bugreport with a detailed "
@@ -427,6 +432,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
 void on_startup(GApplication* application, XMPtr app_data) {
     XournalMain::initLocalisation();
     ensure_input_model_compatibility();
+    zournal::win32::installGlobalDarkTitlebarHook();
     const MigrateResult migrateResult = migrateSettings();
 
     app_data->gladePath = std::make_unique<GladeSearchpath>();
@@ -504,7 +510,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
             });
 }
 
-auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gint {
+auto on_handle_local_options(GApplication* app, GVariantDict*, XMPtr app_data) -> gint {
     initCAndCoutLocales();
 
     auto print_version = [&] { std::cout << xoj::util::getVersionInfo() << std::endl; };
@@ -564,6 +570,29 @@ auto on_handle_local_options(GApplication*, GVariantDict*, XMPtr app_data) -> gi
                 },
                 "saveDocument");
     }
+
+    // Single-instance forwarding: if another Zournal instance is already running, forward files/focus to it.
+    if (g_application_register(app, nullptr, nullptr) && g_application_get_is_remote(app)) {
+        if (app_data->optFilename && *app_data->optFilename) {
+            std::vector<GFile*> gfiles;
+            for (gchar** it = app_data->optFilename; *it != nullptr; ++it) {
+                fs::path p = Util::fromGFilename(*it);
+                std::error_code ec;
+                fs::path absP = fs::absolute(p, ec);
+                const fs::path& useP = ec ? p : absP;
+                gfiles.push_back(g_file_new_for_path(char_cast(useP.u8string().c_str())));
+            }
+            if (!gfiles.empty()) {
+                g_application_open(app, gfiles.data(), static_cast<gint>(gfiles.size()), "");
+                for (GFile* f: gfiles) {
+                    g_object_unref(f);
+                }
+            }
+        } else {
+            g_application_activate(app);
+        }
+        return 0;
+    }
     return -1;
 }
 
@@ -606,9 +635,9 @@ void XournalMain::initLocalisation() {
 auto XournalMain::run(int argc, char** argv) -> int {
 
     XournalMainPrivate app_data;
-    GtkApplication* app = gtk_application_new("com.github.xournalpp.xournalpp", APP_FLAGS);
+    GtkApplication* app = gtk_application_new("com.paz.zournal", APP_FLAGS);
     g_object_set(G_OBJECT(app), "register-session", true, nullptr);  // Needed for opening files on MacOS from Finder
-    g_set_prgname("com.github.xournalpp.xournalpp");
+    g_set_prgname("com.paz.zournal");
     g_signal_connect(app, "activate", G_CALLBACK(&on_activate), &app_data);
     g_signal_connect(app, "command-line", G_CALLBACK(&on_command_line), &app_data);
     g_signal_connect(app, "open", G_CALLBACK(&on_open_files), &app_data);

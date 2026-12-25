@@ -86,6 +86,9 @@ public:
     void setMenubarVisible(bool visible);
     void setSidebarVisible(bool visible);
     void setToolbarVisible(bool visible);
+    void setToolbarVisibleNoSave(bool visible);
+    bool focusLeftToolbarForKeyboard();
+    bool isLeftToolbarFocused() const;
 
     Control* getControl() const;
 
