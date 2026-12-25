@@ -64,6 +64,8 @@
 #include "gui/inputdevices/SetsquareInputHandler.h"              // for Sets...
 #include "gui/menus/menubar/Menubar.h"                           // for Menubar
 #include "gui/sidebar/Sidebar.h"                                 // for Sidebar
+#include "gui/toolbarMenubar/GridOverlayItem.h"                  // for GridOverlayItem
+#include "gui/toolbarMenubar/ThemeSwitcherItem.h"                // for ThemeSwitcherItem
 #include "gui/toolbarMenubar/ToolMenuHandler.h"                  // for Tool...
 #include "gui/toolbarMenubar/model/ToolbarData.h"                // for Tool...
 #include "gui/toolbarMenubar/model/ToolbarModel.h"               // for Tool...
@@ -2785,7 +2787,13 @@ void Control::applyPdfTheme(const std::string& themeId, bool saveToSettings) {
             tmh->updateColorToolItemsRecoloring(
                     theme.enabled ? std::make_optional(screenTheme.recolor) : std::nullopt);
         }
-        this->win->reloadToolbars();
+        // Defer toolbar reload to idle so clicking inside a popover never destroys the emitting button on-stack
+        ThemeSwitcherItem::refreshAllWidgets(this);
+        Util::execInUiThread([ctrl = this]() {
+            if (ctrl->win) {
+                ctrl->win->reloadToolbars();
+            }
+        });
         this->win->updateThemeStyling(theme);
 
         // Rerender all cached pages & sidebar previews cleanly with the new theme (in-place!)
@@ -2820,8 +2828,8 @@ void Control::setPdfGridOverlayEnabled(bool enabled) {
     this->pdfGridOverlayEnabled = enabled;
     this->settings->getCustomElement("zournalGridOverlay").setBool("enabled", enabled);
     this->settings->customSettingsChanged();
+    GridOverlayItem::syncAllWidgets(enabled);
     if (this->win) {
-        this->win->reloadToolbars();
         if (auto* xv = this->win->getXournal()) {
             gtk_widget_queue_draw(xv->getWidget());
         }
@@ -2870,9 +2878,7 @@ void Control::setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId)
     }
     this->quickPdfThemeSlots[slotIndex] = zournal::themes::PdfThemeRegistry::findById(themeId).id;
     zournal::themes::PdfThemeRegistry::saveQuickSlots(this->settings, this->quickPdfThemeSlots);
-    if (this->win) {
-        this->win->reloadToolbars();
-    }
+    Util::execInUiThread([ctrl = this]() { ThemeSwitcherItem::refreshAllWidgets(ctrl); });
 }
 
 void Control::swapQuickPdfThemeSlots(size_t slotA, size_t slotB) {
@@ -2881,7 +2887,5 @@ void Control::swapQuickPdfThemeSlots(size_t slotA, size_t slotB) {
     }
     std::swap(this->quickPdfThemeSlots[slotA], this->quickPdfThemeSlots[slotB]);
     zournal::themes::PdfThemeRegistry::saveQuickSlots(this->settings, this->quickPdfThemeSlots);
-    if (this->win) {
-        this->win->reloadToolbars();
-    }
+    Util::execInUiThread([ctrl = this]() { ThemeSwitcherItem::refreshAllWidgets(ctrl); });
 }

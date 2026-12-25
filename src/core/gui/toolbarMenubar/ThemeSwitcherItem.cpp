@@ -1,5 +1,6 @@
 #include "ThemeSwitcherItem.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include "control/Control.h"
 #include "control/themes/PdfThemeRegistry.h"
 #include "util/Color.h"
+#include "util/Util.h"
 #include "util/gtk4_helper.h"
 #include "util/i18n.h"
 #include "util/raii/CairoWrappers.h"
@@ -25,6 +27,21 @@ using zournal::themes::PdfThemeRegistry;
 constexpr guint kDragInfoThemeId = 1;
 const GtkTargetEntry kThemeTarget[] = {
         {const_cast<gchar*>("application/x-zournal-theme-id"), GTK_TARGET_SAME_APP, kDragInfoThemeId}};
+
+struct LiveSwatchContainer {
+    GtkWidget* box = nullptr;
+    Control* control = nullptr;
+    bool isPopoverSlotsRow = false;
+};
+
+std::vector<LiveSwatchContainer> gLiveSwatchContainers;
+
+void unregisterSwatchContainer(GtkWidget* widget, gpointer) {
+    gLiveSwatchContainers.erase(
+            std::remove_if(gLiveSwatchContainers.begin(), gLiveSwatchContainers.end(),
+                           [widget](const LiveSwatchContainer& entry) { return entry.box == widget; }),
+            gLiveSwatchContainers.end());
+}
 
 xoj::util::GObjectSPtr<GdkPixbuf> renderThemeSwatchPixbuf(const PdfThemeDefinition& def, int size) {
     xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size), xoj::util::adopt);
@@ -42,7 +59,7 @@ xoj::util::GObjectSPtr<GdkPixbuf> renderThemeSwatchPixbuf(const PdfThemeDefiniti
     Util::cairo_set_source_rgbi(cr.get(), def.bg, 1.0);
     cairo_paint(cr.get());
 
-    // Characteristic accent crescent/diagonal slice (bottom-right half) using theme border/accent color
+    // Characteristic accent diagonal slice (bottom-right half) using theme border/accent color
     Util::cairo_set_source_rgbi(cr.get(), def.borderColor, 0.95);
     cairo_move_to(cr.get(), size, 0);
     cairo_line_to(cr.get(), size, size);
@@ -73,12 +90,9 @@ GtkWidget* createThemeSwatchImage(const PdfThemeDefinition& def, int size) {
     return img;
 }
 
-struct DragThemeData {
+struct DragDropData {
     Control* control;
-    std::string themeId;
-    int slotIndex;  // -1 if from theme list, 0..4 if from quick slot 1..5
-    GtkPopover* popover;
-    std::function<void()> refreshPopover;
+    int slotIndex;  // 0..4
 };
 
 struct ApplyThemeClickData {
@@ -115,8 +129,7 @@ void attachDragSource(GtkWidget* widget, const PdfThemeDefinition& def, int slot
             iconId, [](gpointer d, GClosure*) { delete static_cast<std::string*>(d); }, GConnectFlags(0));
 }
 
-void attachSlotDropTarget(GtkWidget* widget, Control* control, size_t targetSlotIdx,
-                          std::function<void()> onDropped) {
+void attachSlotDropTarget(GtkWidget* widget, Control* control, size_t targetSlotIdx) {
     gtk_drag_dest_set(widget, GTK_DEST_DEFAULT_ALL, kThemeTarget, 1,
                       static_cast<GdkDragAction>(GDK_ACTION_COPY | GDK_ACTION_MOVE));
 
@@ -133,13 +146,13 @@ void attachSlotDropTarget(GtkWidget* widget, Control* control, size_t targetSlot
                      }),
                      nullptr);
 
-    auto* dropData = new DragThemeData{control, "", static_cast<int>(targetSlotIdx), nullptr, std::move(onDropped)};
+    auto* dropData = new DragDropData{control, static_cast<int>(targetSlotIdx)};
     g_signal_connect_data(
             widget, "drag-data-received",
             G_CALLBACK(+[](GtkWidget* w, GdkDragContext* ctx, gint, gint, GtkSelectionData* sel, guint info, guint time,
                            gpointer d) {
                 gtk_style_context_remove_class(gtk_widget_get_style_context(w), "drag-hover");
-                auto* dd = static_cast<DragThemeData*>(d);
+                auto* dd = static_cast<DragDropData*>(d);
                 if (info != kDragInfoThemeId || !sel || gtk_selection_data_get_length(sel) <= 0) {
                     gtk_drag_finish(ctx, FALSE, FALSE, time);
                     return;
@@ -149,46 +162,38 @@ void attachSlotDropTarget(GtkWidget* widget, Control* control, size_t targetSlot
                 std::string str(raw, static_cast<size_t>(len));
 
                 const size_t dstSlot = static_cast<size_t>(dd->slotIndex);
+                Control* ctrl = dd->control;
                 if (str.rfind("SLOT:", 0) == 0) {
                     const size_t colon2 = str.find(':', 5);
                     if (colon2 != std::string::npos) {
                         const size_t srcSlot = static_cast<size_t>(std::stoi(str.substr(5, colon2 - 5)));
                         if (srcSlot != dstSlot && srcSlot < PdfThemeRegistry::kCustomSlotCount) {
-                            dd->control->swapQuickPdfThemeSlots(srcSlot, dstSlot);
+                            ctrl->swapQuickPdfThemeSlots(srcSlot, dstSlot);
                         }
                     }
                 } else {
                     const auto& def = PdfThemeRegistry::findById(str);
                     if (def.id != "original-white") {
-                        dd->control->setQuickPdfThemeSlot(dstSlot, def.id);
+                        ctrl->setQuickPdfThemeSlot(dstSlot, def.id);
                     }
                 }
                 gtk_drag_finish(ctx, TRUE, FALSE, time);
-                if (dd->refreshPopover) {
-                    dd->refreshPopover();
-                }
             }),
-            dropData, [](gpointer d, GClosure*) { delete static_cast<DragThemeData*>(d); }, GConnectFlags(0));
+            dropData, [](gpointer d, GClosure*) { delete static_cast<DragDropData*>(d); }, GConnectFlags(0));
 }
 
-struct PopoverState {
-    Control* control;
-    GtkWidget* slotsRow;
-    GtkPopover* popover;
-};
-
-void rebuildPopoverSlotsRow(PopoverState* st) {
-    if (!st || !st->slotsRow) {
+void populateSwatchesBox(GtkWidget* box, Control* control, bool isPopoverSlotsRow) {
+    if (!box || !GTK_IS_CONTAINER(box)) {
         return;
     }
-    GList* children = gtk_container_get_children(GTK_CONTAINER(st->slotsRow));
+    GList* children = gtk_container_get_children(GTK_CONTAINER(box));
     for (GList* it = children; it != nullptr; it = it->next) {
         gtk_widget_destroy(GTK_WIDGET(it->data));
     }
     g_list_free(children);
 
-    const std::string activeId = st->control->getActivePdfThemeId();
-    const auto customSlots = st->control->getQuickPdfThemeSlots();
+    const std::string activeId = control->getActivePdfThemeId();
+    const auto customSlots = control->getQuickPdfThemeSlots();
 
     // Fixed Slot 0: Original White
     {
@@ -200,8 +205,11 @@ void rebuildPopoverSlotsRow(PopoverState* st) {
         if (def.id == activeId) {
             gtk_style_context_add_class(gtk_widget_get_style_context(btn), "active-theme");
         }
-        gtk_widget_set_tooltip_text(btn, "Slot 0 (Fixed): Original White");
-        auto* clickData = new ApplyThemeClickData{st->control, def.id, st->popover};
+        std::string tip = isPopoverSlotsRow ? "Slot 0 (Fixed): Original White" :
+                                              "Theme: Original White (Fixed Slot 0 • T to cycle)";
+        gtk_widget_set_tooltip_text(btn, tip.c_str());
+
+        auto* clickData = new ApplyThemeClickData{control, def.id, nullptr};
         g_signal_connect_data(
                 btn, "clicked",
                 G_CALLBACK(+[](GtkButton*, gpointer d) {
@@ -210,10 +218,10 @@ void rebuildPopoverSlotsRow(PopoverState* st) {
                 }),
                 clickData, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); },
                 GConnectFlags(0));
-        gtk_box_append(GTK_BOX(st->slotsRow), btn);
+        gtk_box_append(GTK_BOX(box), btn);
     }
 
-    // Customizable Slots 1..5 (drop targets + draggable to reorder)
+    // Customizable Slots 1..5 (enlarged 26px characteristic circles + direct drag/drop reorder)
     for (size_t s = 0; s < PdfThemeRegistry::kCustomSlotCount; ++s) {
         const auto& def = PdfThemeRegistry::findById(customSlots[s]);
         GtkWidget* btn = gtk_button_new();
@@ -223,13 +231,17 @@ void rebuildPopoverSlotsRow(PopoverState* st) {
         if (def.id == activeId) {
             gtk_style_context_add_class(gtk_widget_get_style_context(btn), "active-theme");
         }
-        std::string tip = "Slot " + std::to_string(s + 1) + ": " + def.name + " (Drop theme here or drag to reorder)";
+        std::string tip = isPopoverSlotsRow ?
+                                  ("Slot " + std::to_string(s + 1) + ": " + def.name +
+                                   " (Drop theme here or drag to reorder)") :
+                                  ("Theme: " + def.name + " (Slot " + std::to_string(s + 1) +
+                                   " • Drag to reorder • T to cycle)");
         gtk_widget_set_tooltip_text(btn, tip.c_str());
 
         attachDragSource(btn, def, static_cast<int>(s));
-        attachSlotDropTarget(btn, st->control, s, [st]() { rebuildPopoverSlotsRow(st); });
+        attachSlotDropTarget(btn, control, s);
 
-        auto* clickData = new ApplyThemeClickData{st->control, def.id, st->popover};
+        auto* clickData = new ApplyThemeClickData{control, def.id, nullptr};
         g_signal_connect_data(
                 btn, "clicked",
                 G_CALLBACK(+[](GtkButton*, gpointer d) {
@@ -238,10 +250,9 @@ void rebuildPopoverSlotsRow(PopoverState* st) {
                 }),
                 clickData, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); },
                 GConnectFlags(0));
-
-        gtk_box_append(GTK_BOX(st->slotsRow), btn);
+        gtk_box_append(GTK_BOX(box), btn);
     }
-    gtk_widget_show_all(st->slotsRow);
+    gtk_widget_show_all(box);
 }
 
 GtkWidget* buildThemesPopover(Control* control) {
@@ -266,15 +277,14 @@ GtkWidget* buildThemesPopover(Control* control) {
     gtk_widget_set_margin_bottom(slotsRow, 4);
     gtk_box_append(GTK_BOX(root), slotsRow);
 
-    auto* popState = new PopoverState{control, slotsRow, GTK_POPOVER(popover)};
-    g_signal_connect_data(
-            popover, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer) {}), popState,
-            [](gpointer d, GClosure*) { delete static_cast<PopoverState*>(d); }, GConnectFlags(0));
+    gLiveSwatchContainers.push_back(LiveSwatchContainer{slotsRow, control, true});
+    g_signal_connect(slotsRow, "destroy", G_CALLBACK(unregisterSwatchContainer), nullptr);
     g_signal_connect(popover, "show", G_CALLBACK(+[](GtkWidget*, gpointer d) {
-                         rebuildPopoverSlotsRow(static_cast<PopoverState*>(d));
+                         auto* ctrl = static_cast<Control*>(d);
+                         ThemeSwitcherItem::refreshAllWidgets(ctrl);
                      }),
-                     popState);
-    rebuildPopoverSlotsRow(popState);
+                     control);
+    populateSwatchesBox(slotsRow, control, true);
 
     GtkWidget* sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_box_append(GTK_BOX(root), sep);
@@ -356,65 +366,24 @@ GtkWidget* buildThemesPopover(Control* control) {
 ThemeSwitcherItem::ThemeSwitcherItem(Control* control):
         AbstractToolItem("THEME_SWITCHER", Category::COLORS), control(control) {}
 
+void ThemeSwitcherItem::refreshAllWidgets(Control* control) {
+    for (const auto& entry: gLiveSwatchContainers) {
+        if (entry.control == control && entry.box && GTK_IS_CONTAINER(entry.box)) {
+            populateSwatchesBox(entry.box, control, entry.isPopoverSlotsRow);
+        }
+    }
+}
+
 auto ThemeSwitcherItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     GtkWidget* box = gtk_box_new(horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, 3);
     gtk_style_context_add_class(gtk_widget_get_style_context(box), "zournal-theme-box");
 
-    const std::string activeId = control->getActivePdfThemeId();
-    const auto customSlots = control->getQuickPdfThemeSlots();
-
-    // Fixed Slot 0: Original White
-    {
-        const auto& def = PdfThemeRegistry::findById("original-white");
-        GtkWidget* btn = gtk_button_new();
-        gtk_widget_set_can_focus(btn, FALSE);
-        gtk_button_set_child(GTK_BUTTON(btn), createThemeSwatchImage(def, 26));
-        gtk_style_context_add_class(gtk_widget_get_style_context(btn), "zournal-theme-swatch");
-        if (def.id == activeId) {
-            gtk_style_context_add_class(gtk_widget_get_style_context(btn), "active-theme");
-        }
-        std::string tip = "Theme: " + def.name + " (Fixed Slot 0 • T to cycle)";
-        gtk_widget_set_tooltip_text(btn, tip.c_str());
-
-        auto* data = new ApplyThemeClickData{control, def.id, nullptr};
-        g_signal_connect_data(
-                btn, "clicked",
-                G_CALLBACK(+[](GtkButton*, gpointer d) {
-                    auto* clickData = static_cast<ApplyThemeClickData*>(d);
-                    clickData->control->applyPdfTheme(clickData->themeId, true);
-                }),
-                data, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); }, GConnectFlags(0));
-
-        gtk_box_append(GTK_BOX(box), btn);
-    }
-
-    // Customizable Slots 1..5 (enlarged 26px characteristic circles + direct drag/drop reorder)
-    for (size_t s = 0; s < PdfThemeRegistry::kCustomSlotCount; ++s) {
-        const auto& def = PdfThemeRegistry::findById(customSlots[s]);
-        GtkWidget* btn = gtk_button_new();
-        gtk_widget_set_can_focus(btn, FALSE);
-        gtk_button_set_child(GTK_BUTTON(btn), createThemeSwatchImage(def, 26));
-        gtk_style_context_add_class(gtk_widget_get_style_context(btn), "zournal-theme-swatch");
-        if (def.id == activeId) {
-            gtk_style_context_add_class(gtk_widget_get_style_context(btn), "active-theme");
-        }
-        std::string tip = "Theme: " + def.name + " (Slot " + std::to_string(s + 1) + " • Drag to reorder • T to cycle)";
-        gtk_widget_set_tooltip_text(btn, tip.c_str());
-
-        attachDragSource(btn, def, static_cast<int>(s));
-        attachSlotDropTarget(btn, control, s, nullptr);
-
-        auto* data = new ApplyThemeClickData{control, def.id, nullptr};
-        g_signal_connect_data(
-                btn, "clicked",
-                G_CALLBACK(+[](GtkButton*, gpointer d) {
-                    auto* clickData = static_cast<ApplyThemeClickData*>(d);
-                    clickData->control->applyPdfTheme(clickData->themeId, true);
-                }),
-                data, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); }, GConnectFlags(0));
-
-        gtk_box_append(GTK_BOX(box), btn);
-    }
+    // Dedicated container for the 6 quick swatches so drag-and-drop refreshes never destroy menuBtn/popover
+    GtkWidget* swatchesBox = gtk_box_new(horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, 3);
+    gLiveSwatchContainers.push_back(LiveSwatchContainer{swatchesBox, control, false});
+    g_signal_connect(swatchesBox, "destroy", G_CALLBACK(unregisterSwatchContainer), nullptr);
+    populateSwatchesBox(swatchesBox, control, false);
+    gtk_box_append(GTK_BOX(box), swatchesBox);
 
     // "More Themes" drag-and-drop popover trigger
     GtkWidget* menuBtn = gtk_menu_button_new();

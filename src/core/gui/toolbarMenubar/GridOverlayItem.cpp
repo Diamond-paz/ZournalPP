@@ -1,7 +1,9 @@
 #include "GridOverlayItem.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include <cairo.h>
 
@@ -12,6 +14,13 @@
 #include "util/raii/GObjectSPtr.h"
 
 namespace {
+
+struct LiveGridToggle {
+    GtkToggleButton* btn = nullptr;
+    gulong handlerId = 0;
+};
+
+std::vector<LiveGridToggle> gLiveGridToggles;
 
 GtkWidget* createGridIconWidget(int size, bool enabled) {
     xoj::util::CairoSurfaceSPtr surf(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size), xoj::util::adopt);
@@ -43,13 +52,20 @@ GtkWidget* createGridIconWidget(int size, bool enabled) {
     return img;
 }
 
+void unregisterGridToggle(GtkWidget* widget, gpointer) {
+    auto* btn = GTK_TOGGLE_BUTTON(widget);
+    gLiveGridToggles.erase(
+            std::remove_if(gLiveGridToggles.begin(), gLiveGridToggles.end(),
+                           [btn](const LiveGridToggle& entry) { return entry.btn == btn; }),
+            gLiveGridToggles.end());
+}
+
 struct GridSliderData {
     Control* control;
     GtkLabel* valueLabel;
-    GtkToggleButton* toggleBtn;
 };
 
-GtkWidget* buildGridPopover(Control* control, GtkToggleButton* toggleBtn) {
+GtkWidget* buildGridPopover(Control* control) {
     GtkWidget* popover = gtk_popover_new(nullptr);
     gtk_style_context_add_class(gtk_widget_get_style_context(popover), "toolbar");
 
@@ -78,7 +94,7 @@ GtkWidget* buildGridPopover(Control* control, GtkToggleButton* toggleBtn) {
     gtk_widget_set_hexpand(scale, TRUE);
     gtk_box_append(GTK_BOX(vbox), scale);
 
-    auto* data = new GridSliderData{control, GTK_LABEL(valLabel), toggleBtn};
+    auto* data = new GridSliderData{control, GTK_LABEL(valLabel)};
     g_signal_connect_data(
             scale, "value-changed",
             G_CALLBACK(+[](GtkRange* range, gpointer d) {
@@ -89,9 +105,6 @@ GtkWidget* buildGridPopover(Control* control, GtkToggleButton* toggleBtn) {
                 sdata->control->setPdfGridOverlayOpacity(val / 100.0);
                 if (!sdata->control->isPdfGridOverlayEnabled()) {
                     sdata->control->setPdfGridOverlayEnabled(true);
-                    if (sdata->toggleBtn) {
-                        gtk_toggle_button_set_active(sdata->toggleBtn, TRUE);
-                    }
                 }
             }),
             data, [](gpointer d, GClosure*) { delete static_cast<GridSliderData*>(d); }, GConnectFlags(0));
@@ -106,6 +119,22 @@ GtkWidget* buildGridPopover(Control* control, GtkToggleButton* toggleBtn) {
 GridOverlayItem::GridOverlayItem(Control* control):
         AbstractToolItem("GRID_OVERLAY", Category::NAVIGATION), control(control) {}
 
+void GridOverlayItem::syncAllWidgets(bool enabled) {
+    for (const auto& entry: gLiveGridToggles) {
+        if (!entry.btn || !GTK_IS_TOGGLE_BUTTON(entry.btn)) {
+            continue;
+        }
+        if (entry.handlerId != 0) {
+            g_signal_handler_block(entry.btn, entry.handlerId);
+        }
+        gtk_toggle_button_set_active(entry.btn, enabled ? TRUE : FALSE);
+        gtk_button_set_child(GTK_BUTTON(entry.btn), createGridIconWidget(18, enabled));
+        if (entry.handlerId != 0) {
+            g_signal_handler_unblock(entry.btn, entry.handlerId);
+        }
+    }
+}
+
 auto GridOverlayItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     GtkWidget* box = gtk_box_new(horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(box), "zournal-grid-box");
@@ -117,22 +146,25 @@ auto GridOverlayItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     gtk_button_set_child(GTK_BUTTON(toggleBtn), createGridIconWidget(18, enabled));
     gtk_widget_set_tooltip_text(toggleBtn, "PDF Grid Overlay (G)");
 
-    g_signal_connect(toggleBtn, "toggled",
-                     G_CALLBACK(+[](GtkToggleButton* btn, gpointer ctrlPtr) {
-                         auto* ctrl = static_cast<Control*>(ctrlPtr);
-                         const bool on = gtk_toggle_button_get_active(btn);
-                         if (ctrl->isPdfGridOverlayEnabled() != on) {
-                             ctrl->setPdfGridOverlayEnabled(on);
-                         }
-                         gtk_button_set_child(GTK_BUTTON(btn), createGridIconWidget(18, on));
-                     }),
-                     control);
+    gulong handlerId = g_signal_connect(
+            toggleBtn, "toggled",
+            G_CALLBACK(+[](GtkToggleButton* btn, gpointer ctrlPtr) {
+                auto* ctrl = static_cast<Control*>(ctrlPtr);
+                const bool on = gtk_toggle_button_get_active(btn);
+                gtk_button_set_child(GTK_BUTTON(btn), createGridIconWidget(18, on));
+                if (ctrl->isPdfGridOverlayEnabled() != on) {
+                    ctrl->setPdfGridOverlayEnabled(on);
+                }
+            }),
+            control);
+    g_signal_connect(toggleBtn, "destroy", G_CALLBACK(unregisterGridToggle), nullptr);
+    gLiveGridToggles.push_back(LiveGridToggle{GTK_TOGGLE_BUTTON(toggleBtn), handlerId});
 
     GtkWidget* menuBtn = gtk_menu_button_new();
     gtk_widget_set_can_focus(menuBtn, FALSE);
     gtk_menu_button_set_direction(GTK_MENU_BUTTON(menuBtn), horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);
     gtk_widget_set_tooltip_text(menuBtn, "Adjust PDF Grid Overlay Opacity");
-    gtk_menu_button_set_popover(GTK_MENU_BUTTON(menuBtn), buildGridPopover(control, GTK_TOGGLE_BUTTON(toggleBtn)));
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(menuBtn), buildGridPopover(control));
 
     gtk_box_append(GTK_BOX(box), toggleBtn);
     gtk_box_append(GTK_BOX(box), menuBtn);

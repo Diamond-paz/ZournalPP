@@ -23,6 +23,11 @@ public:
     std::string getToolDisplayName() const override;
     GtkWidget* getNewToolIcon() const override;
 
+    /**
+     * Update toggle button state & icon in-place without reloading/destroying toolbars or popovers.
+     */
+    static void syncAllWidgets(bool enabled);
+
 private:
     Control* control = nullptr;
 };
