@@ -8,6 +8,7 @@
 
 #include "model/Layer.h"                     // for Layer
 #include "model/XojPage.h"                   // for XojPage
+#include "util/raii/CairoWrappers.h"         // for CairoSaveGuard
 #include "view/DebugShowRepaintBounds.h"     // for IF_DEBUG_REPAINT
 #include "view/View.h"                       // for EditionTreatment, NORMAL...
 #include "view/background/BackgroundView.h"  // for BackgroundFlags, Backgro...
@@ -18,6 +19,10 @@
  * Mark stroke with Audio
  */
 void DocumentView::setMarkAudioStroke(bool markAudioStroke) { this->markAudioStroke = markAudioStroke; }
+
+void DocumentView::setScreenTheme(std::optional<zournal::themes::ScreenRenderTheme> theme) {
+    this->screenTheme = std::move(theme);
+}
 
 void DocumentView::setPdfCache(PdfCache* cache) { pdfCache = cache; }
 
@@ -72,8 +77,17 @@ void DocumentView::drawPage(ConstPageRef page, cairo_t* cr, bool dontRenderEditi
 
     drawBackground(flags);
 
+    // Apply PDF/page background theme recoloring once into the cached page surface before strokes.
+    if (this->screenTheme && this->screenTheme->enabled) {
+        xoj::util::CairoSaveGuard guard(cr);
+        cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
+        cairo_clip(cr);
+        this->screenTheme->recolor.recolorCurrentCairoRegion(cr);
+    }
+
     xoj::view::Context context{cr, (xoj::view::NonAudioTreatment)this->markAudioStroke,
-                               (xoj::view::EditionTreatment) !this->dontRenderEditingStroke, xoj::view::NORMAL_COLOR};
+                               (xoj::view::EditionTreatment) !this->dontRenderEditingStroke, xoj::view::NORMAL_COLOR,
+                               this->screenTheme};
     for (const Layer* layer: page->getLayersView()) {
         if (layer->isVisible()) {
             xoj::view::LayerView layerView(layer);
@@ -91,6 +105,13 @@ void DocumentView::drawLayersOfPage(const LayerRangeVector& layerRange, ConstPag
 
     drawBackground(flags);
 
+    if (this->screenTheme && this->screenTheme->enabled) {
+        xoj::util::CairoSaveGuard guard(cr);
+        cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
+        cairo_clip(cr);
+        this->screenTheme->recolor.recolorCurrentCairoRegion(cr);
+    }
+
     size_t layerCount = page->getLayerCount();
     std::map<size_t, const Layer*> visibleLayers;
 
@@ -105,7 +126,8 @@ void DocumentView::drawLayersOfPage(const LayerRangeVector& layerRange, ConstPag
     }
 
     xoj::view::Context context{cr, (xoj::view::NonAudioTreatment)this->markAudioStroke,
-                               (xoj::view::EditionTreatment) !this->dontRenderEditingStroke, xoj::view::NORMAL_COLOR};
+                               (xoj::view::EditionTreatment) !this->dontRenderEditingStroke, xoj::view::NORMAL_COLOR,
+                               this->screenTheme};
     for (auto&& [_, l]: visibleLayers) {
         xoj::view::LayerView layerView(l);
         layerView.draw(context);

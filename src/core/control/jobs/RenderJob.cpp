@@ -10,6 +10,7 @@
 #include "control/ToolEnums.h"          // for TOOL_PLAY_OBJECT
 #include "control/ToolHandler.h"        // for ToolHandler
 #include "control/jobs/Job.h"           // for JOB_TYPE_RENDER, JobType
+#include "control/themes/PdfThemeRegistry.h"
 #include "gui/PageView.h"               // for XojPageView
 #include "gui/XournalView.h"            // for XournalView
 #include "gui/widgets/XournalWidget.h"  // for gtk_xournal_repaint_area
@@ -112,6 +113,9 @@ void RenderJob::renderToBuffer(cairo_t* cr) const {
     localView.setMarkAudioStroke(this->view->getXournal()->getControl()->getToolHandler()->getToolType() ==
                                  TOOL_PLAY_OBJECT);
     localView.setPdfCache(this->view->xournal->getCache());
+    if (auto screenTheme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme(); screenTheme.enabled) {
+        localView.setScreenTheme(screenTheme);
+    }
 
     std::shared_lock<Document> lock(*this->view->xournal->getDocument());
     localView.drawPage(this->view->page, cr, false);

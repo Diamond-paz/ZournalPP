@@ -133,6 +133,17 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
     auto name = Util::getConfigFile(SETTINGS_XML_FILE);
     this->settings = new Settings(std::move(name));
     this->settings->load();
+    this->activePdfThemeId = zournal::themes::PdfThemeRegistry::loadActiveThemeId(this->settings);
+    this->quickPdfThemeSlots = zournal::themes::PdfThemeRegistry::loadQuickSlots(this->settings);
+    {
+        const auto& themeDef = zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId);
+        zournal::themes::PdfThemeRegistry::setActiveScreenTheme(
+                zournal::themes::PdfThemeRegistry::makeScreenTheme(themeDef));
+        fs::path themePalette = Util::getBuiltInPaletteDirectoryPath() / themeDef.paletteFilename;
+        if (fs::exists(themePalette)) {
+            this->settings->setColorPaletteSetting(themePalette);
+        }
+    }
     this->loadPaletteFromSettings();
 
     this->pageTypes = new PageTypeHandler(gladeSearchPath);
@@ -2639,5 +2650,114 @@ auto Control::loadPaletteFromSettings() -> void {
     } catch (const std::exception& e) {
         this->palette->parseErrorDialog(e);
         this->palette->load_default();
+    }
+}
+
+void Control::applyPdfTheme(const std::string& themeId, bool saveToSettings) {
+    using zournal::themes::PdfThemeRegistry;
+
+    const auto& theme = PdfThemeRegistry::findById(themeId);
+    this->activePdfThemeId = theme.id;
+
+    auto screenTheme = PdfThemeRegistry::makeScreenTheme(theme);
+    PdfThemeRegistry::setActiveScreenTheme(screenTheme);
+
+    RecolorParameters rp{theme.enabled, theme.enabled, screenTheme.recolor};
+    this->settings->setRecolorParameters(std::move(rp));
+    this->settings->setBackgroundColor(theme.surroundBg);
+    this->settings->setBorderColor(theme.borderColor);
+    this->settings->setSelectionColor(theme.selectionColor);
+
+    // Track which palette index the active tool was using so we dynamically map it to the new theme's palette
+    std::optional<size_t> activePaletteIndex;
+    if (this->palette && this->toolHandler && this->toolHandler->hasCapability(TOOL_CAP_COLOR)) {
+        Color curCol = this->toolHandler->getColorMaskAlpha();
+        for (size_t idx = 0; idx < this->palette->size(); ++idx) {
+            if (this->palette->getColorAt(idx).getColor() == curCol) {
+                activePaletteIndex = idx;
+                break;
+            }
+        }
+    }
+
+    // Dynamically switch left-sidebar palette to match the active theme
+    fs::path palettePath = Util::getBuiltInPaletteDirectoryPath() / theme.paletteFilename;
+    if (!fs::exists(palettePath)) {
+        // Fallback for running directly from build dir before install
+        fs::path exeParent = Util::getExePath().parent_path();
+        for (int i = 0; i < 3; ++i, exeParent = exeParent.parent_path()) {
+            fs::path candidate = exeParent / "palettes" / theme.paletteFilename;
+            if (fs::exists(candidate)) {
+                palettePath = candidate;
+                break;
+            }
+        }
+    }
+    if (fs::exists(palettePath)) {
+        this->settings->setColorPaletteSetting(palettePath);
+        this->loadPaletteFromSettings();
+        if (activePaletteIndex && this->palette && *activePaletteIndex < this->palette->size() &&
+            this->toolHandler) {
+            this->toolHandler->setColor(this->palette->getColorAt(*activePaletteIndex).getColor(), false);
+        }
+    }
+
+    if (saveToSettings) {
+        PdfThemeRegistry::saveActiveThemeId(this->settings, theme.id);
+    }
+
+    if (this->win) {
+        auto* tmh = this->win->getToolMenuHandler();
+        if (tmh) {
+            tmh->updateColorToolItems(this->getPalette());
+            tmh->updateColorToolItemsRecoloring(
+                    theme.enabled ? std::make_optional(screenTheme.recolor) : std::nullopt);
+        }
+        this->win->reloadToolbars();
+
+        // Rerender all cached pages & sidebar previews cleanly with the new theme
+        if (auto* xv = this->win->getXournal()) {
+            for (const auto& pv: xv->getViewPages()) {
+                pv->rerenderPage();
+            }
+            gtk_widget_queue_draw(xv->getWidget());
+        }
+        if (this->sidebar) {
+            this->sidebar->documentChanged(DOCUMENT_CHANGE_COMPLETE);
+        }
+    }
+}
+
+void Control::cycleQuickPdfTheme() {
+    std::vector<std::string> cycleOrder;
+    cycleOrder.reserve(zournal::themes::PdfThemeRegistry::kTotalQuickSlots);
+    cycleOrder.emplace_back("original-white");
+    for (const auto& s: this->quickPdfThemeSlots) {
+        cycleOrder.push_back(s);
+    }
+    size_t nextIdx = 0;
+    for (size_t i = 0; i < cycleOrder.size(); ++i) {
+        if (cycleOrder[i] == this->activePdfThemeId) {
+            nextIdx = (i + 1) % cycleOrder.size();
+            break;
+        }
+    }
+    applyPdfTheme(cycleOrder[nextIdx], true);
+}
+
+std::string Control::getActivePdfThemeId() const { return this->activePdfThemeId; }
+
+std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> Control::getQuickPdfThemeSlots() const {
+    return this->quickPdfThemeSlots;
+}
+
+void Control::setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId) {
+    if (slotIndex >= this->quickPdfThemeSlots.size()) {
+        return;
+    }
+    this->quickPdfThemeSlots[slotIndex] = zournal::themes::PdfThemeRegistry::findById(themeId).id;
+    zournal::themes::PdfThemeRegistry::saveQuickSlots(this->settings, this->quickPdfThemeSlots);
+    if (this->win) {
+        this->win->reloadToolbars();
     }
 }

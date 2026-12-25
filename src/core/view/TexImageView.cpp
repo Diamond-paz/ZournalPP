@@ -7,6 +7,7 @@
 #include <poppler.h>           // for PopplerPage, PopplerDocument, g_clear_...
 
 #include "model/TexImage.h"  // for TexImage
+#include "util/Color.h"      // for cairo_set_source_rgbi
 #include "view/View.h"       // for Context, OPACITY_NO_AUDIO, view
 
 using namespace xoj::view;
@@ -51,18 +52,25 @@ void TexImageView::draw(const Context& ctx) const {
                         poppler_page_render_for_printing :
                         poppler_page_render;
 
-        // Make TeX images translucent when highlighting audio strokes as they can not have audio
-        if (ctx.fadeOutNonAudio) {
-            /**
-             * Switch to a temporary surface, render the page, then switch back.
-             * This sets the current pattern to the temporary surface.
-             */
+        const bool darkTint = ctx.screenTheme && ctx.screenTheme->enabled && ctx.screenTheme->isDark;
+
+        // Make TeX images translucent when highlighting audio strokes as they can not have audio,
+        // or adapt dark-ink LaTeX formulas to crisp light foreground on dark themes.
+        if (ctx.fadeOutNonAudio || darkTint) {
             cairo_push_group(cr);
             pageRenderFunction(page, cr);
+            if (darkTint) {
+                cairo_set_operator(cr, CAIRO_OPERATOR_ATOP);
+                Util::cairo_set_source_rgbi(cr, ctx.screenTheme->fg);
+                cairo_paint(cr);
+            }
             cairo_pop_group_to_source(cr);
 
-            // paint the temporary surface with opacity level
-            cairo_paint_with_alpha(cr, OPACITY_NO_AUDIO);
+            if (ctx.fadeOutNonAudio) {
+                cairo_paint_with_alpha(cr, OPACITY_NO_AUDIO);
+            } else {
+                cairo_paint(cr);
+            }
         } else {
             pageRenderFunction(page, cr);
         }

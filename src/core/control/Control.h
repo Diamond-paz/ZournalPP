@@ -25,6 +25,7 @@
 #include "control/ToolEnums.h"                      // for ToolSize, ToolType
 #include "control/jobs/ProgressListener.h"          // for ProgressListener
 #include "control/settings/ViewModes.h"             // for ViewModeId
+#include "control/themes/PdfThemeRegistry.h"        // for PdfThemeRegistry
 #include "control/tools/EditSelection.h"            // for OrderChange
 #include "enums/Action.enum.h"                      // for Action
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for ColorPalette
@@ -371,6 +372,13 @@ public:
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
     void loadPaletteFromSettings();
 
+    // Zournal Dynamic PDF & Stroke Theme Engine
+    void applyPdfTheme(const std::string& themeId, bool saveToSettings = true);
+    void cycleQuickPdfTheme();
+    std::string getActivePdfThemeId() const;
+    std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> getQuickPdfThemeSlots() const;
+    void setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId);
+
 protected:
     void setRotationSnapping(bool enable);
     void setGridSnapping(bool enable);
@@ -575,4 +583,9 @@ private:
     bool preFullViewToolbar = true;
     bool preFullViewSidebar = true;
     bool preFullViewFullscreen = false;
+
+    // Zournal Dynamic PDF Theme Engine state
+    std::string activePdfThemeId = "original-white";
+    std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> quickPdfThemeSlots = {
+            "dracula", "catppuccin-mocha", "nord-dark", "obsidian-dark", "firefox-sepia"};
 };

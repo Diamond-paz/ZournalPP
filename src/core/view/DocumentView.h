@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <optional>
+
 #include <cairo.h>  // for cairo_t
 
+#include "control/themes/PdfThemeRegistry.h"
 #include "model/PageRef.h"  // for ConstPageRef
 #include "util/ElementRange.h"
 #include "view/background/BackgroundFlags.h"
@@ -56,6 +59,11 @@ public:
      */
     void setMarkAudioStroke(bool markAudioStroke);
 
+    /**
+     * Optional screen-only PDF & stroke theme (never set during PDF/image export or printing).
+     */
+    void setScreenTheme(std::optional<zournal::themes::ScreenRenderTheme> theme);
+
     // API for special drawing, usually you won't call this methods
 public:
     void setPdfCache(PdfCache* cache);
@@ -89,5 +97,5 @@ private:
     PdfCache* pdfCache = nullptr;
     bool dontRenderEditingStroke = false;
     bool markAudioStroke = false;
-
+    std::optional<zournal::themes::ScreenRenderTheme> screenTheme = std::nullopt;
 };

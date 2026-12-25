@@ -298,13 +298,9 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
         cairo_restore(cr);
     }
 
-    std::optional<Recolor> recolor = settings->getRecolorParameters().recolorizeMainView ?
-                                             std::make_optional(settings->getRecolorParameters().recolor) :
-                                             std::nullopt;
-
-    if (recolor) {
-        recolor->recolorCurrentCairoRegion(cr);
-    }
+    // Note: Zournal bakes PDF/page theme recoloring directly into each cached page buffer
+    // inside DocumentView::drawPage() for 0ms per-frame panning/zooming cost and clean
+    // surround/border/selection/stroke color separation.
 
     return true;
 }

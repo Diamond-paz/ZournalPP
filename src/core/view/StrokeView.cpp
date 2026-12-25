@@ -36,6 +36,16 @@ void StrokeView::draw(const Context& ctx) const {
     const bool drawTranslucent = ctx.fadeOutNonAudio && s->getAudioFilename().empty();
     const bool useMask = (!ctx.noColor && filledHighlighter) || drawTranslucent;
 
+    const Color renderColor = (ctx.screenTheme && ctx.screenTheme->enabled) ?
+                                      ctx.screenTheme->adaptInkColor(s->getColor()) :
+                                      s->getColor();
+    const cairo_operator_t highlighterOp = (ctx.screenTheme && ctx.screenTheme->enabled) ?
+                                                   ctx.screenTheme->highlighterOperator() :
+                                                   CAIRO_OPERATOR_MULTIPLY;
+    const double hlAlpha = (ctx.screenTheme && ctx.screenTheme->enabled) ?
+                                   ctx.screenTheme->highlighterAlpha(OPACITY_HIGHLIGHTER) :
+                                   OPACITY_HIGHLIGHTER;
+
     if (ctx.showCurrentEdition && filledHighlighter && s->getErasable() != nullptr) {
         // Currently being erased filled highlighter strokes need a special treatment
         ErasableStrokeView erasableStrokeView(*s->getErasable());
@@ -91,7 +101,7 @@ void StrokeView::draw(const Context& ctx) const {
                 cairo_set_source_rgba(cr, 1, 1, 1, static_cast<double>(fill) / 255.0);
             }
         } else {
-            Util::cairo_set_source_rgbi(cr, s->getColor(), static_cast<double>(fill) / 255.0);
+            Util::cairo_set_source_rgbi(cr, renderColor, static_cast<double>(fill) / 255.0);
         }
         cairo_set_operator(cr, useMask ? CAIRO_OPERATOR_SOURCE : CAIRO_OPERATOR_OVER);
 
@@ -118,13 +128,13 @@ void StrokeView::draw(const Context& ctx) const {
         /**
          * Highlighter without filling.
          */
-        Util::cairo_set_source_rgbi(cr, s->getColor(), OPACITY_HIGHLIGHTER);
-        cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
+        Util::cairo_set_source_rgbi(cr, renderColor, hlAlpha);
+        cairo_set_operator(cr, highlighterOp);
     } else {
         /**
          * Normal pen
          */
-        Util::cairo_set_source_rgbi(cr, s->getColor());
+        Util::cairo_set_source_rgbi(cr, renderColor);
         cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     }
 
@@ -150,8 +160,7 @@ void StrokeView::draw(const Context& ctx) const {
          * Highlighter (filled)    : s->getFill() / 255
          */
         double groupAlpha =
-                highlighter ? (filledHighlighter ? static_cast<double>(s->getFill()) / 255.0 : OPACITY_HIGHLIGHTER) :
-                              1.0;
+                highlighter ? (filledHighlighter ? static_cast<double>(s->getFill()) / 255.0 : hlAlpha) : 1.0;
 
         // If the stroke has no audio attached, we draw it (even more) translucent
         if (drawTranslucent) {
@@ -160,9 +169,9 @@ void StrokeView::draw(const Context& ctx) const {
         }
 
         // Blit the mask onto the given cairo context
-        cairo_set_operator(ctx.cr, highlighter ? CAIRO_OPERATOR_MULTIPLY : CAIRO_OPERATOR_OVER);
+        cairo_set_operator(ctx.cr, highlighter ? highlighterOp : CAIRO_OPERATOR_OVER);
 
-        Util::cairo_set_source_rgbi(ctx.cr, s->getColor(), groupAlpha);
+        Util::cairo_set_source_rgbi(ctx.cr, renderColor, groupAlpha);
 
         mask.blitTo(ctx.cr);
     }

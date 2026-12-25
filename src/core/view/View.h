@@ -12,8 +12,11 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include <gtk/gtk.h>
+
+#include "control/themes/PdfThemeRegistry.h"
 
 class Element;
 
@@ -30,9 +33,14 @@ public:
     NonAudioTreatment fadeOutNonAudio;
     EditionTreatment showCurrentEdition;
     ColorTreatment noColor;
+    std::optional<zournal::themes::ScreenRenderTheme> screenTheme = std::nullopt;
 
-    static Context createDefault(cairo_t* cr) { return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR}; }
-    static Context createColorBlind(cairo_t* cr) { return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, COLORBLIND}; }
+    static Context createDefault(cairo_t* cr) {
+        return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, NORMAL_COLOR, std::nullopt};
+    }
+    static Context createColorBlind(cairo_t* cr) {
+        return {cr, NORMAL_NON_AUDIO, HIDE_CURRENT_EDITING, COLORBLIND, std::nullopt};
+    }
 };
 
 class ElementView {

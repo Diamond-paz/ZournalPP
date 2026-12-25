@@ -1,9 +1,11 @@
 #include "BaseStrokeToolView.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <cairo.h>
 
+#include "control/themes/PdfThemeRegistry.h"
 #include "model/Stroke.h"
 #include "util/Range.h"
 #include "view/Mask.h"
@@ -12,9 +14,17 @@
 
 using namespace xoj::view;
 
+static cairo_operator_t strokeCairoOperator(const Stroke& stroke) {
+    if (stroke.getToolType() == StrokeTool::HIGHLIGHTER) {
+        auto theme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme();
+        return theme.enabled ? theme.highlighterOperator() : CAIRO_OPERATOR_MULTIPLY;
+    }
+    return CAIRO_OPERATOR_OVER;
+}
+
 BaseStrokeToolView::BaseStrokeToolView(Repaintable* parent, const Stroke& stroke):
         ToolView(parent),
-        cairoOp(stroke.getToolType() == StrokeTool::HIGHLIGHTER ? CAIRO_OPERATOR_MULTIPLY : CAIRO_OPERATOR_OVER),
+        cairoOp(strokeCairoOperator(stroke)),
         strokeColor(strokeColorWithAlpha(stroke)),
         lineStyle(stroke.getLineStyle()),
         strokeWidth(stroke.getWidth()) {}
@@ -22,9 +32,14 @@ BaseStrokeToolView::BaseStrokeToolView(Repaintable* parent, const Stroke& stroke
 BaseStrokeToolView::~BaseStrokeToolView() noexcept = default;
 
 Color BaseStrokeToolView::strokeColorWithAlpha(const Stroke& s) {
-    Color c = s.getColor();
+    auto theme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme();
+    Color c = theme.enabled ? theme.adaptInkColor(s.getColor()) : s.getColor();
     if (s.getToolType() == StrokeTool::HIGHLIGHTER) {
-        c.alpha = s.getFill() == -1 ? 120U : static_cast<uint8_t>(s.getFill());
+        uint8_t baseAlpha = s.getFill() == -1 ? 120U : static_cast<uint8_t>(s.getFill());
+        if (theme.enabled && theme.isDark) {
+            baseAlpha = std::min<uint8_t>(baseAlpha, 108U);
+        }
+        c.alpha = baseAlpha;
     } else {
         c.alpha = 255U;
     }

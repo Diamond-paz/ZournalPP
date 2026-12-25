@@ -9,6 +9,7 @@
 
 #include "control/Control.h"                                      // for Con...
 #include "control/jobs/Job.h"                                     // for JOB...
+#include "control/themes/PdfThemeRegistry.h"
 #include "gui/Shadow.h"                                           // for Shadow
 #include "gui/sidebar/previews/base/SidebarPreviewBase.h"         // for Sid...
 #include "gui/sidebar/previews/base/SidebarPreviewBaseEntry.h"    // for Sid...
@@ -56,6 +57,11 @@ void PreviewJob::drawPage() {
     Document* doc = this->sidebarPreview->sidebar->getControl()->getDocument();
     DocumentView view;
     view.setPdfCache(this->sidebarPreview->sidebar->getCache());
+    std::optional<zournal::themes::ScreenRenderTheme> activeTheme;
+    if (auto st = zournal::themes::PdfThemeRegistry::getActiveScreenTheme(); st.enabled) {
+        activeTheme = st;
+        view.setScreenTheme(activeTheme);
+    }
     PreviewRenderType type = this->sidebarPreview->getRenderType();
     Layer::Index layer = 0;
 
@@ -67,6 +73,7 @@ void PreviewJob::drawPage() {
     }
 
     auto context = xoj::view::Context::createDefault(cr.get());
+    context.screenTheme = activeTheme;
 
     switch (type) {
         case RENDER_TYPE_PAGE_PREVIEW:

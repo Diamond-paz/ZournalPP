@@ -35,6 +35,7 @@
 #include "PluginPlaceholderLabel.h"      // for PluginPlaceholderLabel
 #include "PluginToolButton.h"            // for PluginToolButton
 #include "StylePopoverFactory.h"         // for ToolButtonWithStylePopover
+#include "ThemeSwitcherItem.h"           // for ThemeSwitcherItem
 #include "ToolButton.h"                  // for ToolButton
 #include "ToolPageLayer.h"               // for ToolPageLayer
 #include "ToolPageSpinner.h"             // for ToolPageSpinner
@@ -497,6 +498,7 @@ void ToolMenuHandler::initToolItems() {
      * aka. COLOR_SELECT
      */
     emplaceItem<ColorSelectorToolItem>(*control->getActionDatabase());
+    emplaceItem<ThemeSwitcherItem>(this->control);
 
     bool hideAudio = !this->control->getAudioController();
     emplaceItem<ToolSelectCombocontrol>("SELECT", this->iconNameHelper, *this->control->getActionDatabase(), hideAudio);

@@ -11,8 +11,8 @@ ColorToolItem::ColorToolItem(NamedColor namedColor, const std::optional<Recolor>
         AbstractToolItem(std::string("COLOR(") + std::to_string(namedColor.getIndex()) + ")", Category::COLORS),
         namedColor(std::move(namedColor)),
         target(xoj::util::makeGVariantSPtr(this->namedColor.getColor())) {
-    if (recolor) {
-        secondaryColor = std::make_optional(recolor->convertColor(namedColor.getColor()));
+    if (recolor && (this->namedColor.getIndex() == 0 || this->namedColor.getColor() == Colors::black)) {
+        secondaryColor = std::make_optional(recolor->convertColor(this->namedColor.getColor()));
     } else {
         secondaryColor = std::nullopt;
     }
@@ -66,10 +66,13 @@ auto ColorToolItem::getNewToolIcon() const -> GtkWidget* {
     return ColorIcon::newGtkImage(this->namedColor.getColor(), 16, true, this->secondaryColor);
 }
 
-void ColorToolItem::updateColor(const Palette& palette) { namedColor = palette.getColorAt(namedColor.getIndex()); }
+void ColorToolItem::updateColor(const Palette& palette) {
+    namedColor = palette.getColorAt(namedColor.getIndex());
+    target = xoj::util::makeGVariantSPtr(namedColor.getColor());
+}
 
 void ColorToolItem::updateSecondaryColor(const std::optional<Recolor>& recolor) {
-    if (recolor) {
+    if (recolor && (namedColor.getIndex() == 0 || namedColor.getColor() == Colors::black)) {
         secondaryColor = std::make_optional(recolor->convertColor(namedColor.getColor()));
     } else {
         secondaryColor = std::nullopt;
