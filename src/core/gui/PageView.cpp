@@ -26,7 +26,8 @@
 #include "control/ToolHandler.h"                    // for ToolHandler
 #include "control/jobs/XournalScheduler.h"          // for XournalScheduler
 #include "control/layer/LayerController.h"          // for LayerControl
-#include "control/settings/Settings.h"              // for Settings
+#include "control/settings/Settings.h"
+#include "control/themes/PdfThemeRegistry.h"              // for Settings
 #include "control/tools/ArrowHandler.h"             // for ArrowHandler
 #include "control/tools/CoordinateSystemHandler.h"  // for CoordinateSystemH...
 #include "control/tools/EditSelection.h"            // for EditSelection
@@ -263,27 +264,35 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         }
 
         Control* control = this->xournal->getControl();
-        switch (h->getDrawingType()) {
-            case DRAWING_TYPE_LINE:
-                this->inputHandler = std::make_unique<RulerHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_RECTANGLE:
-                this->inputHandler = std::make_unique<RectangleHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_ELLIPSE:
-                this->inputHandler = std::make_unique<EllipseHandler>(control, getPage());
-                break;
-            case DRAWING_TYPE_ARROW:
-                this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), false);
-                break;
-            case DRAWING_TYPE_DOUBLE_ARROW:
-                this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), true);
-                break;
-            case DRAWING_TYPE_COORDINATE_SYSTEM:
-                this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
-                break;
-            default:
-                this->inputHandler = std::make_unique<StrokeHandler>(control, getPage());
+        const bool shiftStraightLine =
+                pos.isShiftDown() && (h->getToolType() == TOOL_PEN || h->getToolType() == TOOL_HIGHLIGHTER) &&
+                (h->getDrawingType() == DRAWING_TYPE_DEFAULT ||
+                 h->getDrawingType() == DRAWING_TYPE_SHAPE_RECOGNIZER);
+        if (shiftStraightLine) {
+            this->inputHandler = std::make_unique<RulerHandler>(control, getPage());
+        } else {
+            switch (h->getDrawingType()) {
+                case DRAWING_TYPE_LINE:
+                    this->inputHandler = std::make_unique<RulerHandler>(control, getPage());
+                    break;
+                case DRAWING_TYPE_RECTANGLE:
+                    this->inputHandler = std::make_unique<RectangleHandler>(control, getPage());
+                    break;
+                case DRAWING_TYPE_ELLIPSE:
+                    this->inputHandler = std::make_unique<EllipseHandler>(control, getPage());
+                    break;
+                case DRAWING_TYPE_ARROW:
+                    this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), false);
+                    break;
+                case DRAWING_TYPE_DOUBLE_ARROW:
+                    this->inputHandler = std::make_unique<ArrowHandler>(control, getPage(), true);
+                    break;
+                case DRAWING_TYPE_COORDINATE_SYSTEM:
+                    this->inputHandler = std::make_unique<CoordinateSystemHandler>(control, getPage());
+                    break;
+                default:
+                    this->inputHandler = std::make_unique<StrokeHandler>(control, getPage());
+            }
         }
         this->inputHandler->onButtonPressEvent(pos, zoom);
         this->overlayViews.emplace_back(this->inputHandler->createView(this));
@@ -1065,6 +1074,34 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
         this->buffer.paintTo(cr);
     }  // Restore the state of cr and then release the mutex
        // restoring the state of cr ensures this->buffer.surface is not longer referenced as the source in cr.
+
+    // Zournal++ live semi-transparent PDF grid overlay (never modifies .xopp or _annotated.pdf exports)
+    if (this->page->getBackgroundType().isPdfPage() && xournal->getControl()->isPdfGridOverlayEnabled()) {
+        const double alpha = xournal->getControl()->getPdfGridOverlayOpacity();
+        const double pw = this->page->getWidth();
+        const double ph = this->page->getHeight();
+        const double step = DEFAULT_GRID_SIZE;
+        const bool isDark = zournal::themes::PdfThemeRegistry::getActiveScreenTheme().isDark;
+
+        xoj::util::CairoSaveGuard gridGuard(cr);
+        cairo_rectangle(cr, 0, 0, pw, ph);
+        cairo_clip(cr);
+        if (isDark) {
+            cairo_set_source_rgba(cr, 0.75, 0.82, 0.94, alpha);
+        } else {
+            cairo_set_source_rgba(cr, 0.28, 0.38, 0.54, alpha);
+        }
+        cairo_set_line_width(cr, std::max(0.35, 0.6 / std::max(0.5, zoom)));
+        for (double x = step; x < pw; x += step) {
+            cairo_move_to(cr, x, 0.0);
+            cairo_line_to(cr, x, ph);
+        }
+        for (double y = step; y < ph; y += step) {
+            cairo_move_to(cr, 0.0, y);
+            cairo_line_to(cr, pw, y);
+        }
+        cairo_stroke(cr);
+    }
 
     /**
      * All the overlay painters below follow the assumption:

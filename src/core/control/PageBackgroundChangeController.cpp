@@ -335,7 +335,14 @@ void PageBackgroundChangeController::insertNewPage(size_t position, bool automat
     };
 
     if (!pageTypeForNewPages) {
-        copyBackgroundFromOtherPage(page, current);
+        if (current->getBackgroundType().isPdfPage()) {
+            // Inserting into a PDF creates a grid (graph) page with default colored background (#fee7c4)
+            page->setBackgroundType(PageType(PageTypeFormat::Graph));
+            page->setBackgroundColor(Color(0xFFFEE7C4U));
+        } else {
+            // Inserting into a new/blank file copies the previous page's background
+            copyBackgroundFromOtherPage(page, current);
+        }
         afterConfigured(std::move(page));
     } else if (pageTypeForNewPages->isImagePage()) {
         askForImageBackground([after = std::move(afterConfigured), page = std::move(page)](BackgroundImage img) {

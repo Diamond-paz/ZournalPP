@@ -415,7 +415,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
             }
         } catch (const fs::filesystem_error& e) {
             const std::string msg = FS(_F("Filesystem error: {1}\n"
-                                          "Sorry, Zournal cannot open the file: {2}\n"
+                                          "Sorry, Zournal++ cannot open the file: {2}\n"
                                           "Consider copying the file to a local directory.") %
                                        e.what() % p.u8string());
             XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
@@ -434,6 +434,17 @@ void on_startup(GApplication* application, XMPtr app_data) {
     initResourcePath(app_data->gladePath.get(), "ui/about.glade");
     initResourcePath(app_data->gladePath.get(), "ui/xournalpp.css", false);
     initResourcePath(app_data->gladePath.get(), "ui/toolbar.ini", false);
+
+    {
+        fs::path logoPath = app_data->gladePath->findFile("pixmaps", "zournalpp-logo.png");
+        if (!logoPath.empty() && fs::exists(logoPath)) {
+            GError* err = nullptr;
+            if (!gtk_window_set_default_icon_from_file(char_cast(logoPath.u8string().c_str()), &err) && err) {
+                g_warning("Could not load Zournal++ window icon: %s", err->message);
+                g_error_free(err);
+            }
+        }
+    }
 
     app_data->control = std::make_unique<Control>(application, app_data->gladePath.get(), app_data->disableAudio);
 
@@ -640,9 +651,10 @@ void XournalMain::initLocalisation() {
 auto XournalMain::run(int argc, char** argv) -> int {
 
     XournalMainPrivate app_data;
-    GtkApplication* app = gtk_application_new("com.paz.zournal", APP_FLAGS);
+    GtkApplication* app = gtk_application_new("com.paz.zournalpp", APP_FLAGS);
     g_object_set(G_OBJECT(app), "register-session", true, nullptr);  // Needed for opening files on MacOS from Finder
-    g_set_prgname("com.paz.zournal");
+    g_set_prgname("com.paz.zournalpp");
+    g_set_application_name("Zournal++");
     g_signal_connect(app, "activate", G_CALLBACK(&on_activate), &app_data);
     g_signal_connect(app, "command-line", G_CALLBACK(&on_command_line), &app_data);
     g_signal_connect(app, "open", G_CALLBACK(&on_open_files), &app_data);

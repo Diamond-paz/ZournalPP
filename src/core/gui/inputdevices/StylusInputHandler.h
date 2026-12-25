@@ -44,6 +44,10 @@ private:
      * If -1: Stylus not touching or action already started, handle the event normally
      */
     int eventsToIgnore = -1;
+    guint32 dragZoomButton = 0;
+    gint64 stylus1PressTimeUs = 0;
+    bool stylus1UsedErasing = false;
+    bool stylus1WasAlreadyEraser = false;
 
     void setPressedState(InputEvent const& event);
 };

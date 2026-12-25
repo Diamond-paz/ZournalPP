@@ -8,6 +8,7 @@
 
 #include <glib.h>  // for g_message
 
+#include "control/Control.h"                     // for Control
 #include "control/ToolHandler.h"                 // for ToolHandler
 #include "control/settings/Settings.h"           // for Settings
 #include "control/settings/SettingsEnums.h"      // for Button, BUTTON_ERASER
@@ -31,8 +32,14 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Only handle events when there is no active gesture
     GtkXournal* xournal = inputContext->getXournal();
 
-    // Zournal Stylus Button 2 (middle-click equivalent / Huion factory right-click button 3 on pen) -> Drag-to-Zoom!
-    if (event.type == BUTTON_PRESS_EVENT && event.deviceClass == INPUT_DEVICE_PEN && event.button == 3) {
+    // Zournal++ Eyeglass mode / Space+Button 1/2 drag-to-zoom
+    const bool spaceHeld = xournal->view->isSpaceHeld();
+    const bool isZoomTriggerPress =
+            event.type == BUTTON_PRESS_EVENT &&
+            ((event.button == 1 && (xournal->view->isEyeglassModeActive() || xournal->view->isSpaceBtnZoomActive())) ||
+             (spaceHeld && (event.button == 2 || event.button == 3)));
+    if (isZoomTriggerPress) {
+        this->dragZoomButton = event.button;
         this->beginDragZoom(event);
         return true;
     }
@@ -40,10 +47,38 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
         this->updateDragZoom(event);
         return true;
     }
-    if ((event.type == BUTTON_RELEASE_EVENT && event.button == 3 && this->dragZoomActive) ||
+    if ((event.type == BUTTON_RELEASE_EVENT && this->dragZoomActive && event.button == this->dragZoomButton) ||
         (event.type == GRAB_BROKEN_EVENT && this->dragZoomActive)) {
+        this->dragZoomButton = 0;
         this->endDragZoom();
         return true;
+    }
+
+    // Track native Stylus Button 1 (button 2) tap-to-toggle Eraser <-> previous tool
+    if (event.deviceClass == INPUT_DEVICE_PEN && event.button == 2) {
+        if (event.type == BUTTON_PRESS_EVENT) {
+            this->stylus1PressTimeUs = g_get_monotonic_time();
+            this->stylus1UsedErasing = false;
+            this->stylus1WasAlreadyEraser = (this->inputContext->getToolHandler()->getToolType() == TOOL_ERASER);
+        } else if (event.type == BUTTON_RELEASE_EVENT && this->stylus1PressTimeUs > 0) {
+            const gint64 heldMs = (g_get_monotonic_time() - this->stylus1PressTimeUs) / 1000;
+            const bool isTap = !this->stylus1UsedErasing && heldMs < 240;
+            this->stylus1PressTimeUs = 0;
+            if (isTap && !spaceHeld) {
+                this->modifier2 = false;
+                auto* ctrl = xournal->view->getControl();
+                if (this->stylus1WasAlreadyEraser) {
+                    ctrl->selectTool(xournal->view->getLastNonEraserTool());
+                } else {
+                    ctrl->selectTool(TOOL_ERASER);
+                }
+                return true;
+            }
+        }
+    }
+    if (event.type == MOTION_EVENT && this->deviceClassPressed &&
+        this->inputContext->getToolHandler()->getToolType() == TOOL_ERASER) {
+        this->stylus1UsedErasing = true;
     }
 
     // Determine the pressed states of devices and associate them to the current event

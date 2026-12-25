@@ -150,6 +150,9 @@ void PenInputHandler::stopKineticPan() {
 
 void PenInputHandler::beginHandDrag(InputEvent const& event) {
     stopKineticPan();
+    if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
+        view->stopSmoothScroll();
+    }
     this->handDragging = true;
     this->scrollStartPosition = event.absolute;
     ensureScrollTick();
@@ -261,19 +264,24 @@ gboolean PenInputHandler::onScrollFrameTick(GtkWidget*, GdkFrameClock*, gpointer
 
 void PenInputHandler::handleScrollEvent(InputEvent const& event) {
     // Okular-style DragStartDistance = 0: accumulate every sub-pixel delta smoothly without ever dropping moves!
-    const double dx = this->scrollStartPosition.x - event.absolute.x;
-    const double dy = this->scrollStartPosition.y - event.absolute.y;
+    double dx = this->scrollStartPosition.x - event.absolute.x;
+    double dy = this->scrollStartPosition.y - event.absolute.y;
     if (std::abs(dx) < 0.05 && std::abs(dy) < 0.05) {
         return;
     }
 
+    // Reject sudden coordinate warps (e.g. stylus re-entry / absolute digitizer jump near screen edges)
+    if (std::hypot(dx, dy) > 400.0) {
+        this->scrollStartPosition = event.absolute;
+        return;
+    }
+
+    dx = std::clamp(dx, -220.0, 220.0);
+    dy = std::clamp(dy, -220.0, 220.0);
+
     this->pendingScrollX += dx;
     this->pendingScrollY += dy;
     this->scrollStartPosition = event.absolute;
-
-    // Wrap cursor cleanly at monitor boundaries for continuous infinite panning across long PDFs
-    wrapCursorAtMonitorEdgeWin32(this->scrollStartPosition.x, this->scrollStartPosition.y, event.absolute.x,
-                                 event.absolute.y, true, true);
 
     const gint64 nowUs = g_get_monotonic_time();
     this->panHistory.push_back(PanSample{dx, dy, nowUs});
@@ -290,6 +298,7 @@ void PenInputHandler::beginDragZoom(InputEvent const& event) {
     this->inputContext->focusWidget();
 
     XournalView* view = this->inputContext->getView();
+    view->stopSmoothScroll();
     Control* control = view->getControl();
     ZoomControl* zoom = control->getZoomControl();
     if (!zoom || zoom->isZoomPresentationMode()) {
@@ -313,11 +322,10 @@ void PenInputHandler::updateDragZoom(InputEvent const& event) {
     if (!this->dragZoomActive) {
         return;
     }
-    const double deltaY = this->dragZoomLastRootY - event.absolute.y;
+    double deltaY = this->dragZoomLastRootY - event.absolute.y;
     this->dragZoomLastRootY = event.absolute.y;
 
-    double dummyX = event.absolute.x;
-    wrapCursorAtMonitorEdgeWin32(dummyX, this->dragZoomLastRootY, event.absolute.x, event.absolute.y, false, true);
+    deltaY = std::clamp(deltaY, -120.0, 120.0);
 
     if (std::abs(deltaY) < 0.1) {
         return;
@@ -848,6 +856,10 @@ void PenInputHandler::actionLeaveWindow(InputEvent const& event) {
 
 void PenInputHandler::actionEnterWindow(InputEvent const& event) {
     this->penInWidget = true;
+
+    if (this->handDragging) {
+        this->scrollStartPosition = event.absolute;
+    }
 
     if (!this->inputContext->getSettings()->getInputSystemDrawOutsideWindowEnabled()) {
         // Restart input sequence if the tool is pressed and not a single-page tool

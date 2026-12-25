@@ -47,6 +47,11 @@ public:
     virtual void updatePreviews() = 0;
 
     /**
+     * Invalidate cached preview surfaces and repaint all entries
+     */
+    void repaintAllPreviews();
+
+    /**
      * @overwrite
      */
     bool hasData() override;

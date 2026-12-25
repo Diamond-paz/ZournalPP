@@ -67,6 +67,15 @@ void SidebarPreviewBaseEntry::setSelected(bool selected) {
 
 void SidebarPreviewBaseEntry::repaint() { sidebar->getControl()->getScheduler()->addRepaintSidebar(this); }
 
+void SidebarPreviewBaseEntry::invalidateAndRepaint() {
+    {
+        std::lock_guard<std::mutex> lock(this->drawingMutex);
+        this->buffer.reset();
+    }
+    gtk_widget_queue_draw(this->button.get());
+    repaint();
+}
+
 void SidebarPreviewBaseEntry::drawLoadingPage() {
     this->buffer.reset(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, imageWidth, imageHeight), xoj::util::adopt);
 

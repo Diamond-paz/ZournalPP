@@ -175,9 +175,10 @@ void Settings::loadDefault() {
     // Pen button 1 (hold -> Eraser)
     this->buttonConfig[BUTTON_STYLUS_ONE] = std::make_unique<ButtonConfig>(TOOL_ERASER, Colors::black, TOOL_SIZE_NONE,
                                                                            DRAWING_TYPE_DEFAULT, ERASER_TYPE_NONE);
-    // Pen button 2 (handled by Zournal middle-drag zoom)
-    this->buttonConfig[BUTTON_STYLUS_TWO] = std::make_unique<ButtonConfig>(TOOL_NONE, Colors::black, TOOL_SIZE_NONE,
-                                                                           DRAWING_TYPE_DEFAULT, ERASER_TYPE_NONE);
+    // Pen button 2 (hold -> Selection tool: Lasso; Space + hold -> drag zoom)
+    this->buttonConfig[BUTTON_STYLUS_TWO] = std::make_unique<ButtonConfig>(TOOL_SELECT_REGION, Colors::black,
+                                                                           TOOL_SIZE_NONE, DRAWING_TYPE_DEFAULT,
+                                                                           ERASER_TYPE_NONE);
 
     // default view modes
     this->activeViewMode = PresetViewModeIds::VIEW_MODE_DEFAULT;

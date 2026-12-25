@@ -230,22 +230,36 @@ window.darkMode .titlebar {
     background-color: rgba(88, 166, 255, 0.22);
 }
 
-/* Zournal PDF Theme Quick Switcher */
+/* Zournal++ PDF Theme Quick Switcher (enlarged characteristic circles + drag-and-drop) */
 .zournal-theme-box {
-    padding: 0 2px;
+    padding: 0 3px;
 }
 
 .zournal-theme-swatch {
-    min-width: 18px;
-    min-height: 18px;
-    padding: 2px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 1px;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.25);
+    border: 2px solid rgba(255, 255, 255, 0.22);
+    transition: transform 0.1s ease, border-color 0.1s ease;
+}
+
+.zournal-theme-swatch:hover {
+    border-color: rgba(255, 255, 255, 0.65);
 }
 
 .zournal-theme-swatch.active-theme {
     border-color: #58a6ff;
-    box-shadow: 0 0 0 1px #58a6ff;
+    box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.45);
+}
+
+.zournal-theme-swatch.drag-hover {
+    border-color: #ffd43b;
+    box-shadow: 0 0 0 2px rgba(255, 212, 59, 0.65);
+}
+
+.zournal-grid-box button {
+    padding: 2px 4px;
 }
 
 /* Zournal Multi-File Tab Bar */

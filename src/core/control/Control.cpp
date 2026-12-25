@@ -138,9 +138,30 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
     this->activePdfThemeId = zournal::themes::PdfThemeRegistry::loadActiveThemeId(this->settings);
     this->quickPdfThemeSlots = zournal::themes::PdfThemeRegistry::loadQuickSlots(this->settings);
     {
+        auto& gridEl = this->settings->getCustomElement("zournalGridOverlay");
+        bool gEnabled = false;
+        double gOpacity = 0.31;
+        if (gridEl.getBool("enabled", gEnabled)) {
+            this->pdfGridOverlayEnabled = gEnabled;
+        }
+        if (gridEl.getDouble("opacity", gOpacity)) {
+            this->pdfGridOverlayOpacity = std::clamp(gOpacity, 0.05, 1.0);
+        }
+    }
+    // One-time upgrade: ensure Stylus Button 2 defaults to Lasso selection (instead of dead 'none')
+    if (auto* cfg2 = this->settings->getButtonConfig(Button::BUTTON_STYLUS_TWO)) {
+        if (cfg2->getAction() == TOOL_NONE) {
+            *cfg2 = ButtonConfig(TOOL_SELECT_REGION, Colors::black, TOOL_SIZE_NONE, DRAWING_TYPE_DEFAULT,
+                                 ERASER_TYPE_NONE);
+        }
+    }
+    {
         const auto& themeDef = zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId);
         zournal::themes::PdfThemeRegistry::setActiveScreenTheme(
                 zournal::themes::PdfThemeRegistry::makeScreenTheme(themeDef));
+        this->settings->setBackgroundColor(themeDef.surroundBg);
+        this->settings->setBorderColor(themeDef.borderColor);
+        this->settings->setSelectionColor(themeDef.selectionColor);
         fs::path themePalette = Util::getBuiltInPaletteDirectoryPath() / themeDef.paletteFilename;
         if (fs::exists(themePalette)) {
             this->settings->setColorPaletteSetting(themePalette);
@@ -1230,6 +1251,9 @@ void Control::selectTool(ToolType type) {
 
     toolHandler->selectTool(type);
     toolHandler->fireToolChanged();
+    if (this->win && this->win->getXournal()) {
+        this->win->getXournal()->onExternalToolSelected(type);
+    }
 }
 
 void Control::selectDefaultTool() {
@@ -2075,7 +2099,7 @@ void Control::updateWindowTitle() {
     }
     this->doc->unlock_shared();
 
-    title += " - Zournal";
+    title += " - Zournal++";
 
     gtk_window_set_title(getGtkWindow(), title.c_str());
 }
@@ -2762,8 +2786,9 @@ void Control::applyPdfTheme(const std::string& themeId, bool saveToSettings) {
                     theme.enabled ? std::make_optional(screenTheme.recolor) : std::nullopt);
         }
         this->win->reloadToolbars();
+        this->win->updateThemeStyling(theme);
 
-        // Rerender all cached pages & sidebar previews cleanly with the new theme
+        // Rerender all cached pages & sidebar previews cleanly with the new theme (in-place!)
         if (auto* xv = this->win->getXournal()) {
             for (const auto& pv: xv->getViewPages()) {
                 pv->rerenderPage();
@@ -2771,8 +2796,48 @@ void Control::applyPdfTheme(const std::string& themeId, bool saveToSettings) {
             gtk_widget_queue_draw(xv->getWidget());
         }
         if (this->sidebar) {
-            this->sidebar->documentChanged(DOCUMENT_CHANGE_COMPLETE);
+            this->sidebar->repaintAllPreviews();
         }
+    }
+}
+
+void Control::reloadCurrentFile() {
+    if (this->tabManager) {
+        this->tabManager->reloadActiveTab();
+    }
+}
+
+bool Control::isPdfGridOverlayEnabled() const { return this->pdfGridOverlayEnabled; }
+
+double Control::getPdfGridOverlayOpacity() const { return this->pdfGridOverlayOpacity; }
+
+void Control::togglePdfGridOverlay() { setPdfGridOverlayEnabled(!this->pdfGridOverlayEnabled); }
+
+void Control::setPdfGridOverlayEnabled(bool enabled) {
+    if (this->pdfGridOverlayEnabled == enabled) {
+        return;
+    }
+    this->pdfGridOverlayEnabled = enabled;
+    this->settings->getCustomElement("zournalGridOverlay").setBool("enabled", enabled);
+    this->settings->customSettingsChanged();
+    if (this->win) {
+        this->win->reloadToolbars();
+        if (auto* xv = this->win->getXournal()) {
+            gtk_widget_queue_draw(xv->getWidget());
+        }
+    }
+}
+
+void Control::setPdfGridOverlayOpacity(double opacity) {
+    const double clamped = std::clamp(opacity, 0.05, 1.0);
+    if (std::abs(this->pdfGridOverlayOpacity - clamped) < 0.001) {
+        return;
+    }
+    this->pdfGridOverlayOpacity = clamped;
+    this->settings->getCustomElement("zournalGridOverlay").setDouble("opacity", clamped);
+    this->settings->customSettingsChanged();
+    if (this->win && this->win->getXournal()) {
+        gtk_widget_queue_draw(this->win->getXournal()->getWidget());
     }
 }
 
@@ -2804,6 +2869,17 @@ void Control::setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId)
         return;
     }
     this->quickPdfThemeSlots[slotIndex] = zournal::themes::PdfThemeRegistry::findById(themeId).id;
+    zournal::themes::PdfThemeRegistry::saveQuickSlots(this->settings, this->quickPdfThemeSlots);
+    if (this->win) {
+        this->win->reloadToolbars();
+    }
+}
+
+void Control::swapQuickPdfThemeSlots(size_t slotA, size_t slotB) {
+    if (slotA >= this->quickPdfThemeSlots.size() || slotB >= this->quickPdfThemeSlots.size() || slotA == slotB) {
+        return;
+    }
+    std::swap(this->quickPdfThemeSlots[slotA], this->quickPdfThemeSlots[slotB]);
     zournal::themes::PdfThemeRegistry::saveQuickSlots(this->settings, this->quickPdfThemeSlots);
     if (this->win) {
         this->win->reloadToolbars();

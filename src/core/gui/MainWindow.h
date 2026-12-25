@@ -44,6 +44,9 @@ class Menubar;
 
 namespace zournal {
 class TabBar;
+namespace themes {
+struct PdfThemeDefinition;
+}
 }  // namespace zournal
 
 typedef std::array<xoj::util::WidgetSPtr, TOOLBAR_DEFINITIONS_LEN> ToolbarWidgetArray;
@@ -112,6 +115,7 @@ public:
 
     void updateToolbarMenu();
     void updateColorscheme();
+    void updateThemeStyling(const zournal::themes::PdfThemeDefinition& theme);
 
     const ToolbarWidgetArray& getToolbarWidgets() const;
     const char* getToolbarName(GtkToolbar* toolbar) const;
@@ -189,6 +193,7 @@ private:
 
     std::unique_ptr<Menubar> menubar;
     std::unique_ptr<zournal::TabBar> tabBar;
+    xoj::util::GObjectSPtr<GtkCssProvider> themeCssProvider;
 
     bool maximized = false;
     bool darkMode = false;

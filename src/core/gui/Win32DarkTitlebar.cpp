@@ -39,6 +39,21 @@ void applyDarkAttributesToHwnd(HWND hwnd) {
     DwmSetWindowAttribute(hwnd, kDwmwaTextColor, &textWhite, sizeof(textWhite));
     DwmSetWindowAttribute(hwnd, kDwmwaBorderColor, &borderDark, sizeof(borderDark));
 
+    // Apply embedded Zournal++ EXE icon (resource 0) to every window titlebar/taskbar button
+    HINSTANCE hInst = GetModuleHandleW(nullptr);
+    if (hInst) {
+        HICON bigIcon = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(0), IMAGE_ICON,
+                                                      GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+        HICON smIcon = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(0), IMAGE_ICON,
+                                                     GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+        if (bigIcon) {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+        }
+        if (smIcon) {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smIcon));
+        }
+    }
+
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }

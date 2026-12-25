@@ -21,13 +21,16 @@ $env:XDG_CACHE_HOME = $CacheDir
 $env:LOCALAPPDATA = $ProfileRoot
 $env:APPDATA = $ConfigDir
 
-$Exe = Join-Path $DistBin 'zournal.exe'
+$Exe = Join-Path $DistBin 'Zournal++.exe'
+if (-not (Test-Path $Exe)) {
+    $Exe = Join-Path $DistBin 'zournal.exe'
+}
 if (-not (Test-Path $Exe)) {
     $Exe = Join-Path $BuildRoot 'xournalpp.exe'
     $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
 }
 
-Write-Host "Launching Zournal: $Exe"
+Write-Host "Launching Zournal++: $Exe"
 if ($Files -and $Files.Count -gt 0) {
     Start-Process -FilePath $Exe -ArgumentList $Files
 } else {

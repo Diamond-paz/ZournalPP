@@ -156,6 +156,20 @@ public:
 
     void notifyEraserStrokeUsed();
 
+    // Zournal++ smooth VSync wheel & keyboard scroll animator
+    void smoothScrollBy(double dx, double dy, double tauSec = 0.028);
+    void stopSmoothScroll();
+    static gboolean onSmoothScrollTick(GtkWidget* widget, GdkFrameClock* clock, gpointer data);
+
+    // Zournal++ Stylus Button 1/2 + Space + Z Eyeglass mode state
+    bool isSpaceHeld() const;
+    bool isSpaceBtnZoomActive() const;
+    bool isEyeglassModeActive() const;
+    void setEyeglassMode(bool active, bool restorePrev = true);
+    void rememberNonEraserTool(ToolType tool);
+    ToolType getLastNonEraserTool() const;
+    void onExternalToolSelected(ToolType tool);
+
     void onSettingsChanged();
 
 private:
@@ -194,13 +208,25 @@ private:
      */
     guint cleanupTimeout = std::numeric_limits<guint>::max();
 
-    // Zournal hold-Spacebar temporary Hand + dual E tap/hold (Huion Button 1) state
+    // Zournal++ hold-Spacebar temporary Hand + dual E tap/hold (Huion Button 1) + Z eyeglass state
     bool spaceTempHandActive = false;
     ToolType spacePrevTool = TOOL_HAND;
     bool eKeyHeld = false;
     bool eKeyUsedForErasing = false;
+    bool eKeyWasAlreadyEraser = false;
     gint64 eKeyDownTimeUs = 0;
     ToolType eKeyPrevTool = TOOL_HAND;
+    ToolType lastNonEraserTool = TOOL_PEN;
+    bool spaceBtnZoomActive = false;
+    bool eyeglassModeActive = false;
+    ToolType eyeglassPrevTool = TOOL_HAND;
+
+    // Zournal++ Okular-style smooth scroll animator state
+    double smoothRemX = 0.0;
+    double smoothRemY = 0.0;
+    double smoothTauSec = 0.028;
+    guint smoothTickId = 0;
+    gint64 smoothLastTickUs = 0;
 
     friend class Layout;
 };

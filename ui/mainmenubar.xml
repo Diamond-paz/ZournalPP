@@ -187,7 +187,7 @@
     <item>
      <attribute name="label" translatable="yes">_Presentation Mode</attribute>
      <attribute name="action">win.presentation-mode</attribute>
-     <attribute name="accel">F5</attribute>
+     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;p</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">Fullscreen</attribute>
@@ -515,7 +515,6 @@
      <attribute name="label" translatable="yes">_Pen</attribute>
      <attribute name="action">win.select-tool</attribute>
      <attribute name="target" type="t">1</attribute> <!-- TOOL_PEN -->
-     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;p</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">_Eraser</attribute>
@@ -545,7 +544,6 @@
      <attribute name="label" translatable="yes">_Text</attribute>
      <attribute name="action">win.select-tool</attribute>
      <attribute name="target" type="t">4</attribute> <!-- TOOL_TEXT -->
-     <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;t</attribute>
     </item>
     <item>
      <attribute name="label" translatable="yes">_Image</attribute>

@@ -150,3 +150,11 @@ void SidebarPreviewBase::pageInserted(size_t page) {}
 void SidebarPreviewBase::openPreviewContextMenu(GdkEvent* currentEvent) {
     gtk_menu_popup_at_pointer(contextMenu.get(), currentEvent);
 }
+
+void SidebarPreviewBase::repaintAllPreviews() {
+    for (auto& p: this->previews) {
+        if (p) {
+            p->invalidateAndRepaint();
+        }
+    }
+}

@@ -1,6 +1,7 @@
 #include "ZoomControl.h"
 
 #include <algorithm>  // for find, max
+#include <cmath>      // for abs, min
 
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 #include <glib.h>         // for g_warning, guint
@@ -39,8 +40,60 @@ auto onScrolledwindowMainScrollEvent(GtkWidget* widget, GdkEventScroll* event, Z
         return true;
     }
 
-    // TODO(unknown): Disabling scroll here is maybe a bit hacky find a better way
-    return zoom->isZoomPresentationMode();
+    if (zoom->isZoomPresentationMode()) {
+        return true;
+    }
+
+    // Zournal++ Okular-style smooth accelerated mouse wheel scrolling
+    static gint64 sLastWheelUs = 0;
+    static double sWheelAccel = 1.0;
+
+    double dx = 0.0;
+    double dy = 0.0;
+    bool handleSmooth = false;
+
+    if (event->direction == GDK_SCROLL_UP) {
+        dy = -115.0;
+        handleSmooth = true;
+    } else if (event->direction == GDK_SCROLL_DOWN) {
+        dy = 115.0;
+        handleSmooth = true;
+    } else if (event->direction == GDK_SCROLL_LEFT) {
+        dx = -115.0;
+        handleSmooth = true;
+    } else if (event->direction == GDK_SCROLL_RIGHT) {
+        dx = 115.0;
+        handleSmooth = true;
+    } else if (event->direction == GDK_SCROLL_SMOOTH) {
+        if (!gdk_event_is_scroll_stop_event(reinterpret_cast<GdkEvent*>(event))) {
+            if (std::abs(event->delta_y) >= 0.8 || std::abs(event->delta_x) >= 0.8) {
+                dx = event->delta_x * 115.0;
+                dy = event->delta_y * 115.0;
+                handleSmooth = true;
+            }
+        }
+    }
+
+    if (handleSmooth) {
+        const gint64 nowUs = g_get_monotonic_time();
+        if ((nowUs - sLastWheelUs) < 180000) {
+            sWheelAccel = std::min(1.8, sWheelAccel + 0.16);
+        } else {
+            sWheelAccel = 1.0;
+        }
+        sLastWheelUs = nowUs;
+
+        dx *= sWheelAccel;
+        dy *= sWheelAccel;
+        if (state & GDK_SHIFT_MASK) {
+            dx += dy;
+            dy = 0.0;
+        }
+        zoom->view->smoothScrollBy(dx, dy, 0.028);
+        return true;
+    }
+
+    return false;
 }
 
 auto onTouchpadPinchEvent(GtkWidget* widget, GdkEventTouchpadPinch* event, ZoomControl* zoom) -> bool {
@@ -372,6 +425,34 @@ void ZoomControl::setZoomFitMode(bool isZoomFitMode) {
     }
 
     if (this->isZoomFitMode()) {
+        zoomFit();
+    }
+}
+
+void ZoomControl::toggleFitWidthOrPage() {
+    if (this->zoomPresentationMode) {
+        return;
+    }
+    XojPageView* page = view->getViewFor(view->getCurrentPage());
+    if (!page) {
+        return;
+    }
+
+    Rectangle widget_rect = getVisibleRect();
+    const double fitWidth = std::clamp(widget_rect.width / (page->getWidth() + 20.0), this->zoomMin, this->zoomMax);
+    const double fitPage =
+            std::clamp(std::min(widget_rect.width / (page->getWidth() + 20.0),
+                                widget_rect.height / (page->getHeight() + 20.0)),
+                       this->zoomMin, this->zoomMax);
+
+    if (this->isZoomFitMode() || std::abs(this->zoom - fitWidth) < 0.015) {
+        this->setZoomFitMode(false);
+        startZoomSequence();
+        this->zoomSequenceChange(fitPage, false);
+        endZoomSequence();
+    } else {
+        this->zoomFitValue = fitWidth;
+        this->setZoomFitMode(true);
         zoomFit();
     }
 }

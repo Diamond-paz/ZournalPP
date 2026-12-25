@@ -57,6 +57,7 @@ enum AVAILABLECURSORS {
     CRSR_DRAWDIRCTRL,       // "
     CRSR_DRAWDIRSHIFTCTRL,  // "
     CRSR_RESIZE,
+    CRSR_ZOOM,
 
     CRSR_END_OF_CURSORS
 };
@@ -103,6 +104,7 @@ XournalppCursor::XournalppCursor(Control* control): control(control) {
 	cssCursors[CRSR_DRAWDIRCTRL         ] = 	{"",""};			// "
 	cssCursors[CRSR_DRAWDIRSHIFTCTRL    ] = 	{"",""};			// "
     cssCursors[CRSR_RESIZE              ] =     {"",""};            // "
+    cssCursors[CRSR_ZOOM                ] =     {"zoom-in", ""};    // custom magnifying glass
 };
 // clang-format on
 
@@ -222,6 +224,8 @@ void XournalppCursor::updateCursor() {
 
     if (this->busy) {
         setCursor(CRSR_BUSY);
+    } else if (xournal->isEyeglassModeActive() || xournal->isSpaceBtnZoomActive()) {
+        cursor = getZoomCursor();
     } else {
         ToolHandler* handler = control->getToolHandler();
         ToolType type = handler->getToolType();
@@ -644,5 +648,59 @@ auto XournalppCursor::createCustomDrawDirCursor(int size, bool shift, bool ctrl)
             gtk_widget_get_display(control->getWindow()->getXournal()->getWidget()), pixbuf, centerX, centerY);
     g_object_unref(pixbuf);
 
+    return cursor;
+}
+
+auto XournalppCursor::getZoomCursor() -> GdkCursor* {
+    if (this->currentCursor == CRSR_ZOOM) {
+        return nullptr;
+    }
+    this->currentCursor = CRSR_ZOOM;
+    this->currentCursorFlavour = 0;
+
+    constexpr int kSize = 24;
+    cairo_surface_t* crCursor = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, kSize, kSize);
+    cairo_t* cr = cairo_create(crCursor);
+
+    // Handle (white outline + dark core)
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.92);
+    cairo_set_line_width(cr, 4.6);
+    cairo_move_to(cr, 14.5, 14.5);
+    cairo_line_to(cr, 20.5, 20.5);
+    cairo_stroke(cr);
+
+    cairo_set_source_rgba(cr, 0.12, 0.12, 0.15, 1.0);
+    cairo_set_line_width(cr, 2.4);
+    cairo_move_to(cr, 14.5, 14.5);
+    cairo_line_to(cr, 20.5, 20.5);
+    cairo_stroke(cr);
+
+    // Glass lens fill + crisp rim
+    cairo_arc(cr, 9.5, 9.5, 6.2, 0, 2 * M_PI);
+    cairo_set_source_rgba(cr, 0.72, 0.88, 1.0, 0.35);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.92);
+    cairo_set_line_width(cr, 3.4);
+    cairo_stroke_preserve(cr);
+    cairo_set_source_rgba(cr, 0.12, 0.12, 0.15, 1.0);
+    cairo_set_line_width(cr, 1.7);
+    cairo_stroke(cr);
+
+    // Subtle '+' inside lens
+    cairo_set_source_rgba(cr, 0.12, 0.12, 0.15, 1.0);
+    cairo_set_line_width(cr, 1.5);
+    cairo_move_to(cr, 6.8, 9.5);
+    cairo_line_to(cr, 12.2, 9.5);
+    cairo_move_to(cr, 9.5, 6.8);
+    cairo_line_to(cr, 9.5, 12.2);
+    cairo_stroke(cr);
+
+    cairo_destroy(cr);
+    GdkPixbuf* pixbuf = gdk_pixbuf_get_from_surface(crCursor, 0, 0, kSize, kSize);
+    cairo_surface_destroy(crCursor);
+    GdkCursor* cursor = gdk_cursor_new_from_pixbuf(
+            gtk_widget_get_display(control->getWindow()->getXournal()->getWidget()), pixbuf, 9, 9);
+    g_object_unref(pixbuf);
     return cursor;
 }

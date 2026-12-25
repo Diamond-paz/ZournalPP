@@ -45,6 +45,7 @@ private:
     GdkCursor* getEraserCursor();
     GdkCursor* getHighlighterCursor();
     GdkCursor* getResizeCursor(double deltaAngle);
+    GdkCursor* getZoomCursor();
 
     GdkCursor* createHighlighterOrPenCursor(double alpha);
     GdkCursor* createCustomDrawDirCursor(int size, bool shift, bool ctrl);

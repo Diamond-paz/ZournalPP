@@ -59,6 +59,7 @@ public:
      */
     void setZoomFitMode(bool isZoomFitMode);
     bool isZoomFitMode() const;
+    void toggleFitWidthOrPage();
 
     /**
      * Zoom so that the document completely fits the View.

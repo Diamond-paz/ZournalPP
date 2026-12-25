@@ -17,6 +17,7 @@
 #include "control/layer/LayerController.h"              // for LayerController
 #include "control/settings/Settings.h"                  // for Settings
 #include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HO...
+#include "control/themes/PdfThemeRegistry.h"            // for PdfThemeDefinition
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/FloatingToolbox.h"                        // for FloatingToolbox
 #include "gui/GladeGui.h"                               // for GladeGui
@@ -107,6 +108,11 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         const auto mods = ke->state & gtk_accelerator_get_default_mod_mask();
         const guint kv = ke->keyval;
 
+        if (self && self->control && mods == 0 && kv == GDK_KEY_F5) {
+            self->control->reloadCurrentFile();
+            return TRUE;
+        }
+
         if (self && self->control && self->control->getTabManager()) {
             auto* tm = self->control->getTabManager();
             if (mods == GDK_CONTROL_MASK && (kv == GDK_KEY_Tab || kv == GDK_KEY_KP_Tab)) {
@@ -120,6 +126,10 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
             }
             if (mods == GDK_CONTROL_MASK && (kv == GDK_KEY_t || kv == GDK_KEY_T)) {
                 tm->newBlankTab();
+                return TRUE;
+            }
+            if (mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) && (kv == GDK_KEY_t || kv == GDK_KEY_T)) {
+                tm->reopenLastClosedTab();
                 return TRUE;
             }
             if (mods == GDK_CONTROL_MASK && (kv == GDK_KEY_w || kv == GDK_KEY_W)) {
@@ -142,6 +152,8 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
             }
             if (mods == 0 && (kv == GDK_KEY_p || kv == GDK_KEY_P || kv == GDK_KEY_e || kv == GDK_KEY_E ||
                               kv == GDK_KEY_l || kv == GDK_KEY_L || kv == GDK_KEY_h || kv == GDK_KEY_H ||
+                              kv == GDK_KEY_s || kv == GDK_KEY_S || kv == GDK_KEY_g || kv == GDK_KEY_G ||
+                              kv == GDK_KEY_w || kv == GDK_KEY_W || kv == GDK_KEY_z || kv == GDK_KEY_Z ||
                               kv == GDK_KEY_t || kv == GDK_KEY_T || kv == GDK_KEY_space)) {
                 KeyEvent wrapped{kv, static_cast<GdkModifierType>(0), e};
                 if (self->xournal->onKeyPressEvent(wrapped)) {
@@ -218,6 +230,7 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
     control->registerPluginToolButtons(this->toolbar.get());
 
     createToolbar();
+    updateThemeStyling(zournal::themes::PdfThemeRegistry::findById(control->getActivePdfThemeId()));
 
     setToolbarVisible(control->getSettings()->isToolbarVisible());
 }
@@ -879,6 +892,38 @@ void MainWindow::loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssF
     gtk_css_provider_load_from_path(provider.get(), char_cast(filepath.u8string().c_str()), nullptr);
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(provider.get()),
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+}
+
+void MainWindow::updateThemeStyling(const zournal::themes::PdfThemeDefinition& theme) {
+    if (!this->themeCssProvider) {
+        this->themeCssProvider.reset(gtk_css_provider_new(), xoj::util::adopt);
+        gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+                                                  GTK_STYLE_PROVIDER(this->themeCssProvider.get()),
+                                                  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    }
+    auto toHex = [](Color c) {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "#%02x%02x%02x", static_cast<unsigned>(c.red),
+                      static_cast<unsigned>(c.green), static_cast<unsigned>(c.blue));
+        return std::string(buf);
+    };
+    const std::string surr = toHex(theme.surroundBg);
+    const std::string border = toHex(theme.borderColor);
+    const std::string css =
+            "#sidebar, #sidebarContents, #sidebarContents scrolledwindow, #sidebarContents fixed {\n"
+            "  background-color: " + surr + ";\n"
+            "}\n"
+            "#sidebar {\n"
+            "  border-right: 1px solid rgba(255, 255, 255, 0.08);\n"
+            "}\n"
+            "#zournalTabBar {\n"
+            "  background-color: " + surr + ";\n"
+            "}\n"
+            "#zournalTabBar .zournal-tab.active {\n"
+            "  border-top: 2px solid " + border + ";\n"
+            "}\n";
+    gtk_css_provider_load_from_data(this->themeCssProvider.get(), css.c_str(), static_cast<gssize>(css.size()),
+                                    nullptr);
 }
 
 PdfFloatingToolbox* MainWindow::getPdfToolbox() const { return this->pdfFloatingToolBox.get(); }

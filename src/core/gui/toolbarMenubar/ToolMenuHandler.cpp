@@ -32,6 +32,7 @@
 #include "ColorToolItem.h"               // for ColorToolItem
 #include "DrawingTypeComboToolButton.h"  // for DrawingTypeComboToolButton
 #include "FontButton.h"                  // for FontButton
+#include "GridOverlayItem.h"             // for GridOverlayItem
 #include "PluginPlaceholderLabel.h"      // for PluginPlaceholderLabel
 #include "PluginToolButton.h"            // for PluginToolButton
 #include "StylePopoverFactory.h"         // for ToolButtonWithStylePopover
@@ -499,6 +500,7 @@ void ToolMenuHandler::initToolItems() {
      */
     emplaceItem<ColorSelectorToolItem>(*control->getActionDatabase());
     emplaceItem<ThemeSwitcherItem>(this->control);
+    emplaceItem<GridOverlayItem>(this->control);
 
     bool hideAudio = !this->control->getAudioController();
     emplaceItem<ToolSelectCombocontrol>("SELECT", this->iconNameHelper, *this->control->getActionDatabase(), hideAudio);

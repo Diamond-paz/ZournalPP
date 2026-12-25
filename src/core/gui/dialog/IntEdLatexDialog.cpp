@@ -46,9 +46,9 @@ IntEdLatexDialog::IntEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
 
     Builder builder(gladeSearchPath, UI_FILE_NAME);
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_ID)));
-    gtk_window_set_default_size(window.get(), 675, 415);
+    gtk_window_set_default_size(window.get(), 760, 485);
     if (GtkWidget* paned = builder.get("panedSourceViewPreviewSplit"); paned && GTK_IS_PANED(paned)) {
-        gtk_paned_set_position(GTK_PANED(paned), 125);
+        gtk_paned_set_position(GTK_PANED(paned), 155);
     }
 
     populateStandardWidgetsFromBuilder(builder);

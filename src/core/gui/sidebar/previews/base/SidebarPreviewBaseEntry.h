@@ -54,6 +54,7 @@ public:
     virtual void setSelected(bool selected);
 
     virtual void repaint();
+    virtual void invalidateAndRepaint();
     virtual void updateSize();
 
     /**

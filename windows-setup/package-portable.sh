@@ -18,9 +18,20 @@ mkdir -p "$setup_dir/bin" "$setup_dir/lib" "$setup_dir/share"
 echo "Installing CMake targets & resources..."
 (cd "$build_dir" && cmake --install . --prefix "$setup_dir")
 
-# Provide zournal.exe alias alongside xournalpp.exe
+# Provide Zournal++.exe (primary) and zournal.exe alias alongside xournalpp.exe
 if [ -f "$setup_dir/bin/xournalpp.exe" ]; then
+    cp "$setup_dir/bin/xournalpp.exe" "$setup_dir/bin/Zournal++.exe"
     cp "$setup_dir/bin/xournalpp.exe" "$setup_dir/bin/zournal.exe"
+fi
+
+# Bundle Zournal++ logo PNG & ICO into share/xournalpp/ui/pixmaps/
+mkdir -p "$setup_dir/share/xournalpp/ui/pixmaps"
+if [ -f "$build_dir/src/win32/xournalpp.ico" ]; then
+    cp "$build_dir/src/win32/xournalpp.ico" "$setup_dir/share/xournalpp/ui/pixmaps/zournalpp.ico"
+fi
+repo_root="$(cd "$build_dir/.."; pwd)"
+if [ -f "$repo_root/ui/pixmaps/zournalpp-logo.png" ]; then
+    cp "$repo_root/ui/pixmaps/zournalpp-logo.png" "$setup_dir/share/xournalpp/ui/pixmaps/zournalpp-logo.png"
 fi
 
 echo "Copying runtime DLL dependencies..."

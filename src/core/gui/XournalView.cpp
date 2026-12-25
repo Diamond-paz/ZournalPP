@@ -1,6 +1,7 @@
 #include "XournalView.h"
 
 #include <algorithm>  // for max, min
+#include <cmath>      // for abs, exp
 #include <iterator>   // for begin
 #include <memory>     // for unique_ptr, make_unique
 #include <optional>   // for optional
@@ -26,6 +27,7 @@
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
 #include "gui/inputdevices/HandRecognition.h"    // for HandRecognition
 #include "gui/inputdevices/InputContext.h"       // for InputContext
+#include "gui/scroll/ScrollHandling.h"           // for ScrollHandling
 #include "gui/toolbarMenubar/ColorToolItem.h"    // for ColorToolItem
 #include "gui/toolbarMenubar/ToolMenuHandler.h"  // for ToolMenuHandler
 #include "gui/widgets/XournalWidget.h"           // for gtk_xournal_get_layout
@@ -105,6 +107,7 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
 }
 
 XournalView::~XournalView() {
+    stopSmoothScroll();
     g_source_remove(this->cleanupTimeout);
 
     gtk_widget_destroy(this->widget);
@@ -198,11 +201,14 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
     }
 
-    if (auto* geom = GTK_XOURNAL(widget)->input->getGeometryToolInputHandler(); geom && geom->keyPressed(event)) {
+    if (keyval == GDK_KEY_Escape && this->eyeglassModeActive) {
+        this->setEyeglassMode(false, true);
         return true;
     }
 
-    Layout* layout = this->getLayout();
+    if (auto* geom = GTK_XOURNAL(widget)->input->getGeometryToolInputHandler(); geom && geom->keyPressed(event)) {
+        return true;
+    }
 
     if (!state) {
         if (keyval == GDK_KEY_p || keyval == GDK_KEY_P) {
@@ -211,11 +217,22 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (keyval == GDK_KEY_e || keyval == GDK_KEY_E) {
+            if (this->spaceTempHandActive) {
+                this->eKeyHeld = true;
+                this->spaceBtnZoomActive = true;
+                this->getCursor()->updateCursor();
+                return true;
+            }
             if (!this->eKeyHeld) {
                 this->eKeyHeld = true;
                 this->eKeyUsedForErasing = false;
                 this->eKeyDownTimeUs = g_get_monotonic_time();
-                this->eKeyPrevTool = control->getToolHandler()->getToolType();
+                const ToolType cur = control->getToolHandler()->getToolType();
+                this->eKeyWasAlreadyEraser = (cur == TOOL_ERASER);
+                this->eKeyPrevTool = cur;
+                if (cur != TOOL_ERASER) {
+                    this->lastNonEraserTool = cur;
+                }
                 control->selectTool(TOOL_ERASER);
             }
             return true;
@@ -225,9 +242,26 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             control->getWindow()->focusLeftToolbarForKeyboard();
             return true;
         }
+        if (keyval == GDK_KEY_s || keyval == GDK_KEY_S) {
+            control->selectTool(TOOL_SELECT_REGION);
+            this->requestFocus();
+            return true;
+        }
         if (keyval == GDK_KEY_h || keyval == GDK_KEY_H) {
             control->selectTool(TOOL_HAND);
             this->requestFocus();
+            return true;
+        }
+        if (keyval == GDK_KEY_z || keyval == GDK_KEY_Z) {
+            this->setEyeglassMode(!this->eyeglassModeActive, true);
+            return true;
+        }
+        if (keyval == GDK_KEY_g || keyval == GDK_KEY_G) {
+            control->togglePdfGridOverlay();
+            return true;
+        }
+        if (keyval == GDK_KEY_w || keyval == GDK_KEY_W) {
+            control->getZoomControl()->toggleFitWidthOrPage();
             return true;
         }
         if (keyval == GDK_KEY_t || keyval == GDK_KEY_T) {
@@ -245,11 +279,21 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (keyval == GDK_KEY_Page_Down || keyval == GDK_KEY_KP_Page_Down) {
-            control->getScrollHandler()->goToNextPage();
+            if (control->getSettings()->isPresentationMode()) {
+                control->getScrollHandler()->goToNextPage();
+            } else {
+                const double vh = control->getZoomControl()->getVisibleRect().height;
+                this->smoothScrollBy(0.0, std::max(120.0, vh * 0.68), 0.028);
+            }
             return true;
         }
         if (keyval == GDK_KEY_Page_Up || keyval == GDK_KEY_KP_Page_Up) {
-            control->getScrollHandler()->goToPreviousPage();
+            if (control->getSettings()->isPresentationMode()) {
+                control->getScrollHandler()->goToPreviousPage();
+            } else {
+                const double vh = control->getZoomControl()->getVisibleRect().height;
+                this->smoothScrollBy(0.0, -std::max(120.0, vh * 0.68), 0.028);
+            }
             return true;
         }
     }
@@ -287,7 +331,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (!state) {
-            layout->scrollRelative(0, -scrollKeySize);
+            this->smoothScrollBy(0.0, -85.0, 0.026);
             return true;
         }
     }
@@ -303,7 +347,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (!state) {
-            layout->scrollRelative(0, scrollKeySize);
+            this->smoothScrollBy(0.0, 85.0, 0.026);
             return true;
         }
     }
@@ -314,11 +358,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (!state) {
-            if (control->getSettings()->isPresentationMode()) {
-                control->getScrollHandler()->goToPreviousPage();
-            } else {
-                layout->scrollRelative(-scrollKeySize, 0);
-            }
+            control->getScrollHandler()->goToPreviousPage();
             return true;
         }
     }
@@ -330,11 +370,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
 
         if (!state) {
-            if (control->getSettings()->isPresentationMode()) {
-                control->getScrollHandler()->goToNextPage();
-            } else {
-                layout->scrollRelative(scrollKeySize, 0);
-            }
+            control->getScrollHandler()->goToNextPage();
             return true;
         }
     }
@@ -375,20 +411,36 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 
     if (event.keyval == GDK_KEY_space && this->spaceTempHandActive) {
         this->spaceTempHandActive = false;
+        if (this->spaceBtnZoomActive) {
+            this->spaceBtnZoomActive = false;
+            this->getCursor()->updateCursor();
+        }
         control->selectTool(this->spacePrevTool);
         return true;
     }
 
-    if ((event.keyval == GDK_KEY_e || event.keyval == GDK_KEY_E) && this->eKeyHeld) {
+    if ((event.keyval == GDK_KEY_e || event.keyval == GDK_KEY_E) && (this->eKeyHeld || this->spaceBtnZoomActive)) {
+        if (this->spaceBtnZoomActive) {
+            this->spaceBtnZoomActive = false;
+            this->eKeyHeld = false;
+            this->getCursor()->updateCursor();
+            return true;
+        }
         const gint64 heldMs = (g_get_monotonic_time() - this->eKeyDownTimeUs) / 1000;
         const bool wasHoldErase = this->eKeyUsedForErasing || heldMs >= 240;
+        const bool wasAlreadyEraser = this->eKeyWasAlreadyEraser;
         this->eKeyHeld = false;
         this->eKeyUsedForErasing = false;
+        this->eKeyWasAlreadyEraser = false;
         if (wasHoldErase) {
             control->selectTool(this->eKeyPrevTool);
             this->requestFocus();
+        } else if (wasAlreadyEraser) {
+            // Tap Button 1 / 'E' again while on Eraser -> toggle back to previous non-eraser tool
+            control->selectTool(this->lastNonEraserTool);
+            this->requestFocus();
         } else {
-            // Short keyboard tap 'E': keep Eraser active and shift focus to left sidebar
+            // Short tap 'E' from another tool -> switch to Eraser and focus left sidebar
             control->getWindow()->focusLeftToolbarForKeyboard();
         }
         return true;
@@ -400,6 +452,120 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 void XournalView::notifyEraserStrokeUsed() {
     if (this->eKeyHeld) {
         this->eKeyUsedForErasing = true;
+    }
+}
+
+void XournalView::smoothScrollBy(double dx, double dy, double tauSec) {
+    if (dy != 0.0 && this->smoothRemY != 0.0 && ((dy > 0.0) != (this->smoothRemY > 0.0))) {
+        this->smoothRemY = 0.0;
+    }
+    if (dx != 0.0 && this->smoothRemX != 0.0 && ((dx > 0.0) != (this->smoothRemX > 0.0))) {
+        this->smoothRemX = 0.0;
+    }
+    this->smoothRemX += dx;
+    this->smoothRemY += dy;
+    this->smoothTauSec = std::max(0.010, tauSec);
+    if (this->smoothTickId == 0 && this->widget) {
+        this->smoothLastTickUs = g_get_monotonic_time();
+        this->smoothTickId = gtk_widget_add_tick_callback(this->widget, &XournalView::onSmoothScrollTick, this, nullptr);
+    }
+}
+
+void XournalView::stopSmoothScroll() {
+    this->smoothRemX = 0.0;
+    this->smoothRemY = 0.0;
+    if (this->smoothTickId != 0) {
+        if (this->widget) {
+            gtk_widget_remove_tick_callback(this->widget, this->smoothTickId);
+        }
+        this->smoothTickId = 0;
+    }
+}
+
+gboolean XournalView::onSmoothScrollTick(GtkWidget*, GdkFrameClock*, gpointer data) {
+    auto* self = static_cast<XournalView*>(data);
+    if (!self || !self->scrollHandling) {
+        if (self) {
+            self->smoothTickId = 0;
+        }
+        return G_SOURCE_REMOVE;
+    }
+
+    const gint64 nowUs = g_get_monotonic_time();
+    const double dt = std::clamp(static_cast<double>(nowUs - self->smoothLastTickUs) / 1e6, 0.001, 0.045);
+    self->smoothLastTickUs = nowUs;
+
+    const double alpha = 1.0 - std::exp(-dt / self->smoothTauSec);
+    const double moveX = std::abs(self->smoothRemX) < 1.0 ? self->smoothRemX : self->smoothRemX * alpha;
+    const double moveY = std::abs(self->smoothRemY) < 1.0 ? self->smoothRemY : self->smoothRemY * alpha;
+
+    const double prevH = gtk_adjustment_get_value(self->scrollHandling->getHorizontal());
+    const double prevV = gtk_adjustment_get_value(self->scrollHandling->getVertical());
+
+    self->getLayout()->scrollRelative(moveX, moveY);
+
+    const double newH = gtk_adjustment_get_value(self->scrollHandling->getHorizontal());
+    const double newV = gtk_adjustment_get_value(self->scrollHandling->getVertical());
+
+    if (std::abs(newH - prevH) < 0.01 && std::abs(moveX) > 0.25) {
+        self->smoothRemX = 0.0;
+    } else {
+        self->smoothRemX -= moveX;
+    }
+    if (std::abs(newV - prevV) < 0.01 && std::abs(moveY) > 0.25) {
+        self->smoothRemY = 0.0;
+    } else {
+        self->smoothRemY -= moveY;
+    }
+
+    if (std::abs(self->smoothRemX) < 0.6 && std::abs(self->smoothRemY) < 0.6) {
+        self->smoothRemX = 0.0;
+        self->smoothRemY = 0.0;
+        self->smoothTickId = 0;
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+bool XournalView::isSpaceHeld() const { return this->spaceTempHandActive; }
+
+bool XournalView::isSpaceBtnZoomActive() const { return this->spaceBtnZoomActive; }
+
+bool XournalView::isEyeglassModeActive() const { return this->eyeglassModeActive; }
+
+void XournalView::setEyeglassMode(bool active, bool restorePrev) {
+    if (this->eyeglassModeActive == active) {
+        return;
+    }
+    if (active) {
+        this->eyeglassPrevTool = control->getToolHandler()->getToolType();
+        this->eyeglassModeActive = true;
+    } else {
+        this->eyeglassModeActive = false;
+        if (restorePrev && this->eyeglassPrevTool != TOOL_NONE) {
+            control->getToolHandler()->selectTool(this->eyeglassPrevTool);
+            control->getToolHandler()->fireToolChanged();
+        }
+    }
+    this->getCursor()->updateCursor();
+    this->requestFocus();
+}
+
+void XournalView::rememberNonEraserTool(ToolType tool) {
+    if (tool != TOOL_ERASER && tool != TOOL_NONE) {
+        this->lastNonEraserTool = tool;
+    }
+}
+
+ToolType XournalView::getLastNonEraserTool() const { return this->lastNonEraserTool; }
+
+void XournalView::onExternalToolSelected(ToolType tool) {
+    if (this->eyeglassModeActive) {
+        this->eyeglassModeActive = false;
+        this->getCursor()->updateCursor();
+    }
+    if (!this->spaceTempHandActive) {
+        rememberNonEraserTool(tool);
     }
 }
 

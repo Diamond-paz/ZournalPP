@@ -14,6 +14,7 @@
 #include "gui/GladeGui.h"                            // for GladeGui
 #include "gui/sidebar/AbstractSidebarPage.h"         // for AbstractSidebar...
 #include "gui/sidebar/indextree/SidebarIndexPage.h"  // for SidebarIndexPage
+#include "previews/base/SidebarPreviewBase.h"        // for SidebarPreviewBase
 #include "model/Document.h"                          // for Document
 #include "model/XojPage.h"                           // for XojPage
 #include "pdf/base/XojPdfPage.h"                     // for XojPdfPageSPtr
@@ -167,5 +168,13 @@ SidebarTabButton::SidebarTabButton(Sidebar* sidebar, size_t index, AbstractSideb
 void Sidebar::layout() {
     for (auto&& tab: this->tabs) {
         tab->layout();
+    }
+}
+
+void Sidebar::repaintAllPreviews() {
+    for (auto&& tab: this->tabs) {
+        if (auto* previewTab = dynamic_cast<SidebarPreviewBase*>(tab.get())) {
+            previewTab->repaintAllPreviews();
+        }
     }
 }

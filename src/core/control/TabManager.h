@@ -77,6 +77,8 @@ public:
     void nextTab();
     void prevTab();
     void closeTab(size_t index);
+    void reopenLastClosedTab();
+    void reloadActiveTab();
 
     /**
      * Called by Control::undoRedoChanged() whenever the active document is edited.
@@ -102,9 +104,19 @@ private:
     std::string computeDisplayTitle(const Document* doc, const TabSession& tab) const;
     bool isTabDirty(size_t index) const;
 
+    struct ClosedTabEntry {
+        fs::path filepath;
+        size_t currentPage = 0;
+        double zoom = 1.0;
+        bool zoomFit = true;
+        double scrollX = 0.0;
+        double scrollY = 0.0;
+    };
+
     Control* control_ = nullptr;
     TabBar* tabBar_ = nullptr;
     std::vector<std::unique_ptr<TabSession>> tabs_;
+    std::vector<ClosedTabEntry> closedTabs_;
     size_t activeIndex_ = 0;
     uint64_t nextTabId_ = 1;
     bool switching_ = false;

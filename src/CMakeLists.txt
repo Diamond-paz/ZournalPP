@@ -117,14 +117,16 @@ if (APPLE)
 endif()
 
 if (WIN32)
-  # generate .ico from .png
+  # generate .ico from Zournal++ logo PNG
   find_package(ImageMagick REQUIRED COMPONENTS magick)
-  set (ICON_SIZES 16 32 48 256)
+  set (ICON_SRC ${PROJECT_SOURCE_DIR}/ui/pixmaps/zournalpp-logo.png)
+  set (ICON_SIZES 16 32 48 64 128 256)
   foreach (SIZE IN LISTS ICON_SIZES)
-    set (RESIZED_ICON ${PROJECT_BINARY_DIR}/xournalpp-icon-${SIZE}.png)
+    set (RESIZED_ICON ${PROJECT_BINARY_DIR}/zournalpp-icon-${SIZE}.png)
     add_custom_command (
                 OUTPUT ${RESIZED_ICON}
-                COMMAND rsvg-convert ${PROJECT_SOURCE_DIR}/ui/pixmaps/com.github.xournalpp.xournalpp.svg --width=${SIZE} --height=${SIZE} -o ${RESIZED_ICON}
+                COMMAND magick ${ICON_SRC} -resize ${SIZE}x${SIZE} ${RESIZED_ICON}
+                DEPENDS ${ICON_SRC}
 	)
   set (ICON_DEPS ${ICON_DEPS} ${RESIZED_ICON})
   unset (RESIZED_ICON)
@@ -139,6 +141,7 @@ if (WIN32)
   add_custom_target(xournalpp_icon DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/win32/xournalpp.ico)
   add_dependencies(xournalpp xournalpp_icon)
   add_dependencies(xournalpp-wrapper xournalpp_icon)
+  target_link_libraries(xournalpp PRIVATE shell32 ole32)
   
   # windows specific source files
   target_sources(xournalpp PRIVATE exe/win32/console.cpp)

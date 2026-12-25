@@ -58,6 +58,11 @@ public:
     void saveSize();
 
     /**
+     * Invalidates and repaints all page/layer thumbnail previews (e.g. after theme change)
+     */
+    void repaintAllPreviews();
+
+    /**
      * Get how many pages are contained in this sidebar
      *
      * Todo: it makes no sense to expose this, as the caller has no way of knowing what those pages correspond to

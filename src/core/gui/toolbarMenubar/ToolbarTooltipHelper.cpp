@@ -93,6 +93,9 @@ std::string getShortcutForItemId(const std::string& itemId) {
             {"ERASER", "E"},
             {"HIGHLIGHTER", "L"},
             {"HAND", "H / Hold Space"},
+            {"SELECT", "S"},
+            {"GRID_OVERLAY", "G"},
+            {"ZOOM_FIT", "W"},
             {"FULL_VIEW", "Ctrl+Shift+F"},
             {"THEME_SWITCHER", "T"},
 
@@ -112,7 +115,7 @@ std::string getShortcutForItemId(const std::string& itemId) {
             {"DELETE", "Del"},
 
             // View & Navigation
-            {"PRESENTATION_MODE", "F5"},
+            {"PRESENTATION_MODE", "Ctrl+Shift+P"},
             {"FULLSCREEN", "F11"},
             {"SHOW_SIDEBAR", "F12"},
             {"ZOOM_IN", "Ctrl++"},
@@ -131,12 +134,12 @@ std::string getShortcutForItemId(const std::string& itemId) {
             {"DELETE_CURRENT_PAGE", "Ctrl+Shift+Del"},
 
             // Tools & Shapes & Selections
-            {"TEXT", "Ctrl+Shift+T"},
+            {"TEXT", ""},
             {"IMAGE", "Ctrl+Shift+I"},
             {"MATH_TEX", "Ctrl+Shift+X"},
             {"VERTICAL_SPACE", "Ctrl+Shift+V"},
             {"SELECT_RECTANGLE", "Ctrl+Shift+R"},
-            {"SELECT_REGION", "Ctrl+Shift+G"},
+            {"SELECT_REGION", "S"},
             {"SELECT_OBJECT", "Ctrl+Shift+O"},
             {"SELECT_PDF_TEXT_LINEAR", "Ctrl+Shift+W"},
             {"SELECT_PDF_TEXT_RECT", "Ctrl+Shift+Y"},

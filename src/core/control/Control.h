@@ -377,19 +377,28 @@ public:
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
     void loadPaletteFromSettings();
 
-    // Zournal Multi-File Tabs & PDF Sync
+    // Zournal++ Multi-File Tabs & PDF Sync
     zournal::AnnotatedPdfSync* getAnnotatedPdfSync() const;
     zournal::TabManager* getTabManager() const;
     void openFileInTab(fs::path filepath, int scrollToPage = -1,
                        std::function<void(bool)> callback = [](bool) {});
     void newBlankTab();
+    void reloadCurrentFile();
 
-    // Zournal Dynamic PDF & Stroke Theme Engine
+    // Zournal++ Semi-Transparent PDF Grid Overlay (G hotkey)
+    bool isPdfGridOverlayEnabled() const;
+    double getPdfGridOverlayOpacity() const;
+    void togglePdfGridOverlay();
+    void setPdfGridOverlayEnabled(bool enabled);
+    void setPdfGridOverlayOpacity(double opacity);
+
+    // Zournal++ Dynamic PDF & Stroke Theme Engine
     void applyPdfTheme(const std::string& themeId, bool saveToSettings = true);
     void cycleQuickPdfTheme();
     std::string getActivePdfThemeId() const;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> getQuickPdfThemeSlots() const;
     void setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId);
+    void swapQuickPdfThemeSlots(size_t slotA, size_t slotB);
 
 protected:
     void setRotationSnapping(bool enable);
@@ -596,10 +605,14 @@ private:
     bool preFullViewSidebar = true;
     bool preFullViewFullscreen = false;
 
-    // Zournal Dynamic PDF Theme Engine state
-    std::string activePdfThemeId = "original-white";
+    // Zournal++ Dynamic PDF Theme Engine state
+    std::string activePdfThemeId = "firefox-sepia";
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> quickPdfThemeSlots = {
-            "dracula", "catppuccin-mocha", "nord-dark", "obsidian-dark", "firefox-sepia"};
+            "catppuccin-latte", "firefox-sepia", "dracula", "catppuccin-mocha", "bw-inverted"};
+
+    // Zournal++ PDF Grid Overlay state (default 31% opacity)
+    bool pdfGridOverlayEnabled = false;
+    double pdfGridOverlayOpacity = 0.31;
 
     // Zournal Multi-File Tabs & Background PDF Sync
     std::unique_ptr<zournal::AnnotatedPdfSync> annotatedPdfSync;

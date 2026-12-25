@@ -336,6 +336,54 @@ void TabManager::finalizeCloseTab(size_t index) {
     if (index >= tabs_.size()) {
         return;
     }
+
+    // Record closed non-blank tabs so Ctrl+Shift+T can reopen them
+    {
+        TabSession* closing = tabs_[index].get();
+        fs::path reopenPath;
+        if (!closing->xoppTarget.empty() && fs::exists(closing->xoppTarget)) {
+            reopenPath = closing->xoppTarget;
+        } else {
+            Document* srcDoc = (index == activeIndex_) ? control_->getDocument() : closing->stashedDoc.get();
+            if (srcDoc) {
+                srcDoc->lock_shared();
+                if (!srcDoc->getPdfFilepath().empty()) {
+                    reopenPath = srcDoc->getPdfFilepath();
+                } else if (!srcDoc->getFilepath().empty()) {
+                    reopenPath = srcDoc->getFilepath();
+                }
+                srcDoc->unlock_shared();
+            }
+        }
+        if (!closing->isBlankPristine && !reopenPath.empty()) {
+            ClosedTabEntry entry;
+            entry.filepath = reopenPath;
+            if (index == activeIndex_) {
+                entry.currentPage = control_->getCurrentPageNo();
+                if (auto* zc = control_->getZoomControl()) {
+                    entry.zoom = zc->getZoom();
+                    entry.zoomFit = zc->isZoomFitMode();
+                }
+                if (auto* win = control_->getWindow();
+                    win && win->getXournal() && win->getXournal()->getScrollHandling()) {
+                    auto* sh = win->getXournal()->getScrollHandling();
+                    entry.scrollX = gtk_adjustment_get_value(sh->getHorizontal());
+                    entry.scrollY = gtk_adjustment_get_value(sh->getVertical());
+                }
+            } else {
+                entry.currentPage = closing->currentPage;
+                entry.zoom = closing->zoom;
+                entry.zoomFit = closing->zoomFit;
+                entry.scrollX = closing->scrollX;
+                entry.scrollY = closing->scrollY;
+            }
+            closedTabs_.push_back(std::move(entry));
+            if (closedTabs_.size() > 20) {
+                closedTabs_.erase(closedTabs_.begin());
+            }
+        }
+    }
+
     if (tabs_.size() == 1) {
         // Keep window open with a fresh blank tab
         tabs_.clear();
@@ -366,6 +414,110 @@ void TabManager::finalizeCloseTab(size_t index) {
         }
         refreshTabBar();
     }
+}
+
+void TabManager::reopenLastClosedTab() {
+    while (!closedTabs_.empty()) {
+        ClosedTabEntry entry = std::move(closedTabs_.back());
+        closedTabs_.pop_back();
+        std::error_code ec;
+        if (entry.filepath.empty() || !fs::exists(entry.filepath, ec)) {
+            continue;
+        }
+        openFileInTab(entry.filepath, static_cast<int>(entry.currentPage), [ctrl = control_, entry](bool ok) {
+            if (!ok || !ctrl->getWindow()) {
+                return;
+            }
+            Util::execInUiThread([ctrl, entry]() {
+                if (auto* zc = ctrl->getZoomControl()) {
+                    if (entry.zoomFit) {
+                        zc->updateZoomFitValue();
+                        zc->setZoomFitMode(true);
+                    } else {
+                        zc->setZoomFitMode(false);
+                        zc->setZoom(entry.zoom);
+                    }
+                }
+                if (auto* w = ctrl->getWindow(); w && w->getXournal()) {
+                    if (entry.scrollX > 0.0 || entry.scrollY > 0.0) {
+                        w->getXournal()->getLayout()->scrollAbs(entry.scrollX, entry.scrollY);
+                    }
+                }
+            });
+        });
+        return;
+    }
+}
+
+void TabManager::reloadActiveTab() {
+    ensureInitialTab();
+    flushAllSyncs();
+
+    TabSession* tab = tabs_[activeIndex_].get();
+    fs::path reloadPath;
+    if (!tab->xoppTarget.empty() && fs::exists(tab->xoppTarget)) {
+        reloadPath = tab->xoppTarget;
+    } else {
+        Document* doc = control_->getDocument();
+        doc->lock_shared();
+        if (!doc->getFilepath().empty()) {
+            reloadPath = doc->getFilepath();
+        } else if (!doc->getPdfFilepath().empty()) {
+            reloadPath = doc->getPdfFilepath();
+        }
+        doc->unlock_shared();
+    }
+
+    if (reloadPath.empty() || !fs::exists(reloadPath)) {
+        return;
+    }
+
+    const size_t savedPage = control_->getCurrentPageNo();
+    double savedZoom = 1.0;
+    bool savedFit = true;
+    double savedX = 0.0;
+    double savedY = 0.0;
+    if (auto* zc = control_->getZoomControl()) {
+        savedZoom = zc->getZoom();
+        savedFit = zc->isZoomFitMode();
+    }
+    if (auto* win = control_->getWindow(); win && win->getXournal() && win->getXournal()->getScrollHandling()) {
+        auto* sh = win->getXournal()->getScrollHandling();
+        savedX = gtk_adjustment_get_value(sh->getHorizontal());
+        savedY = gtk_adjustment_get_value(sh->getVertical());
+    }
+
+    switching_ = true;
+    control_->openFileWithoutSavingTheCurrentDocument(
+            reloadPath, false, static_cast<int>(savedPage),
+            [this, savedPage, savedZoom, savedFit, savedX, savedY](bool ok) {
+                switching_ = false;
+                if (!ok) {
+                    return;
+                }
+                syncActiveTabMetadata();
+                refreshTabBar();
+                Util::execInUiThread([ctrl = control_, savedPage, savedZoom, savedFit, savedX, savedY]() {
+                    if (auto* zc = ctrl->getZoomControl()) {
+                        if (savedFit) {
+                            zc->updateZoomFitValue();
+                            zc->setZoomFitMode(true);
+                        } else {
+                            zc->setZoomFitMode(false);
+                            zc->setZoom(savedZoom);
+                        }
+                    }
+                    if (auto* w = ctrl->getWindow(); w && w->getXournal()) {
+                        w->getXournal()->layoutPages();
+                        if (savedX > 0.0 || savedY > 0.0) {
+                            w->getXournal()->getLayout()->scrollAbs(savedX, savedY);
+                        } else if (savedPage < ctrl->getDocument()->getPageCount()) {
+                            ctrl->getScrollHandler()->scrollToPage(savedPage);
+                        }
+                        w->getXournal()->forceUpdatePagenumbers();
+                    }
+                });
+            });
 }
 
 void TabManager::onActiveDocumentModified() {
