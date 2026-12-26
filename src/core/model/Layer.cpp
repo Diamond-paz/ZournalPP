@@ -138,6 +138,8 @@ auto Layer::getElementsView() const -> xoj::util::PointerContainerView<std::vect
 }
 
 
+auto Layer::isPdfReaderLayer() const -> bool { return name == "PDF Reader"; }
+
 auto Layer::hasName() const -> bool { return name.has_value(); }
 
 auto Layer::getName() const -> std::string { return name.value_or(""); }

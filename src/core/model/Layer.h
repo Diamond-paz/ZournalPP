@@ -103,6 +103,11 @@ public:
     auto clone() const -> Layer*;
 
     /**
+     * @return true if this is the layer that the LaTeX Workshop PDF Reader writes its ink to
+     */
+    auto isPdfReaderLayer() const -> bool;
+
+    /**
      * @return true if layer has a name
      */
     auto hasName() const -> bool;

@@ -78,7 +78,11 @@ auto XojPage::getLayerCount() const -> Layer::Index { return this->layer.size();
  */
 auto XojPage::getSelectedLayerId() -> Layer::Index {
     if (this->currentLayer == npos) {
-        this->currentLayer = this->layer.size();
+        // Topmost layer, but leave the PDF Reader's own layer to the PDF Reader if there is any other
+        auto it = std::find_if(this->layer.rbegin(), this->layer.rend(),
+                               [](const Layer* l) { return !l->isPdfReaderLayer(); });
+        this->currentLayer = it != this->layer.rend() ? static_cast<Layer::Index>(this->layer.rend() - it) :
+                                                        this->layer.size();
     }
 
     return this->currentLayer;
