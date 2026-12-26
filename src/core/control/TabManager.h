@@ -120,6 +120,11 @@ public:
     void onActiveTabSelfSaved(const fs::path& savedPath);
 
     /**
+     * True if the active PDF tab has changes that could not be written to its .xopp file
+     */
+    bool hasUnsavedSync() const;
+
+    /**
      * Flush any background PDF annotation sync jobs before closing or quitting.
      */
     void flushAllSyncs();
@@ -138,10 +143,13 @@ private:
     bool checkActiveTabExternalChange();
     bool checkActiveTabPdfCompileReload();
     bool reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf);
-    void promptDirtyNonPdfTabsAndProceed(size_t startIdx, bool allowCancel, std::function<void(bool)> callback);
+    void onSyncEvent(SyncEvent event, const fs::path& file);
+    /// Save the active PDF tab. If that is not possible, ask what to do. The callback gets false if the tab must stay.
+    void settleActivePdfTab(bool allowCancel, std::function<void(bool)> callback);
+    void promptDirtyTabsAndProceed(size_t startIdx, bool allowCancel, std::function<void(bool)> callback);
     std::string computeDisplayTitle(const Document* doc, const TabSession& tab) const;
     bool isTabDirty(size_t index) const;
-    size_t countDirtyNonPdfTabs() const;
+    size_t countDirtyTabs() const;
 
     static gboolean onExternalWatchTick(gpointer data);
     static gboolean onDeferredSyncIdle(gpointer data);

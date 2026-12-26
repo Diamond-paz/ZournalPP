@@ -2205,7 +2205,7 @@ void Control::updateWindowTitle() {
         if (settings->isPageNumberInTitlebarShown()) {
             title = "[" + std::to_string(getCurrentPageNo() + 1) + "/" + std::to_string(doc->getPageCount()) + "]  ";
         }
-        if (undoRedo->isChanged()) {
+        if (undoRedo->isChanged() || (this->tabManager && this->tabManager->hasUnsavedSync())) {
             title += "*";
         }
 

@@ -32,6 +32,11 @@ namespace {
 
 constexpr auto kPdfExportDebounce = std::chrono::milliseconds(500);
 
+std::chrono::seconds retryDelay(int failures) {
+    constexpr std::array<int, 4> delays = {1, 2, 5, 10};
+    return std::chrono::seconds(delays[std::min(static_cast<size_t>(failures), delays.size()) - 1]);
+}
+
 std::string toLowerAscii(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -230,6 +235,7 @@ AnnotatedPdfSync::~AnnotatedPdfSync() {
         std::lock_guard<std::mutex> lock(mutex_);
         stop_ = true;
         flushRequested_ = true;
+        ++flushCount_;
     }
     cv_.notify_all();
     if (worker_.joinable()) {
@@ -237,9 +243,20 @@ AnnotatedPdfSync::~AnnotatedPdfSync() {
     }
 }
 
-void AnnotatedPdfSync::setExternalConflictCallback(std::function<void(const fs::path&)> cb) {
+void AnnotatedPdfSync::setEventCallback(std::function<void(SyncEvent, const fs::path&)> cb) {
     std::lock_guard<std::mutex> lock(revMutex_);
-    onExternalConflict_ = std::move(cb);
+    onEvent_ = std::move(cb);
+}
+
+void AnnotatedPdfSync::emitEvent(SyncEvent event, const fs::path& p) const {
+    std::function<void(SyncEvent, const fs::path&)> cb;
+    {
+        std::lock_guard<std::mutex> lock(revMutex_);
+        cb = onEvent_;
+    }
+    if (cb) {
+        cb(event, p);
+    }
 }
 
 void AnnotatedPdfSync::recordRevision(const fs::path& p, const FileRevision& rev) {
@@ -298,19 +315,6 @@ AnnotatedPdfSync::DiskCheck AnnotatedPdfSync::checkDisk(const fs::path& p) const
     }
     const auto known = getKnownRevision(p);
     return known && known->size == disk->size && known->hash == disk->hash ? DiskCheck::OK : DiskCheck::CHANGED;
-}
-
-void AnnotatedPdfSync::reportConflict(const fs::path& p) {
-    g_warning("AnnotatedPdfSync: external edit detected on %s; refusing to overwrite without reload",
-              char_cast(p.u8string().c_str()));
-    std::function<void(const fs::path&)> cb;
-    {
-        std::lock_guard<std::mutex> lock(revMutex_);
-        cb = onExternalConflict_;
-    }
-    if (cb) {
-        cb(p);
-    }
 }
 
 bool AnnotatedPdfSync::hasExternalModification(const fs::path& p) const {
@@ -385,8 +389,9 @@ bool AnnotatedPdfSync::isWritePendingOrInFlight(const fs::path& p) const {
         }
     }
     {
-        std::lock_guard<std::mutex> lock(const_cast<std::mutex&>(mutex_));
-        if (pendingXopp_.has_value() && canonicalizePathKey(pendingXopp_->xoppTarget) == key) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (auto it = pendingXopp_.find(key);
+            it != pendingXopp_.end() && !it->second.conflict && it->second.failures == 0) {
             return true;
         }
         if (pendingPdf_.has_value() && canonicalizePathKey(pendingPdf_->annotatedPdfTarget) == key) {
@@ -394,6 +399,28 @@ bool AnnotatedPdfSync::isWritePendingOrInFlight(const fs::path& p) const {
         }
     }
     return false;
+}
+
+SaveState AnnotatedPdfSync::getSaveState(const fs::path& xoppTarget) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (pendingXopp_.empty()) {
+        return SaveState::SAVED;
+    }
+    auto it = pendingXopp_.find(canonicalizePathKey(xoppTarget));
+    if (it == pendingXopp_.end()) {
+        return SaveState::SAVED;
+    }
+    return it->second.conflict ? SaveState::CONFLICT : it->second.failures > 0 ? SaveState::FAILED : SaveState::PENDING;
+}
+
+void AnnotatedPdfSync::discardUnsaved(const fs::path& xoppTarget) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    doneCv_.wait(lock, [this]() { return !inFlight_; });
+    const std::string key = canonicalizePathKey(xoppTarget);
+    pendingXopp_.erase(key);
+    if (pendingPdf_ && canonicalizePathKey(pendingPdf_->xoppTarget) == key) {
+        pendingPdf_.reset();
+    }
 }
 
 bool AnnotatedPdfSync::matchesSelfWrittenRevision(const fs::path& p) const {
@@ -453,9 +480,9 @@ void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xop
         std::lock_guard<std::mutex> lock(mutex_);
         SyncRequest req{snapshot, xoppTarget, annotatedPdfTarget, seq};
         if (!xoppTarget.empty()) {
-            if (!pendingXopp_.has_value() || seq >= pendingXopp_->seq) {
-                pendingXopp_ = req;
-            }
+            auto& entry = pendingXopp_[canonicalizePathKey(xoppTarget)];
+            entry.req = req;
+            entry.retryAt = {};
         }
         if (!annotatedPdfTarget.empty()) {
             if (!pendingPdf_.has_value() || seq >= pendingPdf_->seq) {
@@ -467,15 +494,19 @@ void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xop
     cv_.notify_one();
 }
 
-void AnnotatedPdfSync::flush() {
+bool AnnotatedPdfSync::flush() {
     std::unique_lock<std::mutex> lock(mutex_);
-    if (!pendingXopp_.has_value() && !pendingPdf_.has_value() && !inFlight_) {
-        return;
-    }
+    ++flushCount_;
     flushRequested_ = true;
     cv_.notify_all();
-    doneCv_.wait(lock, [this]() { return !pendingXopp_.has_value() && !pendingPdf_.has_value() && !inFlight_; });
+    doneCv_.wait(lock, [this]() {
+        return !inFlight_ && !pendingPdf_.has_value() &&
+               std::all_of(pendingXopp_.begin(), pendingXopp_.end(), [this](const auto& p) {
+                   return p.second.conflict || p.second.triedInFlush == flushCount_;
+               });
+    });
     flushRequested_ = false;
+    return pendingXopp_.empty();
 }
 
 bool AnnotatedPdfSync::isSelfWrittenTime(const fs::path& p, fs::file_time_type observedTime) const {
@@ -514,32 +545,57 @@ bool AnnotatedPdfSync::isSelfWrittenTime(const fs::path& p, fs::file_time_type o
 }
 
 void AnnotatedPdfSync::workerLoop() {
+    using Clock = std::chrono::steady_clock;
     for (;;) {
+        std::string xoppKey;
         std::optional<SyncRequest> xoppJob;
         std::optional<SyncRequest> pdfJob;
 
         {
             std::unique_lock<std::mutex> lock(mutex_);
             for (;;) {
-                const auto now = std::chrono::steady_clock::now();
-                const bool pdfReady = pendingPdf_.has_value() && (flushRequested_ || stop_ || now >= pdfDueAt_);
-                if (pendingXopp_.has_value() || pdfReady) {
-                    if (pendingXopp_.has_value()) {
-                        xoppJob = std::move(pendingXopp_);
-                        pendingXopp_.reset();
+                const auto now = Clock::now();
+                std::optional<Clock::time_point> wakeAt;
+                auto wakeBy = [&](Clock::time_point t) { wakeAt = wakeAt ? std::min(*wakeAt, t) : t; };
+
+                for (auto& [key, entry]: pendingXopp_) {
+                    if (entry.conflict) {
+                        continue;
                     }
-                    if (pdfReady) {
+                    const bool forced = flushRequested_ && entry.triedInFlush != flushCount_;
+                    if (forced || (!stop_ && now >= entry.retryAt)) {
+                        entry.triedInFlush = flushCount_;
+                        xoppKey = key;
+                        xoppJob = entry.req;
+                        break;
+                    }
+                    wakeBy(entry.retryAt);
+                }
+
+                if (!xoppJob && pendingPdf_) {
+                    auto it = pendingXopp_.find(canonicalizePathKey(pendingPdf_->xoppTarget));
+                    if (it != pendingXopp_.end() && it->second.conflict) {
+                        // Do not export changes that may still be dropped in favour of the file on disk
+                        it->second.exportWhenSaved = true;
+                        pendingPdf_.reset();
+                        doneCv_.notify_all();
+                    } else if (flushRequested_ || now >= pdfDueAt_) {
                         pdfJob = std::move(pendingPdf_);
                         pendingPdf_.reset();
+                    } else {
+                        wakeBy(pdfDueAt_);
                     }
+                }
+
+                if (xoppJob || pdfJob) {
                     inFlight_ = true;
                     break;
                 }
                 if (stop_) {
                     return;
                 }
-                if (pendingPdf_.has_value()) {
-                    cv_.wait_until(lock, pdfDueAt_);
+                if (wakeAt) {
+                    cv_.wait_until(lock, *wakeAt);
                 } else {
                     cv_.wait(lock);
                 }
@@ -547,10 +603,14 @@ void AnnotatedPdfSync::workerLoop() {
         }
 
         if (xoppJob) {
-            writeXopp(*xoppJob);
+            finishXopp(xoppKey, *xoppJob, writeXopp(*xoppJob));
         }
         if (pdfJob) {
-            writeAnnotatedPdf(*pdfJob);
+            const bool ok = writeAnnotatedPdf(*pdfJob);
+            if (!ok && !exportFailed_) {
+                emitEvent(SyncEvent::EXPORT_FAILED, pdfJob->annotatedPdfTarget);
+            }
+            exportFailed_ = !ok;
         }
 
         {
@@ -558,6 +618,40 @@ void AnnotatedPdfSync::workerLoop() {
             inFlight_ = false;
         }
         doneCv_.notify_all();
+    }
+}
+
+void AnnotatedPdfSync::finishXopp(const std::string& key, const SyncRequest& req, SaveState result) {
+    std::optional<SyncEvent> event;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = pendingXopp_.find(key);
+        if (it == pendingXopp_.end()) {
+            return;
+        }
+        PendingXopp& entry = it->second;
+        if (result == SaveState::SAVED) {
+            if (entry.failures > 0) {
+                event = SyncEvent::SAVE_RECOVERED;
+            }
+            if (entry.req.seq == req.seq) {
+                pendingXopp_.erase(it);
+            } else {
+                entry.failures = 0;  // There was another edit in the meantime
+            }
+        } else if (result == SaveState::CONFLICT) {
+            entry.conflict = true;
+            event = SyncEvent::CONFLICT;
+        } else {
+            if (entry.failures == 0) {
+                event = SyncEvent::SAVE_FAILED;
+            }
+            ++entry.failures;
+            entry.retryAt = std::chrono::steady_clock::now() + retryDelay(entry.failures);
+        }
+    }
+    if (event) {
+        emitEvent(*event, req.xoppTarget);
     }
 }
 
@@ -586,61 +680,90 @@ bool AnnotatedPdfSync::atomicReplaceFile(const fs::path& tmpFile, const fs::path
 #endif
 }
 
-bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
-    if (req.xoppTarget.empty()) {
-        return true;
-    }
-
-    struct InFlightGuard {
-        AnnotatedPdfSync* self;
-        fs::path path;
-        explicit InFlightGuard(AnnotatedPdfSync* s, fs::path p): self(s), path(std::move(p)) {
-            self->beginDirectSave(path);
-        }
-        ~InFlightGuard() { self->endDirectSave(path, false); }
-    };
-    InFlightGuard guard(this, req.xoppTarget);
-
-    // Conflict guard: if an external writer (e.g. LaTeX Workshop PDF Reader) created or modified .xopp
-    // since our last load/write, do NOT silently clobber it — notify UI so user can reload (F5).
-    auto mayReplace = [&]() {
-        const DiskCheck check = checkDisk(req.xoppTarget);
-        if (check == DiskCheck::CHANGED) {
-            reportConflict(req.xoppTarget);
-        } else if (check == DiskCheck::UNREADABLE) {
-            g_warning("AnnotatedPdfSync: cannot read %s; not overwriting it", char_cast(req.xoppTarget.u8string().c_str()));
-        }
-        return check == DiskCheck::OK;
-    };
-    if (!mayReplace()) {
-        return false;
-    }
-
-    fs::path tmpXopp = req.xoppTarget;
-    tmpXopp += ".zournal.tmp";
+SaveState AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
     try {
         SaveHandler saver;
         saver.prepareSave(req.snapshotDoc.get(), req.xoppTarget);
-        saver.saveTo(tmpXopp);
-        if (!saver.getErrorMessage().empty()) {
-            g_warning("AnnotatedPdfSync: .xopp save error: %s", saver.getErrorMessage().c_str());
-            return false;
-        }
-        // Remember what we wrote ourselves. Reading the file again after replacing it could pick up another program's write.
-        auto tmpRev = computeFileRevision(tmpXopp);
-        if (!tmpRev || !mayReplace()) {
-            return false;
-        }
-        if (atomicReplaceFile(tmpXopp, req.xoppTarget)) {
-            saver.moveAttachedImages(tmpXopp, req.xoppTarget);
-            tmpRev->seq = req.seq;
-            recordRevision(req.xoppTarget, *tmpRev);
-            return true;
-        }
-        return false;
+        return writePrepared(saver, req.xoppTarget, /*overwrite=*/false);
     } catch (const std::exception& e) {
         g_warning("AnnotatedPdfSync: .xopp exception: %s", e.what());
-        return false;
+        return SaveState::FAILED;
+    }
+}
+
+SaveState AnnotatedPdfSync::writePrepared(SaveHandler& saver, const fs::path& target, bool overwrite,
+                                          std::string* error, ProgressListener* listener) {
+    std::lock_guard<std::mutex> writeLock(writeMutex_);
+
+    fs::path tmp = target;
+    tmp += ".zournal.tmp";
+
+    struct Guard {
+        AnnotatedPdfSync* self;
+        const SaveHandler& saver;
+        const fs::path& target;
+        const fs::path& tmp;
+        bool replaced = false;
+        Guard(AnnotatedPdfSync* self, const SaveHandler& saver, const fs::path& target, const fs::path& tmp):
+                self(self), saver(saver), target(target), tmp(tmp) {
+            self->beginDirectSave(target);
+        }
+        ~Guard() {
+            if (!replaced) {
+                std::error_code ec;
+                fs::remove(tmp, ec);
+                saver.removeAttachedImages(tmp);
+            }
+            self->endDirectSave(target, false);
+        }
+    } guard(this, saver, target, tmp);
+
+    const std::string name(char_cast(target.u8string()));
+    auto fail = [&](const std::string& reason) {
+        g_warning("AnnotatedPdfSync: could not save %s: %s", name.c_str(), reason.c_str());
+        if (error) {
+            *error = reason;
+        }
+        return SaveState::FAILED;
+    };
+
+    // Conflict guard: if an external writer (e.g. LaTeX Workshop PDF Reader) created or modified .xopp
+    // since our last load/write, do NOT silently clobber it — notify UI so user can reload (F5).
+    auto checkTarget = [&]() {
+        const DiskCheck check = overwrite ? DiskCheck::OK : checkDisk(target);
+        if (check == DiskCheck::CHANGED) {
+            g_warning("AnnotatedPdfSync: external edit detected on %s; refusing to overwrite it", name.c_str());
+            return SaveState::CONFLICT;
+        }
+        return check == DiskCheck::OK ? SaveState::SAVED : fail("The existing file cannot be read");
+    };
+
+    try {
+        if (auto check = checkTarget(); check != SaveState::SAVED) {
+            return check;
+        }
+        saver.saveTo(tmp, listener);
+        if (!saver.getErrorMessage().empty()) {
+            return fail(saver.getErrorMessage());
+        }
+        // Remember what we wrote ourselves. Reading the file again after replacing it could pick up another program's write.
+        auto written = computeFileRevision(tmp);
+        if (!written) {
+            return fail("The temporary file cannot be read");
+        }
+        if (auto check = checkTarget(); check != SaveState::SAVED) {
+            return check;
+        }
+        if (!atomicReplaceFile(tmp, target)) {
+            return fail("The file cannot be replaced. It may be open in another program.");
+        }
+        guard.replaced = true;
+        written->seq = writeSeq_.fetch_add(1, std::memory_order_acq_rel) + 1;
+        recordRevision(target, *written);
+        return saver.moveAttachedImages(tmp, target) ? SaveState::SAVED :
+                                                       fail("The background images cannot be replaced");
+    } catch (const std::exception& e) {
+        return fail(e.what());
     }
 }
 
@@ -660,6 +783,13 @@ bool AnnotatedPdfSync::writeAnnotatedPdf(const SyncRequest& req) {
 
     fs::path tmpPdf = req.annotatedPdfTarget;
     tmpPdf += ".zournal.tmp";
+    struct TmpGuard {
+        const fs::path& path;
+        ~TmpGuard() {
+            std::error_code ec;
+            fs::remove(path, ec);
+        }
+    } tmpGuard{tmpPdf};
     try {
         auto pdfe = XojPdfExportFactory::createExport(req.snapshotDoc.get(), nullptr);
         if (pdfe && pdfe->createPdf(tmpPdf, false)) {

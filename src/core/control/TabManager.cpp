@@ -73,18 +73,8 @@ std::optional<fs::file_time_type> safeLastWriteTime(const fs::path& p) {
 TabManager::TabManager(Control* control): control_(control) {
     externalWatchSourceId_ = g_timeout_add(300, &TabManager::onExternalWatchTick, this);
     if (auto* sync = control_->getAnnotatedPdfSync()) {
-        sync->setExternalConflictCallback([this](const fs::path& xopp) {
-            Util::execInUiThread([this, xopp]() {
-                const auto idx = findTabByXoppTarget(xopp);
-                if (!idx) {
-                    return;
-                }
-                tabs_[*idx]->externalUpdatePending = true;
-                if (tabBar_ && *idx == activeIndex_) {
-                    tabBar_->setExternalUpdateNotice(
-                            true, "External edits detected on disk (VS Code) — click or press F5 to reload before saving");
-                }
-            });
+        sync->setEventCallback([this](SyncEvent event, const fs::path& file) {
+            Util::execInUiThread([this, event, file]() { onSyncEvent(event, file); });
         });
     }
 }
@@ -99,8 +89,36 @@ TabManager::~TabManager() {
         externalWatchSourceId_ = 0;
     }
     if (auto* sync = control_->getAnnotatedPdfSync()) {
-        sync->setExternalConflictCallback({});
+        sync->setEventCallback({});
     }
+}
+
+void TabManager::onSyncEvent(SyncEvent event, const fs::path& file) {
+    const std::string name(char_cast(file.filename().u8string()));
+    switch (event) {
+        case SyncEvent::CONFLICT:
+            if (const auto idx = findTabByXoppTarget(file)) {
+                tabs_[*idx]->externalUpdatePending = true;
+                if (tabBar_ && *idx == activeIndex_) {
+                    tabBar_->setExternalUpdateNotice(
+                            true, "External edits detected on disk (VS Code) — click or press F5 to reload before saving");
+                }
+            }
+            break;
+        case SyncEvent::SAVE_FAILED:
+            control_->showTransientStatusMessage(
+                    "Could not save " + name + ". Your changes are still open here and Zournal++ keeps trying", 8000);
+            break;
+        case SyncEvent::SAVE_RECOVERED:
+            control_->showTransientStatusMessage("Saved " + name, 2500);
+            break;
+        case SyncEvent::EXPORT_FAILED:
+            control_->showTransientStatusMessage(
+                    "Could not update " + name + " (is it open in another program?). The next edit tries again", 8000);
+            break;
+    }
+    refreshTabBar();
+    control_->updateWindowTitle();
 }
 
 void TabManager::attachTabBar(TabBar* bar) {
@@ -234,8 +252,8 @@ void TabManager::restoreActiveTab() {
         control_->updatePageActions();
     }
 
-    switching_ = false;
     control_->undoRedoChanged();
+    switching_ = false;  // Only now: showing another tab is not an edit that has to be saved
     if (tabBar_) {
         tabBar_->setExternalUpdateNotice(tab->externalUpdatePending);
     }
@@ -460,8 +478,11 @@ void TabManager::closeTab(size_t index) {
 
     TabSession* cur = tabs_[activeIndex_].get();
     if (cur->isPdfBacked) {
-        flushAllSyncs();
-        finalizeCloseTab(activeIndex_);
+        settleActivePdfTab(/*allowCancel=*/true, [this, idx = activeIndex_](bool ok) {
+            if (ok) {
+                finalizeCloseTab(idx);
+            }
+        });
         return;
     }
 
@@ -477,6 +498,45 @@ void TabManager::closeTab(size_t index) {
     }
 
     finalizeCloseTab(activeIndex_);
+}
+
+void TabManager::settleActivePdfTab(bool allowCancel, std::function<void(bool)> callback) {
+    flushAllSyncs();
+    if (!hasUnsavedSync()) {
+        callback(true);
+        return;
+    }
+    if (!allowCancel) {
+        callback(false);
+        return;
+    }
+
+    auto* sync = control_->getAnnotatedPdfSync();
+    const fs::path xopp = tabs_[activeIndex_]->xoppTarget;
+    const bool conflict = sync->getSaveState(xopp) == SaveState::CONFLICT;
+    const std::string name(char_cast(xopp.filename().u8string()));
+
+    enum { RETRY = 1, DISCARD, CANCEL };
+    std::vector<XojMsgBox::Button> buttons;
+    if (!conflict) {
+        buttons.emplace_back("Try Again", RETRY);
+    }
+    buttons.emplace_back(_("Discard"), DISCARD);
+    buttons.emplace_back(_("Cancel"), CANCEL);
+    XojMsgBox::askQuestion(
+            control_->getGtkWindow(), "Your latest changes are not saved in " + name,
+            conflict ? "The file was changed by another program after Zournal++ loaded it." :
+                       "The file cannot be written. It may be open in another program.",
+            buttons, [this, xopp, callback = std::move(callback)](int response) mutable {
+                if (response == RETRY) {
+                    settleActivePdfTab(true, std::move(callback));
+                    return;
+                }
+                if (response == DISCARD) {
+                    control_->getAnnotatedPdfSync()->discardUnsaved(xopp);
+                }
+                callback(response == DISCARD);
+            });
 }
 
 void TabManager::finalizeCloseTab(size_t index) {
@@ -675,7 +735,7 @@ void TabManager::reloadActiveTab() {
             });
 }
 
-size_t TabManager::countDirtyNonPdfTabs() const {
+size_t TabManager::countDirtyTabs() const {
     size_t n = 0;
     for (size_t i = 0; i < tabs_.size(); ++i) {
         if (isTabDirty(i)) {
@@ -685,22 +745,24 @@ size_t TabManager::countDirtyNonPdfTabs() const {
     return n;
 }
 
-void TabManager::promptDirtyNonPdfTabsAndProceed(size_t startIdx, bool allowCancel,
-                                                 std::function<void(bool)> callback) {
+void TabManager::promptDirtyTabsAndProceed(size_t startIdx, bool allowCancel, std::function<void(bool)> callback) {
     for (size_t i = startIdx; i < tabs_.size(); ++i) {
         if (isTabDirty(i)) {
             if (i != activeIndex_) {
                 switchToTab(i);
             }
-            control_->close(
-                    [this, next = i + 1, allowCancel, cb = std::move(callback)](bool ok) mutable {
-                        if (!ok) {
-                            cb(false);
-                            return;
-                        }
-                        promptDirtyNonPdfTabsAndProceed(next, allowCancel, std::move(cb));
-                    },
-                    /*allowDestroy=*/false, allowCancel, /*forceClose=*/false);
+            auto proceed = [this, next = i + 1, allowCancel, cb = std::move(callback)](bool ok) mutable {
+                if (!ok) {
+                    cb(false);
+                    return;
+                }
+                promptDirtyTabsAndProceed(next, allowCancel, std::move(cb));
+            };
+            if (tabs_[i]->isPdfBacked) {
+                settleActivePdfTab(allowCancel, std::move(proceed));
+            } else {
+                control_->close(std::move(proceed), /*allowDestroy=*/false, allowCancel, /*forceClose=*/false);
+            }
             return;
         }
     }
@@ -738,7 +800,7 @@ void TabManager::confirmQuitWindow(bool allowCancel, std::function<void(bool)> c
         GtkWidget* vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
         std::string msg = "You are about to close " + std::to_string(tabs_.size()) +
                           " tabs. Are you sure you want to continue?";
-        const size_t dirtyCount = countDirtyNonPdfTabs();
+        const size_t dirtyCount = countDirtyTabs();
         if (dirtyCount > 0) {
             msg += "\n(" + std::to_string(dirtyCount) +
                    (dirtyCount == 1 ? " unsaved notebook will prompt to save.)"
@@ -772,7 +834,7 @@ void TabManager::confirmQuitWindow(bool allowCancel, std::function<void(bool)> c
         }
     }
 
-    promptDirtyNonPdfTabsAndProceed(0, allowCancel, std::move(callback));
+    promptDirtyTabsAndProceed(0, allowCancel, std::move(callback));
 }
 
 void TabManager::snapshotActiveTabMtimes() {
@@ -1170,7 +1232,10 @@ bool TabManager::isTabDirty(size_t index) const {
     }
     const TabSession* tab = tabs_[index].get();
     if (tab->isPdfBacked) {
-        return false;
+        // Saved after every edit, unless that failed
+        auto* sync = control_->getAnnotatedPdfSync();
+        const SaveState state = sync ? sync->getSaveState(tab->xoppTarget) : SaveState::SAVED;
+        return state == SaveState::FAILED || state == SaveState::CONFLICT;
     }
     if (index == activeIndex_) {
         return control_->getUndoRedoHandler()->isChanged();
@@ -1180,6 +1245,10 @@ bool TabManager::isTabDirty(size_t index) const {
         return snap.savedUndo != nullptr;
     }
     return snap.savedUndo != snap.undoList.back().get();
+}
+
+bool TabManager::hasUnsavedSync() const {
+    return !tabs_.empty() && tabs_[activeIndex_]->isPdfBacked && isTabDirty(activeIndex_);
 }
 
 void TabManager::refreshTabBar() {

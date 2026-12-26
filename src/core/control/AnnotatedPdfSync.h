@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -30,6 +31,8 @@
 #include "filesystem.h"
 
 class Document;
+class ProgressListener;
+class SaveHandler;
 
 namespace zournal {
 
@@ -50,6 +53,16 @@ struct FileRevision {
     bool valid = false;
 };
 
+/// Whether the latest changes of a document are in its .xopp file
+enum class SaveState {
+    SAVED,
+    PENDING,   ///< Queued or being written
+    FAILED,    ///< Could not be written so far. AnnotatedPdfSync keeps trying.
+    CONFLICT,  ///< Not written, because the file on disk has changes that we have never loaded
+};
+
+enum class SyncEvent { CONFLICT, SAVE_FAILED, SAVE_RECOVERED, EXPORT_FAILED };
+
 class AnnotatedPdfSync {
 public:
     AnnotatedPdfSync();
@@ -63,10 +76,10 @@ public:
     static std::optional<FileRevision> computeFileRevision(const fs::path& p);
 
     /**
-     * Register a callback invoked (on worker thread) when an unmerged external edit is
+     * Register a callback invoked (on worker thread) with the file concerned, e.g. when an unmerged external edit is
      * detected right before writing <base>.xopp, so the UI warns instead of clobbering.
      */
-    void setExternalConflictCallback(std::function<void(const fs::path&)> cb);
+    void setEventCallback(std::function<void(SyncEvent, const fs::path&)> cb);
 
     /**
      * Record the revision of a file that was loaded (or nothing if there was no such file) as the known clean baseline.
@@ -91,8 +104,24 @@ public:
     void beginDirectSave(const fs::path& p);
     void endDirectSave(const fs::path& p, bool success);
 
+    SaveState getSaveState(const fs::path& xoppTarget) const;
+
+    /**
+     * Forget changes that are not in the .xopp file yet
+     */
+    void discardUnsaved(const fs::path& xoppTarget);
+
+    /**
+     * Write a prepared document through a temporary file, so that `target` is either replaced completely or not touched.
+     * Unless `overwrite` is set, a target that has changes we have never loaded is left alone.
+     * @return SAVED, FAILED or CONFLICT
+     */
+    SaveState writePrepared(SaveHandler& saver, const fs::path& target, bool overwrite, std::string* error = nullptr,
+                            ProgressListener* listener = nullptr);
+
     /**
      * Returns true while any async or direct write targeting p is queued or in-flight.
+     * Writes that failed or are in conflict do not count.
      */
     bool isWritePendingOrInFlight(const fs::path& p) const;
 
@@ -109,9 +138,10 @@ public:
     void scheduleSync(const Document* liveDoc, const fs::path& xoppTarget, const fs::path& annotatedPdfTarget);
 
     /**
-     * Wait until all queued & debounced sync writes (including _annotated.pdf) have finished.
+     * Wait until all queued & debounced sync writes (including _annotated.pdf) have been tried once more.
+     * @return true if all changes are in their .xopp files, see getSaveState() otherwise
      */
-    void flush();
+    bool flush();
 
     /**
      * Returns true if the given path was just written by this AnnotatedPdfSync instance
@@ -129,35 +159,49 @@ private:
         uint64_t seq = 0;
     };
 
+    /// The latest unsaved state of a .xopp file. Stays queued until it is written or discarded.
+    struct PendingXopp {
+        SyncRequest req;
+        std::chrono::steady_clock::time_point retryAt{};
+        int failures = 0;
+        uint64_t triedInFlush = 0;
+        bool conflict = false;
+        bool exportWhenSaved = false;
+    };
+
     enum class DiskCheck { OK, CHANGED, UNREADABLE };
 
     void workerLoop();
     /// Check whether p can be replaced without losing content that we have never loaded
     DiskCheck checkDisk(const fs::path& p) const;
-    void reportConflict(const fs::path& p);
-    bool writeXopp(const SyncRequest& req);
+    void emitEvent(SyncEvent event, const fs::path& p) const;
+    void finishXopp(const std::string& key, const SyncRequest& req, SaveState result);
+    SaveState writeXopp(const SyncRequest& req);
     bool writeAnnotatedPdf(const SyncRequest& req);
     void recordRevision(const fs::path& p, const FileRevision& rev);
     std::optional<FileRevision> getKnownRevision(const fs::path& p) const;
     static bool atomicReplaceFile(const fs::path& tmpFile, const fs::path& dstFile);
 
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable cv_;
     std::condition_variable doneCv_;
-    std::optional<SyncRequest> pendingXopp_;
+    std::map<std::string, PendingXopp> pendingXopp_;  ///< by canonical path
     std::optional<SyncRequest> pendingPdf_;
     std::chrono::steady_clock::time_point pdfDueAt_{};
     bool flushRequested_ = false;
+    uint64_t flushCount_ = 0;
     bool inFlight_ = false;
     bool stop_ = false;
     std::atomic<uint64_t> writeSeq_{0};
     std::thread worker_;
+    std::mutex writeMutex_;  ///< Held while writing a .xopp file
+    bool exportFailed_ = false;
 
     mutable std::mutex revMutex_;
     std::unordered_map<std::string, FileRevision> knownRevisions_;
     std::unordered_map<std::string, fs::file_time_type> selfWrittenTimes_;
     std::unordered_map<std::string, int> inFlightCounts_;
-    std::function<void(const fs::path&)> onExternalConflict_;
+    std::function<void(SyncEvent, const fs::path&)> onEvent_;
 };
 
 }  // namespace zournal
