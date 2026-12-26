@@ -1,6 +1,7 @@
 #include "StylusHotkeyManager.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 
@@ -538,14 +539,42 @@ void StylusHotkeyManager::emitLive() {
 
 void StylusHotkeyManager::recordDeviceActivity(const std::string& deviceName, GdkInputSource source) {
     bool changed = false;
+    bool nameChanged = false;
     if (!deviceName.empty() && liveState_.deviceName != deviceName) {
         liveState_.deviceName = deviceName;
         changed = true;
+        nameChanged = true;
     }
     const char* srcStr = gdkSourceLabel(source);
     if (liveState_.inputSource != srcStr) {
         liveState_.inputSource = srcStr;
         changed = true;
+    }
+    if (nameChanged) {
+        bool anyHeld = false;
+        for (const auto& st: btnStates_) {
+            if (st.down || st.holdEngaged) {
+                anyHeld = true;
+                break;
+            }
+        }
+        if (!anyHeld) {
+            auto toLower = [](std::string s) {
+                std::transform(s.begin(), s.end(), s.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return s;
+            };
+            const std::string devLower = toLower(deviceName);
+            for (size_t i = 0; i < profiles_.size(); ++i) {
+                if (profiles_[i].deviceMatch.empty()) {
+                    continue;
+                }
+                if (devLower.find(toLower(profiles_[i].deviceMatch)) != std::string::npos) {
+                    activeProfileIdx_ = i;
+                    break;
+                }
+            }
+        }
     }
     if (changed) {
         emitLive();

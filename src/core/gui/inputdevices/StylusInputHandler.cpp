@@ -113,7 +113,7 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
             if (mo.startSelectionDrag && !this->stylus2Dragged) {
                 this->stylus2Dragged = true;
                 this->deviceClassPressed = true;
-                this->modifier3 = true;
+                this->modifier3 = false;
                 this->actionStart(this->stylus2PressEvent);
                 this->actionMotion(event);
             } else if (this->stylus2Dragged) {

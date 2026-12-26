@@ -109,7 +109,7 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
                 this->rightBtnDragged = true;
                 this->pressedButton = 3;
                 this->deviceClassPressed = true;
-                this->modifier3 = true;
+                this->modifier3 = false;
                 this->actionStart(this->rightBtnPressEvent);
                 this->actionMotion(event);
             } else if (this->rightBtnDragged) {
