@@ -21,7 +21,8 @@ class Control;
 
 class SaveJob: public BlockingJob {
 public:
-    SaveJob(Control* control, std::function<void(bool)> = [](bool) {});
+    /// @param overwrite Replace the file even if another program has created or changed it
+    SaveJob(Control* control, std::function<void(bool)> = [](bool) {}, bool overwrite = false);
 
 protected:
     ~SaveJob() override;
@@ -38,6 +39,8 @@ protected:
 
 private:
     std::string lastError;
+    bool overwrite;
+    bool conflict = false;
     /// Called after saving, with boolean parameter true on success, false on failure (error)
     std::function<void(bool)> callback;
 };

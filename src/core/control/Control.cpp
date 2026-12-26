@@ -2255,19 +2255,19 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     fs::path filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
-    auto doSave = [ctrl = this, cb = std::move(callback)]() {
+    const bool askForPath = saveAs || filepath.empty();
+    auto doSave = [ctrl = this, cb = std::move(callback), askForPath]() {
         // clear selection before saving
         ctrl->clearSelectionEndText();
 
-        auto* job = new SaveJob(ctrl, std::move(cb));
+        // The file dialog has already asked whether to replace an existing file
+        auto* job = new SaveJob(ctrl, std::move(cb), /*overwrite=*/askForPath);
         ctrl->scheduler->addJob(job, JOB_PRIORITY_URGENT);
         job->unref();
     };
 
-    if (saveAs || filepath.empty()) {
-        // No need to backup the old saved file, as there is none
+    if (askForPath) {
         this->doc->lock_shared();
-        this->doc->setCreateBackupOnSave(false);
         auto suggestedPath = this->doc->createSaveFoldername(this->settings->getLastSavePath());
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
@@ -2286,15 +2286,37 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     }
 }
 
+void Control::askAfterSaveConflict(std::function<void(bool)> callback) {
+    this->doc->lock_shared();
+    const std::string name(char_cast(this->doc->getFilepath().filename().u8string()));
+    this->doc->unlock_shared();
+
+    enum { KEEP_BOTH = 1, OVERWRITE, CANCEL };
+    const std::vector<XojMsgBox::Button> buttons = {
+            {"Keep Both", KEEP_BOTH}, {_("Overwrite"), OVERWRITE}, {_("Cancel"), CANCEL}};
+    XojMsgBox::askQuestion(getGtkWindow(), name + " was not saved",
+                           "Another program created or changed this file after Zournal++ loaded the document. \"Keep "
+                           "Both\" saves your unsaved changes as a copy next to it and loads the version on disk.",
+                           buttons, [this, callback = std::move(callback)](int response) mutable {
+                               if (response == OVERWRITE) {
+                                   auto* job = new SaveJob(this, std::move(callback), /*overwrite=*/true);
+                                   this->scheduler->addJob(job, JOB_PRIORITY_URGENT);
+                                   job->unref();
+                                   return;
+                               }
+                               callback(response == KEEP_BOTH && this->tabManager->reloadActiveTab());
+                           });
+}
+
 void Control::resetSavedStatus() {
     this->doc->lock_shared();
     auto filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
+    this->undoRedo->documentSaved();
     if (this->tabManager) {
         this->tabManager->onActiveTabSelfSaved(filepath);
     }
-    this->undoRedo->documentSaved();
     RecentManager::addRecentFileFilename(filepath);
     this->updateWindowTitle();
 }

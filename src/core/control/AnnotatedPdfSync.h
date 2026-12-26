@@ -98,12 +98,6 @@ public:
      */
     bool hasExternalModification(const fs::path& p) const;
 
-    /**
-     * Per-path in-flight guard for manual direct saves (SaveJob / Ctrl+S).
-     */
-    void beginDirectSave(const fs::path& p);
-    void endDirectSave(const fs::path& p, bool success);
-
     SaveState getSaveState(const fs::path& xoppTarget) const;
 
     /**
@@ -118,6 +112,11 @@ public:
      */
     SaveState writePrepared(SaveHandler& saver, const fs::path& target, bool overwrite, std::string* error = nullptr,
                             ProgressListener* listener = nullptr);
+
+    /**
+     * The current document was written to its .xopp file with writePrepared(), e.g. by Ctrl+S. Ends a conflict.
+     */
+    void markSaved(const fs::path& xoppTarget);
 
     /**
      * Save a document next to `target` as <name>.conflict-<date>-<time>.xopp. The caller holds a lock on a live document.
@@ -178,6 +177,8 @@ private:
     enum class DiskCheck { OK, CHANGED, UNREADABLE };
 
     void workerLoop();
+    void beginWrite(const fs::path& p);
+    void endWrite(const fs::path& p);
     /// Check whether p can be replaced without losing content that we have never loaded
     DiskCheck checkDisk(const fs::path& p) const;
     void emitEvent(SyncEvent event, const fs::path& p) const;

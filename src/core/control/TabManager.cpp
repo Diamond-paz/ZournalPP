@@ -691,7 +691,7 @@ std::optional<fs::path> TabManager::saveActiveTabAsCopy() {
     return copy;
 }
 
-void TabManager::reloadActiveTab() {
+bool TabManager::reloadActiveTab() {
     ensureInitialTab();
     control_->clearSelectionEndText();
     flushAllSyncs();
@@ -712,7 +712,7 @@ void TabManager::reloadActiveTab() {
     }
 
     if (reloadPath.empty() || !fs::exists(reloadPath)) {
-        return;
+        return false;
     }
 
     // Changes that are not on disk must survive the reload
@@ -720,7 +720,7 @@ void TabManager::reloadActiveTab() {
     if (isTabDirty(activeIndex_)) {
         const auto copy = saveActiveTabAsCopy();
         if (!copy) {
-            return;
+            return false;
         }
         copyName = char_cast(copy->filename().u8string());
         if (tab->isPdfBacked) {
@@ -743,10 +743,12 @@ void TabManager::reloadActiveTab() {
         savedY = gtk_adjustment_get_value(sh->getVertical());
     }
 
+    auto reloaded = std::make_shared<bool>(false);
     switching_ = true;
     control_->openFileWithoutSavingTheCurrentDocument(
             reloadPath, false, static_cast<int>(savedPage),
-            [this, savedPage, savedZoom, savedFit, savedX, savedY, copyName](bool ok) {
+            [this, savedPage, savedZoom, savedFit, savedX, savedY, copyName, reloaded](bool ok) {
+                *reloaded = ok;
                 switching_ = false;
                 if (!copyName.empty()) {
                     control_->showTransientStatusMessage("Your unsaved changes are kept in " + copyName, 10000);
@@ -781,6 +783,7 @@ void TabManager::reloadActiveTab() {
                     w->getXournal()->forceUpdatePagenumbers();
                 }
             });
+    return *reloaded;
 }
 
 size_t TabManager::countDirtyTabs() const {
@@ -1131,10 +1134,7 @@ void TabManager::onActiveTabSelfSaved(const fs::path& savedPath) {
     TabSession* tab = tabs_[activeIndex_].get();
     const std::string savedKey = AnnotatedPdfSync::canonicalizePathKey(savedPath);
     if (!tab->xoppTarget.empty() && AnnotatedPdfSync::canonicalizePathKey(tab->xoppTarget) == savedKey) {
-        tab->observedXoppMtime = safeLastWriteTime(tab->xoppTarget);
-        if (auto* sync = control_->getAnnotatedPdfSync()) {
-            sync->recordBaselineFromDisk(tab->xoppTarget);
-        }
+        tab->observedXoppMtime.reset();
         if (tab->externalUpdatePending) {
             tab->externalUpdatePending = false;
             if (tabBar_) {
@@ -1142,6 +1142,7 @@ void TabManager::onActiveTabSelfSaved(const fs::path& savedPath) {
             }
         }
     }
+    refreshTabBar();
 }
 
 void TabManager::onWindowFocused() {

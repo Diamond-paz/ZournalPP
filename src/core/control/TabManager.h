@@ -91,7 +91,8 @@ public:
     void prevTab();
     void closeTab(size_t index);
     void reopenLastClosedTab();
-    void reloadActiveTab();
+    /// Unsaved changes are kept as a copy. Returns false if the file could not be reloaded.
+    bool reloadActiveTab();
 
     /**
      * Okular-style multi-tab close confirmation when quitting the window with >1 tabs open,

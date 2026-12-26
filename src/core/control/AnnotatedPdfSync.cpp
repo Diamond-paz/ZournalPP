@@ -348,7 +348,7 @@ bool AnnotatedPdfSync::hasExternalModification(const fs::path& p) const {
     return false;
 }
 
-void AnnotatedPdfSync::beginDirectSave(const fs::path& p) {
+void AnnotatedPdfSync::beginWrite(const fs::path& p) {
     if (p.empty()) {
         return;
     }
@@ -357,21 +357,12 @@ void AnnotatedPdfSync::beginDirectSave(const fs::path& p) {
     inFlightCounts_[key] += 1;
 }
 
-void AnnotatedPdfSync::endDirectSave(const fs::path& p, bool success) {
+void AnnotatedPdfSync::endWrite(const fs::path& p) {
     if (p.empty()) {
         return;
     }
     const std::string key = canonicalizePathKey(p);
-    std::optional<FileRevision> fresh;
-    if (success) {
-        fresh = computeFileRevision(p);
-    }
     std::lock_guard<std::mutex> lock(revMutex_);
-    if (fresh && fresh->valid) {
-        fresh->seq = writeSeq_.fetch_add(1, std::memory_order_acq_rel) + 1;
-        knownRevisions_[key] = *fresh;
-        selfWrittenTimes_[key] = fresh->mtime;
-    }
     auto it = inFlightCounts_.find(key);
     if (it != inFlightCounts_.end()) {
         if (--it->second <= 0) {
@@ -710,7 +701,7 @@ SaveState AnnotatedPdfSync::writePrepared(SaveHandler& saver, const fs::path& ta
         bool replaced = false;
         Guard(AnnotatedPdfSync* self, const SaveHandler& saver, const fs::path& target, const fs::path& tmp):
                 self(self), saver(saver), target(target), tmp(tmp) {
-            self->beginDirectSave(target);
+            self->beginWrite(target);
         }
         ~Guard() {
             if (!replaced) {
@@ -718,7 +709,7 @@ SaveState AnnotatedPdfSync::writePrepared(SaveHandler& saver, const fs::path& ta
                 fs::remove(tmp, ec);
                 saver.removeAttachedImages(tmp);
             }
-            self->endDirectSave(target, false);
+            self->endWrite(target);
         }
     } guard(this, saver, target, tmp);
 
@@ -771,6 +762,24 @@ SaveState AnnotatedPdfSync::writePrepared(SaveHandler& saver, const fs::path& ta
     }
 }
 
+void AnnotatedPdfSync::markSaved(const fs::path& xoppTarget) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = pendingXopp_.find(canonicalizePathKey(xoppTarget));
+    if (it == pendingXopp_.end()) {
+        return;
+    }
+    if (it->second.conflict) {
+        if (it->second.exportWhenSaved && !pendingPdf_) {
+            pendingPdf_ = std::move(it->second.req);
+            pdfDueAt_ = std::chrono::steady_clock::now();
+        }
+        pendingXopp_.erase(it);
+    } else {
+        it->second.retryAt = {};  // An older state may just be written, so write the latest one again
+    }
+    cv_.notify_one();
+}
+
 std::optional<fs::path> AnnotatedPdfSync::saveConflictCopy(const Document* doc, const fs::path& target,
                                                            std::string* error) {
     GDateTime* now = g_date_time_new_now_local();
@@ -811,9 +820,9 @@ bool AnnotatedPdfSync::writeAnnotatedPdf(const SyncRequest& req) {
         AnnotatedPdfSync* self;
         fs::path path;
         explicit InFlightGuard(AnnotatedPdfSync* s, fs::path p): self(s), path(std::move(p)) {
-            self->beginDirectSave(path);
+            self->beginWrite(path);
         }
-        ~InFlightGuard() { self->endDirectSave(path, false); }
+        ~InFlightGuard() { self->endWrite(path); }
     };
     InFlightGuard guard(this, req.annotatedPdfTarget);
 

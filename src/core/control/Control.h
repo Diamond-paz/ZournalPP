@@ -135,6 +135,12 @@ public:
     void saveAs(std::function<void(bool)> callback = [](bool) {});
 
     /**
+     * The document was not saved, because its file on disk has changes that were never loaded: ask what to do.
+     * The callback gets true if nothing is left unsaved.
+     */
+    void askAfterSaveConflict(std::function<void(bool)> callback);
+
+    /**
      * Marks the current document as saved if it is currently marked as unsaved.
      */
     void resetSavedStatus();
