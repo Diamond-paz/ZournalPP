@@ -154,7 +154,8 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                               kv == GDK_KEY_l || kv == GDK_KEY_L || kv == GDK_KEY_h || kv == GDK_KEY_H ||
                               kv == GDK_KEY_s || kv == GDK_KEY_S || kv == GDK_KEY_g || kv == GDK_KEY_G ||
                               kv == GDK_KEY_w || kv == GDK_KEY_W || kv == GDK_KEY_z || kv == GDK_KEY_Z ||
-                              kv == GDK_KEY_t || kv == GDK_KEY_T || kv == GDK_KEY_space)) {
+                              kv == GDK_KEY_t || kv == GDK_KEY_T || kv == GDK_KEY_space ||
+                              kv == GDK_KEY_BackSpace)) {
                 KeyEvent wrapped{kv, static_cast<GdkModifierType>(0), e};
                 if (self->xournal->onKeyPressEvent(wrapped)) {
                     return TRUE;
@@ -168,7 +169,8 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         auto* self = static_cast<MainWindow*>(data);
         auto* ke = reinterpret_cast<GdkEventKey*>(e);
         const guint kv = ke->keyval;
-        if (self && self->xournal && (kv == GDK_KEY_space || kv == GDK_KEY_e || kv == GDK_KEY_E)) {
+        if (self && self->xournal &&
+            (kv == GDK_KEY_space || kv == GDK_KEY_e || kv == GDK_KEY_E || kv == GDK_KEY_z || kv == GDK_KEY_Z)) {
             KeyEvent wrapped{kv, static_cast<GdkModifierType>(ke->state & gtk_accelerator_get_default_mod_mask()), e};
             if (self->xournal->onKeyReleaseEvent(wrapped)) {
                 return TRUE;
@@ -178,6 +180,15 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     };
     g_signal_connect(this->window, "key-press-event", G_CALLBACK(keyPressHandler), this);
     g_signal_connect(this->window, "key-release-event", G_CALLBACK(keyReleaseHandler), this);
+    g_signal_connect(this->window, "focus-in-event",
+                     G_CALLBACK(+[](GtkWidget*, GdkEventFocus*, gpointer data) -> gboolean {
+                         auto* self = static_cast<MainWindow*>(data);
+                         if (self && self->control && self->control->getTabManager()) {
+                             self->control->getTabManager()->onWindowFocused();
+                         }
+                         return FALSE;
+                     }),
+                     this);
 
     updateScrollbarSidebarPosition();
 

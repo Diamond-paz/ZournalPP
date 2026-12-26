@@ -1,25 +1,32 @@
 <div align="center">
   <img src="ui/pixmaps/zournalpp-logo.png" alt="Zournal++ Logo" width="128" height="128" />
   <h1>Zournal++</h1>
-  <p><strong>A fast, portable Windows fork of Xournal++ tailored for mathematical PDF annotation, stylus tablets, dynamic themes, multi-file tabs, and seamless LaTeX workflows.</strong></p>
+  <p><strong>A fast, portable Windows fork of Xournal++ tailored for mathematical PDF annotation, stylus tablets, dynamic themes, multi-file tabs, and live LaTeX workflows.</strong></p>
 
   <p>
     <img src="https://img.shields.io/badge/Status-Primary%20%26%20Recommended-2ea043?style=flat-square" alt="Status: Primary & Recommended" />
     <img src="https://img.shields.io/badge/Base-Xournal%2B%2B%20v1.3.8-1f6feb?style=flat-square" alt="Base: Xournal++ v1.3.8" />
     <img src="https://img.shields.io/badge/Platform-Windows%20(Portable%20UCRT64)-0078D4?style=flat-square" alt="Platform: Windows Portable" />
-    <img src="https://img.shields.io/badge/Themes-19%20Dynamic%20Palettes-8957e5?style=flat-square" alt="19 Dynamic Themes" />
+    <img src="https://img.shields.io/badge/Themes-20%20Dynamic%20Palettes-8957e5?style=flat-square" alt="20 Dynamic Themes" />
     <img src="https://img.shields.io/badge/License-GPL--2.0--or--later-blue?style=flat-square" alt="License: GPL-2.0-or-later" />
   </p>
 
   <p>
-    <a href="#quick-start">Quick Start</a> •
     <a href="#visual-showcase">Visual Showcase</a> •
+    <a href="#quick-start">Quick Start</a> •
+    <a href="#essential-hotkeys--stylus-controls">Hotkeys &amp; Stylus</a> •
     <a href="#ecosystem-comparison">Ecosystem Comparison</a> •
-    <a href="docs/WORKFLOW_TUTORIAL.md">End-to-End Walkthrough Tutorial</a> •
-    <a href="#roadmap">Roadmap</a> •
+    <a href="docs/WORKFLOW_TUTORIAL.md"><strong>End-to-End Walkthrough Tutorial</strong></a> •
+    <a href="TODO.md">Roadmap &amp; TODO</a> •
     <a href="#acknowledgements--built-with">Acknowledgements</a>
   </p>
 </div>
+
+<p align="center">
+  <img src="docs/screenshots/zournal-theme-wave-comparison.jpg" alt="Zournal++ Dynamic PDF Theme Comparison: Original White, Dark, Sepia, and Sky Blue" width="100%" />
+  <br />
+  <em>One compiled LaTeX PDF viewed live across Original White, Dark, Sepia, and Sky Blue — always exporting cleanly to white paper.</em>
+</p>
 
 ---
 
@@ -32,61 +39,98 @@
 
 Zournal++ builds directly on the battle-tested native C++ / GTK3 / Cairo ink engine of **Xournal++ `v1.3.8`**, adding the daily ergonomics math students and pen-tablet users miss most:
 
-- **Zero-Friction Start Layout:** Launches in dark **Floating Toolbox** mode on a warm `#fee7c4` graph canvas with **Hand** active, **adaptive black** pen ready, pure-black Windows DWM title bars across the main window and every dialog, `Fine / Medium / Thick` right above colors on the left sidebar, and shortcut keys shown in every toolbar tooltip.
-- **Dynamic 19-Theme PDF & Stroke Engine:** Switch between **Original White**, **Sepia**, **Nord**, **Dracula**, **Catppuccin (Latte / Frappé / Macchiato / Mocha)**, **Gruvbox**, **Tokyo Night**, **Solarized**, **Everforest**, **Rosé Pine**, **Obsidian**, and **Warm Graph Cream** with 6 toolbar quick slots (drag-and-drop reorderable + `T` to cycle). Adaptive black ink, dark-mode highlighters, and left-sidebar `.gpl` palettes all update dynamically — **while exported PDFs always stay clean white with crisp ink**.
-- **Multi-File Tabs & Conflict-Free Auto-Save:** Open multiple PDFs and notebooks in one window (`Ctrl+Tab`, `Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+T`, drag-and-drop). Re-opening an already-open file focuses its existing tab. On your **first stroke** on a PDF, Zournal++ atomically creates and updates both `<doc>.xopp` (editable ink) and `<doc>_annotated.pdf` (clean white export) on a background thread without locking open PDFs on Windows. Blank notebooks create zero auto-save files.
-- **Okular-Inspired Navigation & Stylus Controls:** VSync kinetic Hand drag, zero-delay **Hold `Spacebar`** temporary Hand, smooth continuous **Middle-Drag** / **`Z` Eyeglass** / **Stylus Button 2** drag-to-zoom, **Stylus Button 1 Hold** temporary Eraser, **`G`** toggleable 5 mm PDF graph grid overlay with opacity slider, keyboard-focusable left sidebar (`P` / `E` / `L`), and complete OS fullscreen **Full View (`Ctrl+Shift+F`)**.
+- **Zero-Friction Start Layout:** Launches in dark **Floating Toolbox** mode on a light warm `#F8EAD3` graph canvas with **Hand** active, **adaptive black** pen and **yellow** highlighter ready, pure-black Windows DWM title bars across the main window and every dialog, `Fine / Medium / Thick` right above colors on the left sidebar, screen-wide multi-monitor **Eyedropper** in every color picker, and shortcut keys shown in every toolbar tooltip.
+- **Dynamic 20-Theme PDF & Stroke Engine:** Switch effortlessly between **Original White**, **Sky Blue**, **Sepia**, **Nord**, **Dracula**, **Catppuccin (Latte / Frappé / Macchiato / Mocha)**, **Gruvbox**, **Tokyo Night**, **Solarized**, **Everforest**, **Rosé Pine**, **Obsidian**, and **Warm Graph Cream** with 6 toolbar quick slots (drag-and-drop reorderable + active highlight ring + `T` to cycle). Clicking themes in **`▾ More Themes`** keeps the menu open for instant comparisons, while adaptive black ink, dark-mode highlighters, and left-sidebar `.gpl` palettes update in place with zero toolbar flicker — **and exported PDFs always stay clean white with crisp ink**.
+- **Multi-File Tabs, Live `.xopp` Sync & Conflict-Free Auto-Save:** Open multiple PDFs and notebooks in one window (`Ctrl+Tab`, `Ctrl+T`, enlarged `+` button, `Ctrl+W`, `Ctrl+Shift+T`, drag-and-drop) with an **Okular-style multi-tab close confirmation dialog**. Re-opening an already-open file focuses and raises its existing tab. On your **first stroke** on a PDF, Zournal++ writes `<doc>.xopp` immediately (`< 2 ms`) and debounces background QPDF `<doc>_annotated.pdf` export (`500 ms` idle + synchronous flush on switch/close/quit) without locking open PDFs on Windows. External edits from VS Code show a **`↻ Updated (F5)`** pill and auto-reload safely when idle. Blank notebooks create zero auto-save files.
+- **Okular-Inspired Navigation & Unified Stylus Controls:** VSync kinetic Hand drag, `50%` left/right **horizontal overscroll** so page edges can be centered while writing, **Hold `Spacebar`** zero-delay temporary Hand vs. **Tap `Spacebar` / `Backspace`** incremental scroll, **Hold `Z`** Eyeglass Zoom (preserving eyeglass across `Space` pan), **Middle-Drag** & **`Space` + Stylus Button** continuous drag-to-zoom, **Stylus Button 1** tap/hold Eraser, **Stylus Button 2** tap/hold Lasso Selection (zero stray dot, zero context menu), **Draw Shape** auto-revert + `P` return to Pen, **`G`** toggleable 5 mm PDF graph grid overlay with opacity slider, keyboard-focusable left sidebar (`P` / `E` / `L`), and complete OS fullscreen **Full View (`Ctrl+Shift+F`)** that preserves your pages sidebar state.
 
 ---
 
 ## Visual Showcase
 
-### 1. Theme Switcher & Side-by-Side Comparison (Original White · Sepia · Dracula)
+### 1. Workspace Layout, Multi-File Tabs & Floating Toolbox
 
 <p align="center">
-  <img src="docs/assets/theme-switcher-comparison.svg" alt="Zournal++ Dynamic Theme Switcher and Light vs Sepia vs Dracula Comparison" width="100%" />
+  <img src="docs/screenshots/zournal-floating-toolbox.png" alt="Zournal++ Workspace with Dark Titlebar, Floating Toolbox, Multi-File Tabs, and Sepia PDF Markup" width="100%" />
 </p>
 
-### 2. Shared PDF Annotation Workflow (`.xopp` + Clean White `_annotated.pdf`)
+### 2. 20 Dynamic PDF Themes & Drag-and-Drop Quick Slots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-white.png" alt="Original White PDF Theme" width="100%" />
+      <br /><strong>Original White</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-sepia.png" alt="Sepia PDF Theme" width="100%" />
+      <br /><strong>Sepia</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-nord-light.png" alt="Nord Light PDF Theme" width="100%" />
+      <br /><strong>Nord Light</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-dark.png" alt="Dark PDF Theme (Dracula / Tokyo Night)" width="100%" />
+      <br /><strong>Dark Mode (Adaptive Text &amp; Diagrams)</strong>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Theme Switcher Menu &amp; Dynamic Adaptive Ink (Light vs. OLED Dark) — Click to Expand</strong></summary>
+
+<br />
+
+<table>
+  <tr>
+    <td width="34%" align="center">
+      <img src="docs/screenshots/zournal-theme-menu.png" alt="Zournal++ Drag-and-Drop Theme Menu Popover" width="100%" />
+      <br /><em>Drag any of the 20 themes onto Quick Slots 1–5; click repeatedly with menu open to compare live.</em>
+    </td>
+    <td width="33%" align="center">
+      <img src="docs/screenshots/zournal-dynamic-ink-light.png" alt="Dynamic Black Ink on Light Graph Paper" width="100%" />
+      <br /><em>Adaptive Black ink + palette strokes on light paper.</em>
+    </td>
+    <td width="33%" align="center">
+      <img src="docs/screenshots/zournal-dynamic-ink-dark.png" alt="Dynamic Adaptive White Ink on OLED Black Theme" width="100%" />
+      <br /><em>Same strokes automatically inverted for dark themes (exports stay crisp black on white!).</em>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+### 3. Shared Live `.xopp` + Clean White `_annotated.pdf` Architecture
 
 <p align="center">
   <img src="docs/assets/shared-pdf-workflow.svg" alt="Shared PDF Annotation Workflow between VS Code LaTeX and Zournal++" width="100%" />
 </p>
 
-<details>
-<summary><strong>Desktop Screenshots & GIFs (Capture Slots — Click to Expand)</strong></summary>
-
-Live desktop screenshots can be dropped into [`docs/screenshots/`](docs/screenshots/README.md) using these exact paths (see [docs/screenshots/README.md](docs/screenshots/README.md) for privacy-safe capture sizes and instructions):
-
-- `docs/screenshots/zournal-floating-toolbox.png` — Floating toolbox, pure-black Win32 title bars, `#fee7c4` graph canvas & LaTeX dialog (`675 × 415`)
-- `docs/screenshots/zournal-themes-side-by-side.png` — Theme switcher drag-and-drop popover & live Light / Sepia / Dark pages
-- `docs/screenshots/shared-pdf-export-white.png` — Dark-themed Zournal++ session alongside its clean white `_annotated.pdf` export
-- `docs/screenshots/vscode-pdf-reader-ink.png` — Companion VS Code LaTeX Workshop PDF Reader with adaptive black ink and page counter
-
-</details>
-
 ---
 
 ## Ecosystem Comparison
 
-This project spans two repositories and three complementary components that share the same `_annotated.pdf` convention:
+This project spans two repositories and three complementary tools that share the exact same `<doc>.xopp` + `<doc>_annotated.pdf` workflow:
 
 | Feature | **Zournal++** *(This Repo)* | **LaTeX Workshop PDF Reader** *(in `LaTeX-IDE-Workflow`)* | **Zournal PDF Studio** *(in `LaTeX-IDE-Workflow`)* |
 | :--- | :--- | :--- | :--- |
-| **Stability & Role** | **Primary & Recommended** — daily driver for stylus notes & PDF markup | **Stable** — best for instant side-by-side LaTeX compilation & SyncTeX | **Experimental (Not Yet Stable)** — webview prototype, low priority |
+| **Stability & Role** | **Primary & Recommended** — daily driver for stylus notes & PDF markup | **Stable** — instant side-by-side LaTeX compilation, SyncTeX & one-click **Open in Zournal++** | **Experimental / Deprecated for Now** — webview prototype, low priority |
 | **Runtime** | Native C++20 / GTK3 / Cairo / Poppler / QPDF desktop app | Patched PDF.js viewer inside VS Code / Antigravity IDE | Standalone VS Code Custom Editor webview (`pdfjs-dist` + `pdf-lib`) |
-| **Stylus Feel & Latency** | Native WinInk / GDK pressure-sensitive ink, layers, shapes, LaTeX (`Σ`) | Low-latency GPU `<canvas>` pen, 3-size highlighter, stroke eraser | Mass-spring canvas ink + pressure taper inside Chromium webview |
-| **Theme Engine** | **19 dynamic themes** + 6 drag-and-drop quick slots + dynamic `.gpl` palettes | **6 GPU-baked themes** auto-synced with IDE Light/Dark (`Ctrl+Alt+T`) | 19 themes + drag-and-drop slots (mirrors Zournal++) |
+| **Stylus Feel & Latency** | Native WinInk / GDK pressure-sensitive ink, layers, shapes, LaTeX (`Σ`), screen-wide eyedropper | Zero-ghosting single-layer GPU reticle cursors, smooth stylus Hand drag, independent Pen/Eraser/Highlighter sizes | Mass-spring canvas ink + pressure taper inside Chromium webview |
+| **Theme Engine** | **20 dynamic themes** (incl. **Sky Blue**) + 6 drag-and-drop quick slots + dynamic `.gpl` palettes | **7 GPU-baked themes** (incl. **Sky Blue**) auto-synced with IDE Light/Dark (`Ctrl+Alt+T`) | 19 themes + drag-and-drop slots |
 | **PDF Grid Overlay** | Built-in (`G` + 5%–100% opacity slider) | — | Built-in (`G` + opacity slider) |
-| **Multi-Tab & Dedup Focus** | Native multi-file tab strip + single-instance duplicate-tab focus | Managed by VS Code editor tabs | Managed by VS Code tabs + canonical duplicate-tab focus |
-| **Output Files** | `<doc>.xopp` (editable) + `<doc>_annotated.pdf` (clean white) | `<doc>.ink.json` + `<doc>_annotated.pdf` (clean white) | `<doc>.xopp` + `<doc>_annotated.pdf` (clean white) |
-| **SyncTeX with `.tex`** | Planned via native VS Code ↔ Zournal++ integration | Native bidirectional SyncTeX (`Alt+Enter` / `Ctrl+Click`) | Not built-in |
+| **Multi-Tab & Dedup Focus** | Native multi-file tab strip + Okular close prompt + duplicate-tab focus & raise | Managed by VS Code editor tabs + **Open in Zournal++** handoff | Managed by VS Code tabs + canonical duplicate-tab focus |
+| **Shared Files & Live Sync** | `<doc>.xopp` + clean white `<doc>_annotated.pdf` (immediate `.xopp`, debounced QPDF, `F5`/focus-in sync) | `<doc>.xopp` + clean white `<doc>_annotated.pdf` (live `.xopp` watcher → zero-flicker canvas sync) | `<doc>.xopp` + `<doc>_annotated.pdf` |
+| **SyncTeX with `.tex`** | One-click jump from VS Code via **Open in Zournal++** | Native bidirectional SyncTeX (`Alt+Enter` / `Ctrl+Click`) | Not built-in |
 
 ---
 
 ## Quick Start
 
-> **New here?** Follow the step-by-step **[End-to-End Workflow Walkthrough Tutorial](docs/WORKFLOW_TUTORIAL.md)** to practice every tool, shortcut, theme, tab feature, and the VS Code LaTeX handoff in 15 minutes.
+> **New here?** Follow the step-by-step **[End-to-End Workflow Walkthrough Tutorial](docs/WORKFLOW_TUTORIAL.md)** to practice every tool, shortcut, theme, tab feature, and the live VS Code ↔ Zournal++ handoff in 15 minutes.
 
 ### 1. Launch Portable Zournal++ (Windows)
 
@@ -101,6 +145,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\launch-zournal.ps1 path\to
 ```
 
 ### 2. Optional Start Menu & "Open With" Registration (No Admin Required)
+
+Registering also writes an HKCU `App Paths` entry so the **Open in Zournal++** button inside VS Code finds `Zournal++.exe` automatically:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\windows-setup\register-zournalpp.ps1
@@ -118,7 +164,7 @@ cmake --build build
 bash windows-setup/package-portable.sh build
 ```
 
-This creates a self-contained portable folder at `build/dist/` (`Zournal++.exe`, DLLs, GTK/Poppler/QPDF/Fontconfig assets, and all 19 `.gpl` palettes).
+This creates a self-contained portable folder at `build/dist/` (`Zournal++.exe`, DLLs, GTK/Poppler/QPDF/Fontconfig assets, and all 20 `.gpl` palettes).
 
 ---
 
@@ -126,29 +172,30 @@ This creates a self-contained portable folder at `build/dist/` (`Zournal++.exe`,
 
 | Input | Action |
 | :--- | :--- |
-| **`P`** / **`L`** | Select **Pen** / **Highlighter** & focus left sidebar (use `↑`/`↓` + `Enter` to pick thickness/color, `Esc` to return) |
+| **`P`** / **`L`** | Select **Pen** (exits Draw Shape → freehand Pen) / **Highlighter** (defaults to yellow) & focus left sidebar (`↑`/`↓` + `Enter` to pick thickness/color, `Esc` to return) |
 | **`E`** | Tap: toggle **Eraser** ↔ previous tool · Hold (≥ 240 ms / while erasing): temporary Eraser |
-| **`H`** / **Hold `Space`** | **Hand** tool / Zero-delay temporary Hand panning with smooth VSync kinetic scroll |
-| **`S`** | **Region / Lasso Select** tool |
-| **`1`–`9`**, **`0`** | Select dynamic palette colors 1–10 (adapts automatically when switching themes) |
-| **`T`** | Cycle through the 6 quick-toggle PDF themes (drag swatches to reorder or pin from `▾ More Themes`) |
-| **`G`** | Toggle 5 mm **PDF Graph Grid Overlay** (click chevron for live 5%–100% opacity slider) |
-| **`W`** | Toggle **Fit Width** ↔ **Fit Page** |
-| **`Z`** / **Middle-Drag** | **Eyeglass Zoom** toggle (`Esc` exits) / Hold middle mouse button & drag up/down to zoom smoothly |
-| **`Ctrl+Shift+F`** | **Full View** — complete OS fullscreen hiding menubar, toolbars, sidebar, and tab bar |
+| **`H`** / **`S`** | **Hand** tool (kinetic drag + 50% horizontal overscroll) / **Region (Lasso) Select** tool |
+| **Hold `Space`** / **Tap `Space`** / **`Backspace`** | **Hold:** zero-delay temporary Hand · **Tap (`< 220 ms`):** scroll forward slightly · **`Backspace`** (or `Shift+Space`): scroll backward slightly across all tools |
+| **Hold `Z`** / **Middle-Drag** | **Hold `Z`:** temporary **Eyeglass Zoom** (returns to prior tool on release; `Space` pan inside eyeglass restores eyeglass!) · **Middle-Drag:** smooth continuous zoom |
+| **`1`–`9`**, **`0`** | Select dynamic palette colors 1–10 (updates automatically with the active theme) |
+| **`T`** / **`G`** / **`W`** | Cycle 6 quick PDF themes / Toggle 5 mm **PDF Graph Grid Overlay** / Toggle **Fit Width** ↔ **Fit Page** |
+| **`F5`** | Reload external `.xopp` / PDF edits from VS Code (also auto-reloads cleanly on window focus when idle) |
+| **`Ctrl+Shift+F`** | **Full View** — complete OS fullscreen hiding toolbars & tab bar while **preserving your pages sidebar open/closed state** |
 | **`Ctrl+Shift+X`** | Open **Insert LaTeX** dialog (`675 × 415` default size, dark title bar) |
-| **`Ctrl+T`** / **`Ctrl+W`** / **`Ctrl+Shift+T`** | New blank graph tab / Close active tab / Reopen last closed tab |
-| **`Ctrl+Tab`** / **`Ctrl+Shift+Tab`** | Switch to next / previous tab |
-| **Stylus Button 1 (Hold)** | Temporary **Eraser** (supports native stylus button and Huion default `'E'` hold) |
-| **Stylus Button 2** *(or `Space` + Btn 1/2)* | Hold + drag up/down for smooth continuous **zoom in/out** |
+| **`Ctrl+T`** / **`Ctrl+W`** / **`Ctrl+Shift+T`** / **`Ctrl+Tab`** | New blank `#F8EAD3` graph tab / Close tab / Reopen closed tab / Switch tab (closing window with multiple tabs shows Okular-style confirmation) |
+| **Stylus Button 1** | Tap: toggle **Eraser** · Hold: temporary **Eraser** |
+| **Stylus Button 2** | Tap: toggle **Lasso Selection** · Hold + drag: live **Lasso Selection** (zero stray dot, zero context menu) |
+| **`Space` + Stylus Button 1 / 2** | Hold + drag up/down for smooth continuous **zoom in/out** |
 
 ---
 
 ## Roadmap
 
-- **Primary Focus — Zournal++ Stability & Polish:** Continue refining stylus responsiveness, drag-zoom feel, edge-case UI polish, and deferred quality-of-life upgrades directly in Zournal++.
-- **Native VS Code ↔ Zournal++ Integration:** Enable VS Code / LaTeX Workshop to open compiled PDFs directly inside **Zournal++** and automatically refresh/reload the open PDF inside Zournal++ every time LaTeX finishes compiling — reusing the existing tab and preserving all active `.xopp` annotations seamlessly.
-- **Zournal PDF Studio (Low Priority / Experimental):** Kept on a separate experimental branch inside `LaTeX-IDE-Workflow`; active feature investment is prioritized on Zournal++ and native VS Code ↔ Zournal++ integration.
+See [TODO.md](TODO.md) for the tracked backlog:
+
+- **Primary Focus — Zournal++ Stability & Polish:** Continue refining stylus responsiveness, `.xopp` icon branding, dynamically sized Eraser, PDF text/region selection & copy, and full dynamic theme color remapping.
+- **Native VS Code ↔ Zournal++ Auto-Compile Reload:** Build on the live `.xopp` sync + **Open in Zournal++** button so LaTeX Workshop can optionally open and refresh compiled PDFs straight inside Zournal++ on every compile.
+- **Zournal PDF Studio (Experimental / Deprecated for Now):** Kept on a separate experimental branch inside `LaTeX-IDE-Workflow`; active feature work focuses on **Zournal++** and **LaTeX Workshop PDF Reader**.
 
 ---
 
@@ -160,7 +207,7 @@ Zournal++ stands on the shoulders of an extraordinary open-source community. Tha
 | Project | Role | License |
 | :--- | :--- | :--- |
 | **[Xournal++](https://github.com/xournalpp/xournalpp)** (`v1.3.8`) | Upstream C++/GTK3 note-taking engine this fork is built upon (originally descended from [Xournal](https://sourceforge.net/projects/xournal/)) | GPL-2.0-or-later |
-| **[KDE Okular](https://invent.kde.org/graphics/okular)** ([okular.kde.org](https://okular.kde.org/)) | Open-source architectural reference for smooth kinetic Hand panning and deferred-raster drag-to-zoom ergonomics | GPL-2.0-or-later |
+| **[KDE Okular](https://invent.kde.org/graphics/okular)** ([okular.kde.org](https://okular.kde.org/)) | Open-source architectural reference for smooth kinetic Hand panning, deferred-raster drag-to-zoom, and multi-tab close confirmation UX | GPL-2.0-or-later |
 | **[LaTeX Workshop](https://github.com/James-Yu/LaTeX-Workshop)** | Companion VS Code LaTeX compilation, SyncTeX, and PDF preview environment | MIT |
 | **[doq](https://github.com/shivaprsd/doq)** & **[doqment](https://github.com/shivaprsd/doqment)** *(Shiva Prasad)* | Inspiration for non-destructive reader-mode PDF color-remapping themes across the companion VS Code workflow | MIT |
 
@@ -176,7 +223,7 @@ Zournal++ stands on the shoulders of an extraordinary open-source community. Tha
 | **Solarized** *(Light & Dark)* | [altercation/solarized](https://github.com/altercation/solarized) | MIT |
 | **Everforest** *(Dark)* | [sainnhe/everforest](https://github.com/sainnhe/everforest) | MIT |
 | **Rosé Pine** | [rose-pine/rose-pine-theme](https://github.com/rose-pine/rose-pine-theme) | MIT |
-| **Obsidian Dark, Pure B&W Inverted & Warm Graph Cream** | Custom palettes tuned for this project | GPL-2.0-or-later |
+| **Sky Blue, Obsidian Dark, Pure B&W Inverted & Warm Graph Cream** | Custom palettes tuned for this project | GPL-2.0-or-later |
 
 ### Core Native Libraries, APIs & Build Toolchain
 | Library / Tool | Role | License |
@@ -190,7 +237,7 @@ Zournal++ stands on the shoulders of an extraordinary open-source community. Tha
 | **[librsvg](https://gitlab.gnome.org/GNOME/librsvg)**, **[libxml2](https://gitlab.gnome.org/GNOME/libxml2)**, **[libzip](https://libzip.org/)**, **[zlib](https://www.zlib.net/)** | SVG icons, `.xopp` XML/gzip serialization, and archive handling | LGPL-2.1 / MIT / BSD-3 / zlib |
 | **[Lua](https://www.lua.org/)**, **[PortAudio](http://www.portaudio.com/)**, **[libsndfile](https://libsndfile.github.io/libsndfile/)**, **[cpptrace](https://github.com/jeremy-rifkin/cpptrace)** | Plugin scripting, optional audio notes, and diagnostic stack traces | MIT / LGPL-2.1 |
 | **[CMake](https://gitlab.kitware.com/cmake/cmake)**, **[Ninja](https://github.com/ninja-build/ninja)**, **[MSYS2 UCRT64](https://github.com/msys2)**, **[ImageMagick](https://imagemagick.org/)** | Build system, fast incremental compilation, Windows UCRT64 runtime, and `.ico` generation | BSD-3 / Apache-2.0 / ImageMagick |
-| **[Win32 DWM API (`dwmapi`)](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmsetwindowattribute)** | `DwmSetWindowAttribute` (`DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMWA_CAPTION_COLOR`) for pure-black Windows title bars | Microsoft Win32 SDK |
+| **[Win32 DWM API (`dwmapi`)](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmsetwindowattribute)** & **Win32 GDI** | `DwmSetWindowAttribute` (`DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMWA_CAPTION_COLOR`) for pure-black title bars and multi-monitor virtual-screen eyedropper sampling | Microsoft Win32 SDK |
 
 ---
 

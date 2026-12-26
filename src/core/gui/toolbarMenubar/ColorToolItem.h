@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include <gtk/gtk.h>  // for GtkWidget
 
@@ -57,7 +58,10 @@ public:
     xoj::util::WidgetSPtr createItem(bool horizontal) override;
 
 private:
+    void refreshLiveButtons();
+
     NamedColor namedColor;
     xoj::util::GVariantSPtr target;       ///< Contains the color in ARGB as a uint32_t
     std::optional<Color> secondaryColor;  //< color for small disk when recoloring is active
+    std::vector<GtkWidget*> liveButtons;  ///< Live GtkToggleButton widgets updated in-place on theme switch
 };

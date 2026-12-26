@@ -69,13 +69,15 @@ double ScreenRenderTheme::highlighterAlpha(double baseAlpha) const {
 
 const std::vector<PdfThemeDefinition>& PdfThemeRegistry::allThemes() {
     static const std::vector<PdfThemeDefinition> kThemes = {
-            // Fixed Slot 0 + core themes (subtle T2-matching dark-tinted surroundBg)
+            // Fixed Slot 0 + core themes (subtle LaTeX Workshop PDF Reader-matching dark-tinted surroundBg)
             {"original-white", "Original White", "Core", false, false, rgb(0xFFFFFF), rgb(0x000000), rgb(0x2A2A2E),
              rgb(0xFF0000), rgb(0x6495ED), "xournal.gpl"},
             {"catppuccin-latte", "Catppuccin Latte", "Catppuccin", true, false, rgb(0xEFF1F5), rgb(0x4C4F69),
              rgb(0x2A2C36), rgb(0x7287FD), rgb(0x1E66F5), "catppuccin-latte.gpl"},
             {"nord-light", "Nord Light", "Core", true, false, rgb(0xECEFF4), rgb(0x3B4252), rgb(0x2E3440),
              rgb(0x5E81AC), rgb(0x81A1C1), "nord-light.gpl"},
+            {"sky-blue", "Sky Blue", "Core", true, false, rgb(0xBBC3CE), rgb(0x28374C), rgb(0x232A35),
+             rgb(0x4B7BEC), rgb(0x5B8DEF), "sky-blue.gpl"},
             {"firefox-sepia", "Sepia", "Core", true, false, rgb(0xF4ECD8), rgb(0x5B4636), rgb(0x2B2620),
              rgb(0xA1683A), rgb(0xC48F5A), "firefox-sepia.gpl"},
             {"nord-dark", "Nord Dark", "Core", true, true, rgb(0x2E3440), rgb(0xD8DEE9), rgb(0x242933),
@@ -108,7 +110,7 @@ const std::vector<PdfThemeDefinition>& PdfThemeRegistry::allThemes() {
              rgb(0x232A2E), rgb(0xA7C080), rgb(0x7FBBB3), "everforest-dark.gpl"},
             {"rose-pine", "Rosé Pine", "Community", true, true, rgb(0x191724), rgb(0xE0DEF4), rgb(0x191724),
              rgb(0xC4A7E7), rgb(0x9CCFD8), "rose-pine.gpl"},
-            {"warm-graph-cream", "Warm Graph Cream", "Community", true, false, rgb(0xFEE7C4), rgb(0x2A241E),
+            {"warm-graph-cream", "Warm Graph Cream", "Community", true, false, rgb(0xF8EAD3), rgb(0x2A241E),
              rgb(0x2C2721), rgb(0xB4690E), rgb(0xD97706), "xournal.gpl"},
     };
     return kThemes;

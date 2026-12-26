@@ -202,6 +202,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
     }
 
     if (keyval == GDK_KEY_Escape && this->eyeglassModeActive) {
+        this->zKeyHeld = false;
         this->setEyeglassMode(false, true);
         return true;
     }
@@ -210,8 +211,32 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
+    // Spacebar (plain or Shift+Space): 0 ms temporary Hand on hold; short tap (<220ms without pan/zoom) scrolls!
+    if ((state == 0 || state == GDK_SHIFT_MASK) && keyval == GDK_KEY_space) {
+        if (!this->spaceTempHandActive) {
+            this->spaceTempHandActive = true;
+            this->spaceUsedForPanOrZoom = false;
+            this->spaceShiftAtDown = (state & GDK_SHIFT_MASK) != 0;
+            this->spaceDownTimeUs = g_get_monotonic_time();
+            this->spacePrevEyeglass = this->eyeglassModeActive;
+            this->spacePrevTool = control->getToolHandler()->getToolType();
+            if (this->spacePrevTool != TOOL_HAND) {
+                control->selectTool(TOOL_HAND);
+            } else {
+                this->getCursor()->updateCursor();
+            }
+        }
+        return true;
+    }
+
     if (!state) {
+        if (keyval == GDK_KEY_BackSpace && !getSelection()) {
+            const double vh = control->getZoomControl()->getVisibleRect().height;
+            this->smoothScrollBy(0.0, -std::max(100.0, vh * 0.42), 0.026);
+            return true;
+        }
         if (keyval == GDK_KEY_p || keyval == GDK_KEY_P) {
+            control->setToolDrawingType(DRAWING_TYPE_DEFAULT);
             control->selectTool(TOOL_PEN);
             control->getWindow()->focusLeftToolbarForKeyboard();
             return true;
@@ -220,6 +245,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             if (this->spaceTempHandActive) {
                 this->eKeyHeld = true;
                 this->spaceBtnZoomActive = true;
+                this->spaceUsedForPanOrZoom = true;
                 this->getCursor()->updateCursor();
                 return true;
             }
@@ -253,7 +279,11 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (keyval == GDK_KEY_z || keyval == GDK_KEY_Z) {
-            this->setEyeglassMode(!this->eyeglassModeActive, true);
+            // Hold Z activates eyeglass/zoom tool and returns to previous tool on release
+            if (!this->zKeyHeld) {
+                this->zKeyHeld = true;
+                this->setEyeglassMode(true, false);
+            }
             return true;
         }
         if (keyval == GDK_KEY_g || keyval == GDK_KEY_G) {
@@ -266,16 +296,6 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
         if (keyval == GDK_KEY_t || keyval == GDK_KEY_T) {
             control->cycleQuickPdfTheme();
-            return true;
-        }
-        if (keyval == GDK_KEY_space) {
-            if (!this->spaceTempHandActive) {
-                this->spaceTempHandActive = true;
-                this->spacePrevTool = control->getToolHandler()->getToolType();
-                if (this->spacePrevTool != TOOL_HAND) {
-                    control->selectTool(TOOL_HAND);
-                }
-            }
             return true;
         }
         if (keyval == GDK_KEY_Page_Down || keyval == GDK_KEY_KP_Page_Down) {
@@ -410,12 +430,41 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
     }
 
     if (event.keyval == GDK_KEY_space && this->spaceTempHandActive) {
+        const gint64 heldMs = (g_get_monotonic_time() - this->spaceDownTimeUs) / 1000;
+        const bool wasTap = !this->spaceUsedForPanOrZoom && heldMs < 220;
+        const bool shiftHeld = this->spaceShiftAtDown;
+        const bool restoreEyeglass = this->spacePrevEyeglass || this->zKeyHeld;
+        const ToolType prevTool = this->spacePrevTool;
+
         this->spaceTempHandActive = false;
+        this->spaceUsedForPanOrZoom = false;
+        this->spacePrevEyeglass = false;
         if (this->spaceBtnZoomActive) {
             this->spaceBtnZoomActive = false;
-            this->getCursor()->updateCursor();
         }
-        control->selectTool(this->spacePrevTool);
+        control->selectTool(prevTool);
+        if (restoreEyeglass) {
+            this->eyeglassModeActive = true;
+        }
+        this->getCursor()->updateCursor();
+        if (wasTap) {
+            const double vh = control->getZoomControl()->getVisibleRect().height;
+            const double delta = std::max(100.0, vh * 0.42);
+            this->smoothScrollBy(0.0, shiftHeld ? -delta : delta, 0.026);
+        }
+        return true;
+    }
+
+    if ((event.keyval == GDK_KEY_z || event.keyval == GDK_KEY_Z) && this->zKeyHeld) {
+        this->zKeyHeld = false;
+        if (this->eyeglassModeActive) {
+            if (this->spaceTempHandActive) {
+                this->spacePrevEyeglass = false;
+                this->eyeglassModeActive = false;
+            } else {
+                this->setEyeglassMode(false, true);
+            }
+        }
         return true;
     }
 
@@ -551,6 +600,12 @@ void XournalView::setEyeglassMode(bool active, bool restorePrev) {
     this->requestFocus();
 }
 
+void XournalView::notifySpacePanOrZoomUsed() {
+    if (this->spaceTempHandActive) {
+        this->spaceUsedForPanOrZoom = true;
+    }
+}
+
 void XournalView::rememberNonEraserTool(ToolType tool) {
     if (tool != TOOL_ERASER && tool != TOOL_NONE) {
         this->lastNonEraserTool = tool;
@@ -559,13 +614,24 @@ void XournalView::rememberNonEraserTool(ToolType tool) {
 
 ToolType XournalView::getLastNonEraserTool() const { return this->lastNonEraserTool; }
 
+void XournalView::rememberNonSelectTool(ToolType tool) {
+    if (!isSelectToolType(tool) && tool != TOOL_NONE) {
+        this->lastNonSelectTool = tool;
+    }
+}
+
+ToolType XournalView::getLastNonSelectTool() const { return this->lastNonSelectTool; }
+
 void XournalView::onExternalToolSelected(ToolType tool) {
-    if (this->eyeglassModeActive) {
+    // Do NOT wipe out eyeglass mode when Spacebar temporarily switches to Hand!
+    if (this->eyeglassModeActive && !this->spaceTempHandActive) {
         this->eyeglassModeActive = false;
+        this->zKeyHeld = false;
         this->getCursor()->updateCursor();
     }
     if (!this->spaceTempHandActive) {
         rememberNonEraserTool(tool);
+        rememberNonSelectTool(tool);
     }
 }
 

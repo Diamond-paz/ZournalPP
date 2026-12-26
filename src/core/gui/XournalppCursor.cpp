@@ -224,7 +224,7 @@ void XournalppCursor::updateCursor() {
 
     if (this->busy) {
         setCursor(CRSR_BUSY);
-    } else if (xournal->isEyeglassModeActive() || xournal->isSpaceBtnZoomActive()) {
+    } else if (xournal->isSpaceBtnZoomActive() || (xournal->isEyeglassModeActive() && !xournal->isSpaceHeld())) {
         cursor = getZoomCursor();
     } else {
         ToolHandler* handler = control->getToolHandler();

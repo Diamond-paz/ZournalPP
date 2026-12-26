@@ -72,8 +72,8 @@ void SidebarPreviewBaseEntry::invalidateAndRepaint() {
         std::lock_guard<std::mutex> lock(this->drawingMutex);
         this->buffer.reset();
     }
+    // Queue a lightweight redraw; paint() lazily schedules PreviewJob ONLY for visible thumbnails!
     gtk_widget_queue_draw(this->button.get());
-    repaint();
 }
 
 void SidebarPreviewBaseEntry::drawLoadingPage() {

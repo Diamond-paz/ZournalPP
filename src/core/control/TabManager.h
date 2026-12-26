@@ -1,7 +1,8 @@
 /*
- * Zournal (Xournal++ fork)
+ * Zournal++ (Xournal++ fork)
  *
- * Multi-file tab manager with duplicate-tab deduplication and PDF annotation sync wiring.
+ * Multi-file tab manager with duplicate-tab deduplication, Okular-style multi-tab close
+ * confirmation, external file-change watcher (F5 / idle focus reload), and PDF sync wiring.
  */
 
 #pragma once
@@ -13,6 +14,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include <glib.h>
 
 #include "control/AnnotatedPdfSync.h"
 #include "filesystem.h"
@@ -45,6 +48,11 @@ struct TabSession {
     bool isBlankPristine = true;
     fs::path xoppTarget;
     fs::path annotatedPdfTarget;
+
+    // External modification tracking (Option B Hybrid sync)
+    std::optional<fs::file_time_type> observedXoppMtime;
+    std::optional<fs::file_time_type> observedPdfMtime;
+    bool externalUpdatePending = false;
 };
 
 class TabManager {
@@ -62,14 +70,14 @@ public:
     std::optional<size_t> findTabByCanonicalKey(const std::string& canonicalKey) const;
 
     /**
-     * Open a file in a tab — or immediately focus the existing tab if the canonical document
-     * (doc.pdf / doc.xopp / doc_annotated.pdf) is already open!
+     * Open a file in a tab — or immediately focus the existing tab (and bring window to foreground)
+     * if the canonical document (doc.pdf / doc.xopp / doc_annotated.pdf) is already open!
      */
     void openFileInTab(const fs::path& filepath, int scrollToPage = -1,
                        std::function<void(bool)> callback = [](bool) {});
 
     /**
-     * Create and activate a fresh blank tab (graph #fee7c4, NO auto-save / NO companion files).
+     * Create and activate a fresh blank tab (graph #f8ead3, NO auto-save / NO companion files).
      */
     void newBlankTab();
 
@@ -79,6 +87,17 @@ public:
     void closeTab(size_t index);
     void reopenLastClosedTab();
     void reloadActiveTab();
+
+    /**
+     * Okular-style multi-tab close confirmation when quitting the window with >1 tabs open,
+     * followed by flushing all PDF syncs and verifying any unsaved non-PDF tabs.
+     */
+    void confirmQuitWindow(bool allowCancel, std::function<void(bool)> callback);
+
+    /**
+     * Called when main window gains focus: checks external changes and auto-reloads cleanly if idle.
+     */
+    void onWindowFocused();
 
     /**
      * Called by Control::undoRedoChanged() whenever the active document is edited.
@@ -101,8 +120,14 @@ private:
     void stashActiveTab();
     void restoreActiveTab();
     void finalizeCloseTab(size_t index);
+    void snapshotActiveTabMtimes();
+    bool checkActiveTabExternalChange();
+    void promptDirtyNonPdfTabsAndProceed(size_t startIdx, bool allowCancel, std::function<void(bool)> callback);
     std::string computeDisplayTitle(const Document* doc, const TabSession& tab) const;
     bool isTabDirty(size_t index) const;
+    size_t countDirtyNonPdfTabs() const;
+
+    static gboolean onExternalWatchTick(gpointer data);
 
     struct ClosedTabEntry {
         fs::path filepath;
@@ -120,6 +145,7 @@ private:
     size_t activeIndex_ = 0;
     uint64_t nextTabId_ = 1;
     bool switching_ = false;
+    guint externalWatchSourceId_ = 0;
 };
 
 }  // namespace zournal

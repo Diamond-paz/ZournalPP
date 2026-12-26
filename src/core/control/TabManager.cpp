@@ -8,10 +8,13 @@
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
 #include "control/jobs/XournalScheduler.h"
+#include "control/settings/PageTemplateSettings.h"
+#include "control/settings/Settings.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/Layout.h"
 #include "gui/MainWindow.h"
 #include "gui/TabBar.h"
+#include "gui/Win32DarkTitlebar.h"
 #include "gui/XournalView.h"
 #include "gui/scroll/ScrollHandling.h"
 #include "model/Document.h"
@@ -44,11 +47,33 @@ bool docHasAnyAnnotations(const Document* doc) {
     return false;
 }
 
+std::optional<fs::file_time_type> safeLastWriteTime(const fs::path& p) {
+    if (p.empty()) {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    if (!fs::exists(p, ec) || ec) {
+        return std::nullopt;
+    }
+    auto mt = fs::last_write_time(p, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    return mt;
+}
+
 }  // namespace
 
-TabManager::TabManager(Control* control): control_(control) {}
+TabManager::TabManager(Control* control): control_(control) {
+    externalWatchSourceId_ = g_timeout_add_seconds(1, &TabManager::onExternalWatchTick, this);
+}
 
-TabManager::~TabManager() = default;
+TabManager::~TabManager() {
+    if (externalWatchSourceId_ != 0) {
+        g_source_remove(externalWatchSourceId_);
+        externalWatchSourceId_ = 0;
+    }
+}
 
 void TabManager::attachTabBar(TabBar* bar) {
     tabBar_ = bar;
@@ -56,7 +81,8 @@ void TabManager::attachTabBar(TabBar* bar) {
         tabBar_->setCallbacks(
                 [this](size_t idx) { switchToTab(idx); },
                 [this](size_t idx) { closeTab(idx); },
-                [this]() { newBlankTab(); });
+                [this]() { newBlankTab(); },
+                [this]() { reloadActiveTab(); });
     }
     refreshTabBar();
 }
@@ -97,6 +123,11 @@ std::optional<size_t> TabManager::findTabByCanonicalKey(const std::string& canon
 void TabManager::stashActiveTab() {
     ensureInitialTab();
     TabSession* tab = tabs_[activeIndex_].get();
+
+    // Flush any debounced PDF export cleanly when leaving a PDF-backed tab
+    if (tab->isPdfBacked && tab->hasEverSyncedPdf) {
+        flushAllSyncs();
+    }
 
     control_->clearSelectionEndText();
 
@@ -139,7 +170,7 @@ void TabManager::restoreActiveTab() {
 
     control_->getUndoRedoHandler()->restoreSnapshot(std::move(tab->undoSnapshot));
 
-    if (control_->getWindow()) {
+    if (auto* win = control_->getWindow()) {
         auto* zc = control_->getZoomControl();
         if (zc) {
             if (tab->zoomFit) {
@@ -150,26 +181,25 @@ void TabManager::restoreActiveTab() {
                 zc->setZoom(tab->zoom);
             }
         }
-        const double sx = tab->scrollX;
-        const double sy = tab->scrollY;
-        const size_t page = tab->currentPage;
-        Util::execInUiThread([ctrl = control_, sx, sy, page]() {
-            if (auto* w = ctrl->getWindow(); w && w->getXournal()) {
-                w->getXournal()->layoutPages();
-                if (sx > 0.0 || sy > 0.0) {
-                    w->getXournal()->getLayout()->scrollAbs(sx, sy);
-                } else if (page < ctrl->getDocument()->getPageCount()) {
-                    ctrl->getScrollHandler()->scrollToPage(page);
-                }
-                w->getXournal()->forceUpdatePagenumbers();
+        // Perform layout + scroll immediately on the same frame to eliminate the 2-frame jump/flash!
+        if (auto* xv = win->getXournal()) {
+            xv->layoutPages();
+            if (tab->scrollX > 0.0 || tab->scrollY > 0.0) {
+                xv->getLayout()->scrollAbs(tab->scrollX, tab->scrollY);
+            } else if (tab->currentPage < control_->getDocument()->getPageCount()) {
+                control_->getScrollHandler()->scrollToPage(tab->currentPage);
             }
-            ctrl->updateWindowTitle();
-            ctrl->updatePageActions();
-        });
+            xv->forceUpdatePagenumbers();
+        }
+        control_->updateWindowTitle();
+        control_->updatePageActions();
     }
 
     switching_ = false;
     control_->undoRedoChanged();
+    if (tabBar_) {
+        tabBar_->setExternalUpdateNotice(tab->externalUpdatePending);
+    }
     refreshTabBar();
 }
 
@@ -181,6 +211,7 @@ void TabManager::switchToTab(size_t index) {
     stashActiveTab();
     activeIndex_ = index;
     restoreActiveTab();
+    checkActiveTabExternalChange();
 }
 
 void TabManager::nextTab() {
@@ -210,11 +241,38 @@ void TabManager::newBlankTab() {
     activeIndex_ = tabs_.size() - 1;
 
     switching_ = true;
-    control_->openFileWithoutSavingTheCurrentDocument(fs::path{}, false, -1, [this](bool) {
-        switching_ = false;
-        syncActiveTabMetadata();
-        refreshTabBar();
-    });
+    // Fast-path blank tab creation directly in RAM (no disk/file-open round trip!)
+    Document* liveDoc = control_->getDocument();
+    liveDoc->lock();
+    liveDoc->clearDocument();
+    PageTemplateSettings model = control_->getSettings()->getPageTemplateSettings();
+    auto page = std::make_shared<XojPage>(model.getPageWidth(), model.getPageHeight());
+    page->setBackgroundColor(model.getBackgroundColor());
+    page->setBackgroundType(model.getBackgroundType());
+    liveDoc->addPage(page);
+    liveDoc->unlock();
+
+    control_->getUndoRedoHandler()->clearContents();
+    if (auto* win = control_->getWindow()) {
+        if (auto* zc = control_->getZoomControl()) {
+            zc->updateZoomFitValue();
+            zc->setZoomFitMode(true);
+        }
+        if (auto* xv = win->getXournal()) {
+            xv->layoutPages();
+            xv->getLayout()->centerHorizontalOnCurrentPage();
+            xv->forceUpdatePagenumbers();
+        }
+        control_->updateWindowTitle();
+        control_->updatePageActions();
+    }
+    switching_ = false;
+    control_->undoRedoChanged();
+    if (tabBar_) {
+        tabBar_->setExternalUpdateNotice(false);
+    }
+    syncActiveTabMetadata();
+    refreshTabBar();
 }
 
 void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::function<void(bool)> callback) {
@@ -226,14 +284,18 @@ void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::
 
     const ResolvedOpenTarget target = AnnotatedPdfSync::resolveOpenTarget(filepath);
 
-    // Duplicate-tab focus rule: if already open in any tab, focus that tab instead of opening a duplicate!
+    // Duplicate-tab focus rule: if already open in any tab, focus that tab AND bring window to foreground!
     if (auto existingIdx = findTabByCanonicalKey(target.canonicalKey)) {
         switchToTab(*existingIdx);
+        // Check if external app (e.g. VS Code / LaTeX Workshop) updated the file before focusing
+        if (checkActiveTabExternalChange()) {
+            reloadActiveTab();
+        }
         if (scrollToPage >= 0 && static_cast<size_t>(scrollToPage) < control_->getDocument()->getPageCount()) {
             control_->getScrollHandler()->scrollToPage(static_cast<size_t>(scrollToPage));
         }
         if (auto* win = control_->getGtkWindow()) {
-            gtk_window_present(win);
+            zournal::win32::bringWindowToForeground(GTK_WIDGET(win));
         }
         callback(true);
         return;
@@ -264,6 +326,7 @@ void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::
     dst->annotatedPdfTarget = target.annotatedPdfTarget;
     dst->hasEverSyncedPdf = false;
     dst->isBlankPristine = false;
+    dst->externalUpdatePending = false;
 
     switching_ = true;
     control_->openFileWithoutSavingTheCurrentDocument(
@@ -277,17 +340,26 @@ void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::
                         t->xoppTarget = target.xoppTarget;
                         t->annotatedPdfTarget = target.annotatedPdfTarget;
                         t->isBlankPristine = false;
-                        // If loaded an existing .xopp with PDF background, preserve its xopp filepath
+                        t->externalUpdatePending = false;
                         if (t->isPdfBacked && control_->getDocument()->getPdfPageCount() > 0 &&
                             !t->xoppTarget.empty() && fs::exists(t->xoppTarget)) {
                             t->hasEverSyncedPdf = true;
                         }
                     }
                     syncActiveTabMetadata();
+                    snapshotActiveTabMtimes();
+                    if (tabBar_) {
+                        tabBar_->setExternalUpdateNotice(false);
+                    }
+                    Util::execInUiThread([ctrl = control_]() {
+                        if (auto* w = ctrl->getWindow(); w && w->getXournal() && w->getXournal()->getLayout()) {
+                            w->getXournal()->getLayout()->centerHorizontalOnCurrentPage();
+                        }
+                    });
                 }
                 refreshTabBar();
                 if (auto* win = control_->getGtkWindow()) {
-                    gtk_window_present(win);
+                    zournal::win32::bringWindowToForeground(GTK_WIDGET(win));
                 }
                 cb(ok);
             });
@@ -299,11 +371,9 @@ void TabManager::closeTab(size_t index) {
         return;
     }
 
-    // If closing an inactive tab, switch to it first only if it has unsaved changes; otherwise close cleanly
     if (index != activeIndex_) {
         if (isTabDirty(index)) {
             switchToTab(index);
-            // fall through to prompt below for now-active tab
         } else {
             finalizeCloseTab(index);
             return;
@@ -312,7 +382,6 @@ void TabManager::closeTab(size_t index) {
 
     TabSession* cur = tabs_[activeIndex_].get();
     if (cur->isPdfBacked) {
-        // PDF-backed tabs auto-save on every stroke: flush worker and close immediately with no prompt!
         flushAllSyncs();
         finalizeCloseTab(activeIndex_);
         return;
@@ -337,7 +406,6 @@ void TabManager::finalizeCloseTab(size_t index) {
         return;
     }
 
-    // Record closed non-blank tabs so Ctrl+Shift+T can reopen them
     {
         TabSession* closing = tabs_[index].get();
         fs::path reopenPath;
@@ -385,7 +453,6 @@ void TabManager::finalizeCloseTab(size_t index) {
     }
 
     if (tabs_.size() == 1) {
-        // Keep window open with a fresh blank tab
         tabs_.clear();
         auto tab = std::make_unique<TabSession>();
         tab->id = nextTabId_++;
@@ -395,11 +462,27 @@ void TabManager::finalizeCloseTab(size_t index) {
         activeIndex_ = 0;
 
         switching_ = true;
-        control_->openFileWithoutSavingTheCurrentDocument(fs::path{}, false, -1, [this](bool) {
-            switching_ = false;
-            syncActiveTabMetadata();
-            refreshTabBar();
-        });
+        Document* liveDoc = control_->getDocument();
+        liveDoc->lock();
+        liveDoc->clearDocument();
+        PageTemplateSettings model = control_->getSettings()->getPageTemplateSettings();
+        auto page = std::make_shared<XojPage>(model.getPageWidth(), model.getPageHeight());
+        page->setBackgroundColor(model.getBackgroundColor());
+        page->setBackgroundType(model.getBackgroundType());
+        liveDoc->addPage(page);
+        liveDoc->unlock();
+        control_->getUndoRedoHandler()->clearContents();
+        if (auto* win = control_->getWindow(); win && win->getXournal()) {
+            win->getXournal()->layoutPages();
+            win->getXournal()->forceUpdatePagenumbers();
+        }
+        switching_ = false;
+        control_->undoRedoChanged();
+        if (tabBar_) {
+            tabBar_->setExternalUpdateNotice(false);
+        }
+        syncActiveTabMetadata();
+        refreshTabBar();
         return;
     }
 
@@ -487,6 +570,11 @@ void TabManager::reloadActiveTab() {
         savedY = gtk_adjustment_get_value(sh->getVertical());
     }
 
+    tab->externalUpdatePending = false;
+    if (tabBar_) {
+        tabBar_->setExternalUpdateNotice(false);
+    }
+
     switching_ = true;
     control_->openFileWithoutSavingTheCurrentDocument(
             reloadPath, false, static_cast<int>(savedPage),
@@ -496,28 +584,208 @@ void TabManager::reloadActiveTab() {
                     return;
                 }
                 syncActiveTabMetadata();
+                snapshotActiveTabMtimes();
                 refreshTabBar();
-                Util::execInUiThread([ctrl = control_, savedPage, savedZoom, savedFit, savedX, savedY]() {
-                    if (auto* zc = ctrl->getZoomControl()) {
-                        if (savedFit) {
-                            zc->updateZoomFitValue();
-                            zc->setZoomFitMode(true);
-                        } else {
-                            zc->setZoomFitMode(false);
-                            zc->setZoom(savedZoom);
-                        }
+                if (auto* zc = control_->getZoomControl()) {
+                    if (savedFit) {
+                        zc->updateZoomFitValue();
+                        zc->setZoomFitMode(true);
+                    } else {
+                        zc->setZoomFitMode(false);
+                        zc->setZoom(savedZoom);
                     }
-                    if (auto* w = ctrl->getWindow(); w && w->getXournal()) {
-                        w->getXournal()->layoutPages();
-                        if (savedX > 0.0 || savedY > 0.0) {
-                            w->getXournal()->getLayout()->scrollAbs(savedX, savedY);
-                        } else if (savedPage < ctrl->getDocument()->getPageCount()) {
-                            ctrl->getScrollHandler()->scrollToPage(savedPage);
-                        }
-                        w->getXournal()->forceUpdatePagenumbers();
+                }
+                if (auto* w = control_->getWindow(); w && w->getXournal()) {
+                    w->getXournal()->layoutPages();
+                    if (savedX > 0.0 || savedY > 0.0) {
+                        w->getXournal()->getLayout()->scrollAbs(savedX, savedY);
+                    } else if (savedPage < control_->getDocument()->getPageCount()) {
+                        control_->getScrollHandler()->scrollToPage(savedPage);
                     }
-                });
+                    w->getXournal()->forceUpdatePagenumbers();
+                }
             });
+}
+
+size_t TabManager::countDirtyNonPdfTabs() const {
+    size_t n = 0;
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+        if (isTabDirty(i)) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+void TabManager::promptDirtyNonPdfTabsAndProceed(size_t startIdx, bool allowCancel,
+                                                 std::function<void(bool)> callback) {
+    for (size_t i = startIdx; i < tabs_.size(); ++i) {
+        if (isTabDirty(i)) {
+            if (i != activeIndex_) {
+                switchToTab(i);
+            }
+            control_->close(
+                    [this, next = i + 1, allowCancel, cb = std::move(callback)](bool ok) mutable {
+                        if (!ok) {
+                            cb(false);
+                            return;
+                        }
+                        promptDirtyNonPdfTabsAndProceed(next, allowCancel, std::move(cb));
+                    },
+                    /*allowDestroy=*/false, allowCancel, /*forceClose=*/false);
+            return;
+        }
+    }
+    flushAllSyncs();
+    callback(true);
+}
+
+void TabManager::confirmQuitWindow(bool allowCancel, std::function<void(bool)> callback) {
+    ensureInitialTab();
+    flushAllSyncs();
+
+    bool warnMulti = true;
+    if (auto* settings = control_->getSettings()) {
+        settings->getCustomElement("zournalTabs").getBool("warnOnCloseMultipleTabs", warnMulti);
+    }
+
+    if (allowCancel && tabs_.size() > 1 && warnMulti) {
+        GtkWindow* parent = control_->getGtkWindow();
+        GtkWidget* dialog = gtk_dialog_new_with_buttons(
+                "Confirm Close - Zournal++", parent,
+                static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
+                _("Cancel"), GTK_RESPONSE_CANCEL,
+                _("Close Tabs"), GTK_RESPONSE_ACCEPT, nullptr);
+        gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+        gtk_window_set_resizable(GTK_WINDOW(dialog), FALSE);
+
+        GtkWidget* content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+        gtk_container_set_border_width(GTK_CONTAINER(content), 14);
+
+        GtkWidget* hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
+        GtkWidget* icon = gtk_image_new_from_icon_name("dialog-question", GTK_ICON_SIZE_DIALOG);
+        gtk_widget_set_valign(icon, GTK_ALIGN_START);
+        gtk_box_append(GTK_BOX(hbox), icon);
+
+        GtkWidget* vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+        std::string msg = "You are about to close " + std::to_string(tabs_.size()) +
+                          " tabs. Are you sure you want to continue?";
+        const size_t dirtyCount = countDirtyNonPdfTabs();
+        if (dirtyCount > 0) {
+            msg += "\n(" + std::to_string(dirtyCount) +
+                   (dirtyCount == 1 ? " unsaved notebook will prompt to save.)"
+                                    : " unsaved notebooks will prompt to save.)");
+        }
+        GtkWidget* label = gtk_label_new(msg.c_str());
+        gtk_widget_set_halign(label, GTK_ALIGN_START);
+        gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+        gtk_box_append(GTK_BOX(vbox), label);
+
+        GtkWidget* check = gtk_check_button_new_with_label("Warn me when I attempt to close multiple tabs");
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(check), TRUE);
+        gtk_box_append(GTK_BOX(vbox), check);
+
+        gtk_box_append(GTK_BOX(hbox), vbox);
+        gtk_box_append(GTK_BOX(content), hbox);
+        gtk_widget_show_all(dialog);
+        zournal::win32::applyDarkTitlebar(dialog);
+
+        const gint resp = gtk_dialog_run(GTK_DIALOG(dialog));
+        const bool keepWarning = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(check)) != FALSE;
+        gtk_widget_destroy(dialog);
+
+        if (resp != GTK_RESPONSE_ACCEPT) {
+            callback(false);
+            return;
+        }
+        if (auto* settings = control_->getSettings()) {
+            settings->getCustomElement("zournalTabs").setBool("warnOnCloseMultipleTabs", keepWarning);
+            settings->customSettingsChanged();
+        }
+    }
+
+    promptDirtyNonPdfTabsAndProceed(0, allowCancel, std::move(callback));
+}
+
+void TabManager::snapshotActiveTabMtimes() {
+    if (tabs_.empty()) {
+        return;
+    }
+    TabSession* tab = tabs_[activeIndex_].get();
+    tab->observedXoppMtime = safeLastWriteTime(tab->xoppTarget);
+    Document* doc = control_->getDocument();
+    doc->lock_shared();
+    const fs::path pdfFp = doc->getPdfFilepath();
+    doc->unlock_shared();
+    tab->observedPdfMtime = safeLastWriteTime(pdfFp);
+}
+
+bool TabManager::checkActiveTabExternalChange() {
+    if (switching_ || tabs_.empty()) {
+        return false;
+    }
+    TabSession* tab = tabs_[activeIndex_].get();
+    if (!tab->isPdfBacked) {
+        return false;
+    }
+
+    auto* sync = control_->getAnnotatedPdfSync();
+    bool changed = false;
+
+    if (!tab->xoppTarget.empty()) {
+        auto mt = safeLastWriteTime(tab->xoppTarget);
+        if (mt && (!sync || !sync->isSelfWrittenTime(tab->xoppTarget, *mt))) {
+            if (!tab->observedXoppMtime || *mt != *tab->observedXoppMtime) {
+                changed = true;
+            }
+        }
+    }
+
+    Document* doc = control_->getDocument();
+    doc->lock_shared();
+    const fs::path pdfFp = doc->getPdfFilepath();
+    doc->unlock_shared();
+    if (!pdfFp.empty()) {
+        auto mt = safeLastWriteTime(pdfFp);
+        if (mt && (!sync || !sync->isSelfWrittenTime(pdfFp, *mt))) {
+            if (tab->observedPdfMtime && *mt != *tab->observedPdfMtime) {
+                changed = true;
+            }
+        }
+    }
+
+    if (changed && !tab->externalUpdatePending) {
+        tab->externalUpdatePending = true;
+        if (tabBar_) {
+            tabBar_->setExternalUpdateNotice(true, "Updated on disk (VS Code / LaTeX) — click or press F5 to reload");
+        }
+    }
+    return tab->externalUpdatePending;
+}
+
+void TabManager::onWindowFocused() {
+    if (switching_ || tabs_.empty()) {
+        return;
+    }
+    if (!checkActiveTabExternalChange()) {
+        return;
+    }
+    // Option B Hybrid: auto-reload cleanly on window focus-in only when idle (no active selection/text edit)
+    auto* win = control_->getWindow();
+    if (win && win->getXournal()) {
+        if (win->getXournal()->getSelection() != nullptr || win->getXournal()->getTextEditor() != nullptr) {
+            return;
+        }
+    }
+    reloadActiveTab();
+}
+
+gboolean TabManager::onExternalWatchTick(gpointer data) {
+    auto* self = static_cast<TabManager*>(data);
+    if (self) {
+        self->checkActiveTabExternalChange();
+    }
+    return G_SOURCE_CONTINUE;
 }
 
 void TabManager::onActiveDocumentModified() {
@@ -531,7 +799,6 @@ void TabManager::onActiveDocumentModified() {
         tab->isBlankPristine = false;
     }
 
-    // Trigger conflict-free auto-save ONLY for PDF-backed tabs once at least one stroke/edit has occurred!
     if (tab->isPdfBacked && (hasEdit || tab->hasEverSyncedPdf)) {
         Document* doc = control_->getDocument();
         doc->lock_shared();
@@ -550,7 +817,6 @@ void TabManager::onActiveDocumentModified() {
             if (auto* sync = control_->getAnnotatedPdfSync()) {
                 sync->scheduleSync(doc, tab->xoppTarget, tab->annotatedPdfTarget);
             }
-            // Mark saved so closing an auto-saved PDF tab never nags
             undo->documentSaved();
         }
     }
@@ -585,7 +851,6 @@ void TabManager::flushAllSyncs() {
 
 std::string TabManager::computeDisplayTitle(const Document* doc, const TabSession& tab) const {
     if (!tab.annotatedPdfTarget.empty() && tab.isPdfBacked) {
-        // Show clean original PDF filename in tab strip
         fs::path pdfName = doc ? doc->getPdfFilepath() : fs::path{};
         if (!pdfName.empty()) {
             return std::string(char_cast(pdfName.filename().u8string()));
@@ -607,7 +872,7 @@ bool TabManager::isTabDirty(size_t index) const {
     }
     const TabSession* tab = tabs_[index].get();
     if (tab->isPdfBacked) {
-        return false;  // Auto-saved on every stroke
+        return false;
     }
     if (index == activeIndex_) {
         return control_->getUndoRedoHandler()->isChanged();

@@ -116,6 +116,39 @@ void installGlobalDarkTitlebarHook() {
     g_type_class_unref(winClass);
 }
 
+void bringWindowToForeground(GtkWidget* window) {
+    if (!window || !GTK_IS_WINDOW(window)) {
+        return;
+    }
+    gtk_window_present(GTK_WINDOW(window));
+    if (!gtk_widget_get_realized(window)) {
+        return;
+    }
+    GdkWindow* gdkWin = gtk_widget_get_window(window);
+    if (!gdkWin) {
+        return;
+    }
+    HWND hwnd = reinterpret_cast<HWND>(GDK_WINDOW_HWND(gdkWin));
+    if (!hwnd || !IsWindow(hwnd)) {
+        return;
+    }
+    if (IsIconic(hwnd)) {
+        ShowWindow(hwnd, SW_RESTORE);
+    }
+    HWND fg = GetForegroundWindow();
+    DWORD fgThread = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+    DWORD curThread = GetCurrentThreadId();
+    if (fgThread && fgThread != curThread) {
+        AttachThreadInput(fgThread, curThread, TRUE);
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        AttachThreadInput(fgThread, curThread, FALSE);
+    } else {
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+}
+
 }  // namespace zournal::win32
 
 #else
@@ -123,6 +156,11 @@ void installGlobalDarkTitlebarHook() {
 namespace zournal::win32 {
 void applyDarkTitlebar(GtkWidget*) {}
 void installGlobalDarkTitlebarHook() {}
+void bringWindowToForeground(GtkWidget* window) {
+    if (window && GTK_IS_WINDOW(window)) {
+        gtk_window_present(GTK_WINDOW(window));
+    }
+}
 }  // namespace zournal::win32
 
 #endif

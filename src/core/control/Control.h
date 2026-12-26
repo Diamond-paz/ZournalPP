@@ -400,6 +400,9 @@ public:
     void setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId);
     void swapQuickPdfThemeSlots(size_t slotA, size_t slotB);
 
+    // Zournal++ Draw Shape auto-revert after finishing a one-shot shape
+    void revertAfterShapeDrawn();
+
 protected:
     void setRotationSnapping(bool enable);
     void setGridSnapping(bool enable);
@@ -617,4 +620,9 @@ private:
     // Zournal Multi-File Tabs & Background PDF Sync
     std::unique_ptr<zournal::AnnotatedPdfSync> annotatedPdfSync;
     std::unique_ptr<zournal::TabManager> tabManager;
+
+    // Zournal++ Draw Shape auto-revert snapshot
+    bool shapeAutoRevertArmed = false;
+    ToolType preShapeTool = TOOL_PEN;
+    DrawingType preShapeDrawingType = DRAWING_TYPE_DEFAULT;
 };

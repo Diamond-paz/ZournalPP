@@ -22,4 +22,10 @@ void applyDarkTitlebar(GtkWidget* window);
  */
 void installGlobalDarkTitlebarHook();
 
+/**
+ * Restore and reliably bring a GTK top-level window to the foreground on Windows
+ * (used when single-instance IPC activates an already-open tab from VS Code / Explorer).
+ */
+void bringWindowToForeground(GtkWidget* window);
+
 }  // namespace zournal::win32

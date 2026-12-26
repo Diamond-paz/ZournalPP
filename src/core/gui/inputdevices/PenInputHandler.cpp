@@ -152,6 +152,7 @@ void PenInputHandler::beginHandDrag(InputEvent const& event) {
     stopKineticPan();
     if (auto* view = this->inputContext ? this->inputContext->getView() : nullptr) {
         view->stopSmoothScroll();
+        view->notifySpacePanOrZoomUsed();
     }
     this->handDragging = true;
     this->scrollStartPosition = event.absolute;
@@ -299,6 +300,7 @@ void PenInputHandler::beginDragZoom(InputEvent const& event) {
 
     XournalView* view = this->inputContext->getView();
     view->stopSmoothScroll();
+    view->notifySpacePanOrZoomUsed();
     Control* control = view->getControl();
     ZoomControl* zoom = control->getZoomControl();
     if (!zoom || zoom->isZoomPresentationMode()) {

@@ -34,13 +34,29 @@ struct LiveSwatchContainer {
     bool isPopoverSlotsRow = false;
 };
 
+struct LiveThemeMenuRow {
+    GtkWidget* button = nullptr;
+    GtkLabel* label = nullptr;
+    Control* control = nullptr;
+    std::string themeId;
+    std::string themeName;
+};
+
 std::vector<LiveSwatchContainer> gLiveSwatchContainers;
+std::vector<LiveThemeMenuRow> gLiveThemeMenuRows;
 
 void unregisterSwatchContainer(GtkWidget* widget, gpointer) {
     gLiveSwatchContainers.erase(
             std::remove_if(gLiveSwatchContainers.begin(), gLiveSwatchContainers.end(),
                            [widget](const LiveSwatchContainer& entry) { return entry.box == widget; }),
             gLiveSwatchContainers.end());
+}
+
+void unregisterThemeMenuRow(GtkWidget* widget, gpointer) {
+    gLiveThemeMenuRows.erase(
+            std::remove_if(gLiveThemeMenuRows.begin(), gLiveThemeMenuRows.end(),
+                           [widget](const LiveThemeMenuRow& entry) { return entry.button == widget; }),
+            gLiveThemeMenuRows.end());
 }
 
 xoj::util::GObjectSPtr<GdkPixbuf> renderThemeSwatchPixbuf(const PdfThemeDefinition& def, int size) {
@@ -311,7 +327,12 @@ GtkWidget* buildThemesPopover(Control* control) {
 
         GtkWidget* applyBtn = gtk_button_new();
         gtk_widget_set_hexpand(applyBtn, TRUE);
+        gtk_widget_set_can_focus(applyBtn, FALSE);
         gtk_button_set_relief(GTK_BUTTON(applyBtn), GTK_RELIEF_NONE);
+        gtk_style_context_add_class(gtk_widget_get_style_context(applyBtn), "zournal-theme-row");
+        if (theme.id == activeId) {
+            gtk_style_context_add_class(gtk_widget_get_style_context(applyBtn), "active-theme-row");
+        }
         GtkWidget* btnBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         gtk_box_append(GTK_BOX(btnBox), createThemeSwatchImage(theme, 22));
         std::string labelTxt = theme.name;
@@ -331,21 +352,22 @@ GtkWidget* buildThemesPopover(Control* control) {
 
         gtk_button_set_child(GTK_BUTTON(applyBtn), btnBox);
 
+        gLiveThemeMenuRows.push_back(LiveThemeMenuRow{applyBtn, GTK_LABEL(nameLbl), control, theme.id, theme.name});
+        g_signal_connect(applyBtn, "destroy", G_CALLBACK(unregisterThemeMenuRow), nullptr);
+
         if (theme.id != "original-white") {
             attachDragSource(applyBtn, theme, -1);
-            gtk_widget_set_tooltip_text(applyBtn, "Click to apply • Drag onto quick slots 1–5");
+            gtk_widget_set_tooltip_text(applyBtn, "Click to apply (menu stays open) • Drag onto quick slots 1–5");
         } else {
             gtk_widget_set_tooltip_text(applyBtn, "Click to apply (Fixed in Slot 0)");
         }
 
-        auto* applyData = new ApplyThemeClickData{control, theme.id, GTK_POPOVER(popover)};
+        // Keep the theme popover open when clicking themes so users can rapidly compare them!
+        auto* applyData = new ApplyThemeClickData{control, theme.id, nullptr};
         g_signal_connect_data(
                 applyBtn, "clicked",
                 G_CALLBACK(+[](GtkButton*, gpointer d) {
                     auto* data = static_cast<ApplyThemeClickData*>(d);
-                    if (data->popover) {
-                        gtk_popover_popdown(data->popover);
-                    }
                     data->control->applyPdfTheme(data->themeId, true);
                 }),
                 applyData, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); },
@@ -370,6 +392,22 @@ void ThemeSwitcherItem::refreshAllWidgets(Control* control) {
     for (const auto& entry: gLiveSwatchContainers) {
         if (entry.control == control && entry.box && GTK_IS_CONTAINER(entry.box)) {
             populateSwatchesBox(entry.box, control, entry.isPopoverSlotsRow);
+        }
+    }
+    const std::string activeId = control ? control->getActivePdfThemeId() : std::string();
+    for (const auto& row: gLiveThemeMenuRows) {
+        if (row.control == control && row.button && GTK_IS_WIDGET(row.button)) {
+            const bool isActive = (row.themeId == activeId);
+            GtkStyleContext* sc = gtk_widget_get_style_context(row.button);
+            if (isActive) {
+                gtk_style_context_add_class(sc, "active-theme-row");
+            } else {
+                gtk_style_context_remove_class(sc, "active-theme-row");
+            }
+            if (row.label && GTK_IS_LABEL(row.label)) {
+                std::string txt = row.themeName + (isActive ? "  ✓" : "");
+                gtk_label_set_text(row.label, txt.c_str());
+            }
         }
     }
 }

@@ -166,8 +166,11 @@ public:
     bool isSpaceBtnZoomActive() const;
     bool isEyeglassModeActive() const;
     void setEyeglassMode(bool active, bool restorePrev = true);
+    void notifySpacePanOrZoomUsed();
     void rememberNonEraserTool(ToolType tool);
     ToolType getLastNonEraserTool() const;
+    void rememberNonSelectTool(ToolType tool);
+    ToolType getLastNonSelectTool() const;
     void onExternalToolSelected(ToolType tool);
 
     void onSettingsChanged();
@@ -208,8 +211,12 @@ private:
      */
     guint cleanupTimeout = std::numeric_limits<guint>::max();
 
-    // Zournal++ hold-Spacebar temporary Hand + dual E tap/hold (Huion Button 1) + Z eyeglass state
+    // Zournal++ hold-Spacebar temporary Hand (vs. Space tap scroll) + dual E tap/hold + Hold Z eyeglass
     bool spaceTempHandActive = false;
+    bool spaceUsedForPanOrZoom = false;
+    bool spaceShiftAtDown = false;
+    bool spacePrevEyeglass = false;
+    gint64 spaceDownTimeUs = 0;
     ToolType spacePrevTool = TOOL_HAND;
     bool eKeyHeld = false;
     bool eKeyUsedForErasing = false;
@@ -217,7 +224,9 @@ private:
     gint64 eKeyDownTimeUs = 0;
     ToolType eKeyPrevTool = TOOL_HAND;
     ToolType lastNonEraserTool = TOOL_PEN;
+    ToolType lastNonSelectTool = TOOL_PEN;
     bool spaceBtnZoomActive = false;
+    bool zKeyHeld = false;
     bool eyeglassModeActive = false;
     ToolType eyeglassPrevTool = TOOL_HAND;
 

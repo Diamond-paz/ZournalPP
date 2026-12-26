@@ -157,6 +157,16 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
                                  ERASER_TYPE_NONE);
         }
     }
+    // One-time upgrade: ensure Highlighter default color is Yellow on fresh/unconfigured profiles
+    {
+        auto& zInit = this->settings->getCustomElement("zournalDefaults");
+        bool hlInit = false;
+        if (!zInit.getBool("highlighterYellowInitialized", hlInit) || !hlInit) {
+            zInit.setBool("highlighterYellowInitialized", true);
+            this->settings->getCustomElement("tools").child("highlighter").setIntHex("color", 0xFFFF00);
+            this->settings->customSettingsChanged();
+        }
+    }
     {
         const auto& themeDef = zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId);
         zournal::themes::PdfThemeRegistry::setActiveScreenTheme(
@@ -675,15 +685,47 @@ void Control::customizeToolbars() {
 }
 
 void Control::setToolDrawingType(DrawingType type) {
-    if (this->toolHandler->getDrawingType() != type) {
-
-        if (this->toolHandler->getDrawingType() == DRAWING_TYPE_SPLINE) {
+    const DrawingType prevDt = this->toolHandler->getDrawingType();
+    if (prevDt != type) {
+        if (prevDt == DRAWING_TYPE_SPLINE) {
             // Shape changed from spline to something else: finish ongoing splines
             if (win) {
                 win->getXournal()->endSplineAllPages();
             }
         }
+
+        const bool isOneShotShape = (type == DRAWING_TYPE_LINE || type == DRAWING_TYPE_RECTANGLE ||
+                                     type == DRAWING_TYPE_ELLIPSE || type == DRAWING_TYPE_ARROW ||
+                                     type == DRAWING_TYPE_DOUBLE_ARROW || type == DRAWING_TYPE_COORDINATE_SYSTEM ||
+                                     type == DRAWING_TYPE_SPLINE);
+        if (isOneShotShape) {
+            if (!this->shapeAutoRevertArmed) {
+                const ToolType curTool = this->toolHandler->getToolType();
+                this->preShapeTool = (curTool == TOOL_NONE) ? TOOL_PEN : curTool;
+                this->preShapeDrawingType =
+                        (prevDt == DRAWING_TYPE_SHAPE_RECOGNIZER) ? DRAWING_TYPE_SHAPE_RECOGNIZER : DRAWING_TYPE_DEFAULT;
+                this->shapeAutoRevertArmed = true;
+            }
+        } else {
+            this->shapeAutoRevertArmed = false;
+        }
+
         this->toolHandler->setDrawingType(type);
+    }
+}
+
+void Control::revertAfterShapeDrawn() {
+    if (!this->shapeAutoRevertArmed) {
+        return;
+    }
+    this->shapeAutoRevertArmed = false;
+    const ToolType restoreTool = this->preShapeTool;
+    const DrawingType restoreDt = this->preShapeDrawingType;
+    this->toolHandler->setDrawingType(restoreDt);
+    if (restoreTool != TOOL_NONE && this->toolHandler->getToolType() != restoreTool) {
+        this->selectTool(restoreTool);
+    } else {
+        this->toolHandler->fireToolChanged();
     }
 }
 
@@ -703,12 +745,11 @@ void Control::setFullViewMode(bool enabled) {
         this->preFullViewMenubar =
                 gtk_application_window_get_show_menubar(GTK_APPLICATION_WINDOW(this->win->getWindow()));
         this->preFullViewToolbar = settings->isToolbarVisible();
-        this->preFullViewSidebar = settings->isSidebarVisible();
         this->preFullViewFullscreen = settings->isFullscreen();
 
         this->win->setMenubarVisible(false);
         this->win->setToolbarVisibleNoSave(false);
-        this->win->setSidebarVisible(false);
+        // Preserve the pages sidebar open/closed state in Full View instead of forcing it closed!
         this->win->setTabBarVisible(false);
         if (this->searchBar) {
             this->searchBar->showSearchBar(false);
@@ -718,7 +759,6 @@ void Control::setFullViewMode(bool enabled) {
         this->win->setFullscreen(this->preFullViewFullscreen);
         this->win->setMenubarVisible(this->preFullViewMenubar);
         this->win->setToolbarVisibleNoSave(this->preFullViewToolbar);
-        this->win->setSidebarVisible(this->preFullViewSidebar);
         this->win->setTabBarVisible(true);
     }
 }
@@ -1249,6 +1289,14 @@ void Control::selectTool(ToolType type) {
         auto sel = SelectionFactory::createFromElementOnActiveLayer(this, page, view, textobj);
 
         xournal->setSelection(sel.release());
+    }
+
+    if (type == TOOL_PEN) {
+        // Selecting Pen (toolbar click or 'P' hotkey) always returns to freehand drawing
+        if (toolHandler->getDrawingType() != DRAWING_TYPE_DEFAULT &&
+            toolHandler->getDrawingType() != DRAWING_TYPE_SHAPE_RECOGNIZER) {
+            setToolDrawingType(DRAWING_TYPE_DEFAULT);
+        }
     }
 
     toolHandler->selectTool(type);
@@ -2190,9 +2238,6 @@ void Control::quit(bool allowCancel) {
         if (!closed) {
             g_message("Closing document failed or cancelled");
             if (!allowCancel) {
-                // Cancel is not allowed, and the user close or did not save
-                // This is probably called from macOS, where the Application
-                // now will be killed - therefore do an emergency save.
                 emergencySave();
             }
         } else {
@@ -2204,14 +2249,18 @@ void Control::quit(bool allowCancel) {
             this->scheduler->lock();
             this->scheduler->removeAllJobs();
             this->scheduler->unlock();
-            this->scheduler->stop();  // Finish current task. Must be called to finish pending saves.
-            this->closeDocument();    // Must be done after all jobs has finished (Segfault on save/export)
+            this->scheduler->stop();
+            this->closeDocument();
             settings->save();
             g_application_quit(G_APPLICATION(gtkApp));
         }
     };
 
-    this->close(std::move(afterClosed), true, allowCancel);
+    if (this->tabManager) {
+        this->tabManager->confirmQuitWindow(allowCancel, std::move(afterClosed));
+    } else {
+        this->close(std::move(afterClosed), true, allowCancel);
+    }
 }
 
 void Control::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
@@ -2783,23 +2832,28 @@ void Control::applyPdfTheme(const std::string& themeId, bool saveToSettings) {
     if (this->win) {
         auto* tmh = this->win->getToolMenuHandler();
         if (tmh) {
+            // ColorToolItem now updates its live buttons in-place -> ZERO reloadToolbars(), keeps theme popover open!
             tmh->updateColorToolItems(this->getPalette());
             tmh->updateColorToolItemsRecoloring(
                     theme.enabled ? std::make_optional(screenTheme.recolor) : std::nullopt);
         }
-        // Defer toolbar reload to idle so clicking inside a popover never destroys the emitting button on-stack
         ThemeSwitcherItem::refreshAllWidgets(this);
-        Util::execInUiThread([ctrl = this]() {
-            if (ctrl->win) {
-                ctrl->win->reloadToolbars();
-            }
-        });
         this->win->updateThemeStyling(theme);
 
-        // Rerender all cached pages & sidebar previews cleanly with the new theme (in-place!)
+        // Ultra-snappy theme switch: immediately rerender ONLY visible pages (+1 neighbor);
+        // drop off-screen buffers so they re-render lazily on scroll!
         if (auto* xv = this->win->getXournal()) {
-            for (const auto& pv: xv->getViewPages()) {
-                pv->rerenderPage();
+            const auto& pages = xv->getViewPages();
+            const size_t nPages = pages.size();
+            for (size_t i = 0; i < nPages; ++i) {
+                const bool nearVisible = pages[i]->isVisible() ||
+                                         (i > 0 && pages[i - 1]->isVisible()) ||
+                                         (i + 1 < nPages && pages[i + 1]->isVisible());
+                if (nearVisible) {
+                    pages[i]->rerenderPage();
+                } else {
+                    pages[i]->deleteViewBuffer();
+                }
             }
             gtk_widget_queue_draw(xv->getWidget());
         }

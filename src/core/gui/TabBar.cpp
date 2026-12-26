@@ -27,10 +27,26 @@ TabBar::TabBar() {
     gtk_widget_set_can_focus(tabsBox_, FALSE);
     gtk_container_add(GTK_CONTAINER(scrolled_), tabsBox_);
 
+    reloadBtn_ = gtk_button_new_with_label("↻ Updated (F5)");
+    gtk_widget_set_can_focus(reloadBtn_, FALSE);
+    gtk_widget_set_tooltip_text(reloadBtn_, "Document updated on disk — click or press F5 to reload");
+    gtk_button_set_relief(GTK_BUTTON(reloadBtn_), GTK_RELIEF_NONE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(reloadBtn_), "zournal-tab-reload");
+    gtk_widget_set_no_show_all(reloadBtn_, TRUE);
+    gtk_widget_hide(reloadBtn_);
+    g_signal_connect(reloadBtn_, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
+                         auto* self = static_cast<TabBar*>(d);
+                         if (self->onReloadExternal_) {
+                             self->onReloadExternal_();
+                         }
+                     }),
+                     this);
+
     addBtn_ = gtk_button_new_with_label("+");
     gtk_widget_set_can_focus(addBtn_, FALSE);
     gtk_widget_set_tooltip_text(addBtn_, "New Tab (Ctrl+T)");
     gtk_button_set_relief(GTK_BUTTON(addBtn_), GTK_RELIEF_NONE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(addBtn_), "zournal-tab-add");
     g_signal_connect(addBtn_, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
                          auto* self = static_cast<TabBar*>(d);
                          if (self->onNewTab_) {
@@ -40,6 +56,7 @@ TabBar::TabBar() {
                      this);
 
     gtk_box_append(GTK_BOX(rootBox_), scrolled_);
+    gtk_box_append(GTK_BOX(rootBox_), reloadBtn_);
     gtk_box_append(GTK_BOX(rootBox_), addBtn_);
     gtk_widget_show_all(rootBox_);
 }
@@ -52,11 +69,22 @@ void TabBar::setVisible(bool visible) {
     }
 }
 
+void TabBar::setExternalUpdateNotice(bool visible, const std::string& tooltip) {
+    if (!reloadBtn_) {
+        return;
+    }
+    if (!tooltip.empty()) {
+        gtk_widget_set_tooltip_text(reloadBtn_, tooltip.c_str());
+    }
+    gtk_widget_set_visible(reloadBtn_, visible ? TRUE : FALSE);
+}
+
 void TabBar::setCallbacks(std::function<void(size_t)> onSelect, std::function<void(size_t)> onClose,
-                          std::function<void()> onNewTab) {
+                          std::function<void()> onNewTab, std::function<void()> onReloadExternal) {
     onSelect_ = std::move(onSelect);
     onClose_ = std::move(onClose);
     onNewTab_ = std::move(onNewTab);
+    onReloadExternal_ = std::move(onReloadExternal);
 }
 
 void TabBar::rebuild(const std::vector<TabItemView>& items) {
@@ -64,12 +92,38 @@ void TabBar::rebuild(const std::vector<TabItemView>& items) {
         return;
     }
 
+    // Fast path: if only the active tab changed, toggle CSS classes in-place (zero widget churn!)
+    if (items.size() == lastItems_.size() && items.size() == tabBoxes_.size()) {
+        bool structureSame = true;
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (items[i].title != lastItems_[i].title || items[i].dirty != lastItems_[i].dirty ||
+                items[i].tooltip != lastItems_[i].tooltip) {
+                structureSame = false;
+                break;
+            }
+        }
+        if (structureSame) {
+            for (size_t i = 0; i < items.size(); ++i) {
+                GtkStyleContext* sc = gtk_widget_get_style_context(tabBoxes_[i]);
+                if (items[i].active) {
+                    gtk_style_context_add_class(sc, "active");
+                } else {
+                    gtk_style_context_remove_class(sc, "active");
+                }
+            }
+            lastItems_ = items;
+            return;
+        }
+    }
+
+    tabBoxes_.clear();
     GList* children = gtk_container_get_children(GTK_CONTAINER(tabsBox_));
     for (GList* it = children; it != nullptr; it = it->next) {
         gtk_widget_destroy(GTK_WIDGET(it->data));
     }
     g_list_free(children);
 
+    tabBoxes_.reserve(items.size());
     for (size_t i = 0; i < items.size(); ++i) {
         const auto& item = items[i];
 
@@ -138,8 +192,10 @@ void TabBar::rebuild(const std::vector<TabItemView>& items) {
         gtk_box_append(GTK_BOX(tabBox), selectBtn);
         gtk_box_append(GTK_BOX(tabBox), closeBtn);
         gtk_box_append(GTK_BOX(tabsBox_), tabBox);
+        tabBoxes_.push_back(tabBox);
     }
 
+    lastItems_ = items;
     gtk_widget_show_all(tabsBox_);
 }
 

@@ -32,6 +32,7 @@
 #include "gui/GladeSearchpath.h"             // for GladeSearchpath
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/Win32DarkTitlebar.h"           // for installGlobalDarkTitlebarHook
+#include "gui/Win32ScreenEyedropper.h"       // for installGlobalScreenEyedropperHook
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "undo/EmergencySaveRestore.h"       // for EmergencySaveRestore
@@ -428,6 +429,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
     XournalMain::initLocalisation();
     ensure_input_model_compatibility();
     zournal::win32::installGlobalDarkTitlebarHook();
+    zournal::win32::installGlobalScreenEyedropperHook();
     const MigrateResult migrateResult = migrateSettings();
 
     app_data->gladePath = std::make_unique<GladeSearchpath>();

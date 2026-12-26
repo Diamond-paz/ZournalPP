@@ -60,6 +60,17 @@ public:
      */
     void scrollAbs(double x, double y);
 
+    /**
+     * Horizontally center the active page (accounting for left/right overscroll margins).
+     */
+    void centerHorizontalOnCurrentPage();
+
+    /**
+     * Dynamic horizontal overscroll padding on each side (0.5 * viewportWidth) so users can pan
+     * either left or right page margins to the center of the screen while writing.
+     */
+    int getHorizontalOverscrollSidePadding() const;
+
     // Todo(Fabian): move to XournalView
     /**
      * Changes the adjustments in such a way as to make sure that

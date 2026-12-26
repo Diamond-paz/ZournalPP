@@ -162,6 +162,27 @@ auto Layout::getVisibleRect() -> Rectangle<double> {
         return RT(base);
     }
 };
+int Layout::getHorizontalOverscrollSidePadding() const {
+    const double vpW = gtk_adjustment_get_page_size(scrollHandling->getHorizontal());
+    return std::max(240, static_cast<int>(std::ceil(vpW * 0.5)));
+}
+
+void Layout::centerHorizontalOnCurrentPage() {
+    auto* hadj = scrollHandling->getHorizontal();
+    const double vpW = gtk_adjustment_get_page_size(hadj);
+    if (vpW <= 1.0 || view->viewPages.empty()) {
+        return;
+    }
+    const size_t idx = std::min(view->getCurrentPage(), view->viewPages.size() - 1);
+    const auto& pv = view->viewPages[idx];
+    if (!pv) {
+        return;
+    }
+    const double pageCenterX = static_cast<double>(pv->getX()) + pv->getDisplayWidthDouble() * 0.5;
+    const double targetX = std::max(0.0, pageCenterX - vpW * 0.5);
+    gtk_adjustment_set_value(hadj, targetX);
+}
+
 void Layout::recalculate_int() const {
     auto* settings = view->getControl()->getSettings();
     auto len = view->viewPages.size();
@@ -194,8 +215,10 @@ void Layout::recalculate_int() const {
     if (settings->getUnlimitedScrolling()) {
         hPadding += 2 * static_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
     } else if (settings->getAddHorizontalSpace()) {
-        hPadding += settings->getAddHorizontalSpaceAmountLeft();
-        hPadding += settings->getAddHorizontalSpaceAmountRight();
+        hPadding += std::max(settings->getAddHorizontalSpaceAmountLeft(), getHorizontalOverscrollSidePadding());
+        hPadding += std::max(settings->getAddHorizontalSpaceAmountRight(), getHorizontalOverscrollSidePadding());
+    } else {
+        hPadding += 2 * getHorizontalOverscrollSidePadding();
     }
 
     pc.minWidth = as_unsigned(hPadding + as_signed_strict((pc.widthCols.size() - 1) * XOURNAL_PADDING_BETWEEN));
@@ -242,7 +265,9 @@ void Layout::layoutPages(int width, int height) {
     if (settings->getUnlimitedScrolling()) {
         h_padding += ceil_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
     } else if (settings->getAddHorizontalSpace()) {
-        h_padding += settings->getAddHorizontalSpaceAmountLeft();
+        h_padding += std::max(settings->getAddHorizontalSpaceAmountLeft(), getHorizontalOverscrollSidePadding());
+    } else {
+        h_padding += getHorizontalOverscrollSidePadding();
     }
 
     auto const centeringXBorder = (width - as_signed(pc.minWidth)) / 2;
@@ -350,7 +375,9 @@ auto Layout::getPaddingLeftOfPage(size_t pageIndex) const -> int {
     if (settings->getUnlimitedScrolling()) {
         paddingBefore += ceil_cast<int>(gtk_adjustment_get_page_size(scrollHandling->getHorizontal()));
     } else if (settings->getAddHorizontalSpace()) {
-        paddingBefore += settings->getAddHorizontalSpaceAmountLeft();
+        paddingBefore += std::max(settings->getAddHorizontalSpaceAmountLeft(), getHorizontalOverscrollSidePadding());
+    } else {
+        paddingBefore += getHorizontalOverscrollSidePadding();
     }
 
     auto const pageXLocation = strict_cast<int>(this->mapper.at(pageIndex).col);

@@ -508,6 +508,7 @@ auto XojPageView::onButtonDoublePressEvent(const PositionInputData& pos) -> bool
             this->inputHandler->onButtonDoublePressEvent(pos, zoom);
             xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
             this->inputHandler.reset();
+            this->xournal->getControl()->revertAfterShapeDrawn();
         }
     }
 
@@ -680,10 +681,18 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         this->inputHandler->onButtonReleaseEvent(pos, zoom);
 
         ToolHandler* h = control->getToolHandler();
-        bool isDrawingTypeSpline = h->getDrawingType() == DRAWING_TYPE_SPLINE;
+        const DrawingType dt = h->getDrawingType();
+        const bool isDrawingTypeSpline = (dt == DRAWING_TYPE_SPLINE);
+        const bool isOneShotShape =
+                (dt == DRAWING_TYPE_LINE || dt == DRAWING_TYPE_RECTANGLE || dt == DRAWING_TYPE_ELLIPSE ||
+                 dt == DRAWING_TYPE_ARROW || dt == DRAWING_TYPE_DOUBLE_ARROW ||
+                 dt == DRAWING_TYPE_COORDINATE_SYSTEM);
         if (!isDrawingTypeSpline || !this->inputHandler->getStroke()) {  // The Spline Tool finalizes drawing manually
             xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
             this->inputHandler.reset();
+            if (isOneShotShape || isDrawingTypeSpline) {
+                control->revertAfterShapeDrawn();
+            }
         }
     } else if (auto tt = control->getToolHandler()->getToolType();
                this->laserPointer && (tt == TOOL_LASER_POINTER_PEN || tt == TOOL_LASER_POINTER_HIGHLIGHTER)) {

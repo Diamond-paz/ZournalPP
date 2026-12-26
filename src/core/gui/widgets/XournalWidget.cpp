@@ -135,6 +135,8 @@ static void gtk_xournal_init(GtkXournal* xournal) {
     GtkWidget* widget = GTK_WIDGET(xournal);
 
     gtk_widget_set_can_focus(widget, true);
+    // Suppress stray right-click / Stylus Button 2 OS/GTK context menu over the canvas
+    g_signal_connect(widget, "popup-menu", G_CALLBACK(+[](GtkWidget*, gpointer) -> gboolean { return TRUE; }), nullptr);
 }
 
 static void gtk_xournal_get_preferred_width(GtkWidget* widget, gint* minimal_width, gint* natural_width) {

@@ -39,10 +39,10 @@ struct ViewMode {
     bool operator==(const ViewMode& other) const;
 };
 
-// default ViewModes
+// default ViewModes (preserve user sidebar state across fullscreen/presentation)
 constexpr ViewMode VIEW_MODE_STRUCT_DEFAULT{false, true, true, true};
 constexpr ViewMode VIEW_MODE_STRUCT_FULLSCREEN{true, false, true, true};
-constexpr ViewMode VIEW_MODE_STRUCT_PRESENTATION{true, false, true, false};
+constexpr ViewMode VIEW_MODE_STRUCT_PRESENTATION{true, false, true, true};
 
 struct ViewMode settingsStringToViewMode(std::string viewModeString);
 const std::string viewModeToSettingsString(struct ViewMode viewMode);

@@ -406,6 +406,9 @@ void ZoomControl::zoomFit() {
         startZoomSequence();
         this->zoomSequenceChange(this->zoomFitValue, false);
         endZoomSequence();
+        if (this->view && this->view->getLayout()) {
+            this->view->getLayout()->centerHorizontalOnCurrentPage();
+        }
     }
     this->isZoomFittingNow = false;
 }
@@ -450,10 +453,16 @@ void ZoomControl::toggleFitWidthOrPage() {
         startZoomSequence();
         this->zoomSequenceChange(fitPage, false);
         endZoomSequence();
+        if (this->view && this->view->getLayout()) {
+            this->view->getLayout()->centerHorizontalOnCurrentPage();
+        }
     } else {
         this->zoomFitValue = fitWidth;
         this->setZoomFitMode(true);
         zoomFit();
+        if (this->view && this->view->getLayout()) {
+            this->view->getLayout()->centerHorizontalOnCurrentPage();
+        }
     }
 }
 

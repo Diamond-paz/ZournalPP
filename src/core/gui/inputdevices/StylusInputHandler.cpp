@@ -10,6 +10,7 @@
 
 #include "control/Control.h"                     // for Control
 #include "control/ToolHandler.h"                 // for ToolHandler
+#include "control/tools/EditSelection.h"         // for EditSelection
 #include "control/settings/Settings.h"           // for Settings
 #include "control/settings/SettingsEnums.h"      // for Button, BUTTON_ERASER
 #include "gui/PageView.h"                        // for XojPageView
@@ -32,11 +33,12 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Only handle events when there is no active gesture
     GtkXournal* xournal = inputContext->getXournal();
 
-    // Zournal++ Eyeglass mode / Space+Button 1/2 drag-to-zoom
+    // Zournal++ Eyeglass mode / Space+Button 1/2 drag-to-zoom (Space overrides eyeglass!)
     const bool spaceHeld = xournal->view->isSpaceHeld();
+    const bool eyeglassActive = xournal->view->isEyeglassModeActive() && !spaceHeld;
     const bool isZoomTriggerPress =
             event.type == BUTTON_PRESS_EVENT &&
-            ((event.button == 1 && (xournal->view->isEyeglassModeActive() || xournal->view->isSpaceBtnZoomActive())) ||
+            ((event.button == 1 && (eyeglassActive || xournal->view->isSpaceBtnZoomActive())) ||
              (spaceHeld && (event.button == 2 || event.button == 3)));
     if (isZoomTriggerPress) {
         this->dragZoomButton = event.button;
@@ -52,6 +54,62 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
         this->dragZoomButton = 0;
         this->endDragZoom();
         return true;
+    }
+
+    // Zournal++ Stylus Button 2 (button 3) -> Selection (zero stray dot, zero context menu!)
+    if (event.type == BUTTON_PRESS_EVENT && event.button == 3 && !spaceHeld) {
+        bool hitExistingSelection = false;
+        if (xournal->selection) {
+            PositionInputData selPos =
+                    this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
+            hitExistingSelection =
+                    xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
+                    CURSOR_SELECTION_NONE;
+        }
+        if (!hitExistingSelection) {
+            auto* ctrl = xournal->view->getControl();
+            const ToolType cur = ctrl->getToolHandler()->getToolType();
+            this->stylus2SelectActive = true;
+            this->stylus2Dragged = false;
+            this->stylus2WasAlreadySelect = isSelectToolType(cur);
+            this->stylus2PressEvent = event;
+            if (!this->stylus2WasAlreadySelect) {
+                xournal->view->rememberNonSelectTool(cur);
+                ctrl->selectTool(TOOL_SELECT_REGION);
+            }
+            return true;
+        }
+    }
+    if (this->stylus2SelectActive) {
+        if (event.type == MOTION_EVENT) {
+            if (!this->stylus2Dragged) {
+                if (this->stylus2PressEvent.absolute.distance(event.absolute) >= 4.0) {
+                    this->stylus2Dragged = true;
+                    this->deviceClassPressed = true;
+                    this->modifier3 = true;
+                    this->actionStart(this->stylus2PressEvent);
+                    this->actionMotion(event);
+                }
+            } else {
+                this->actionMotion(event);
+            }
+            return true;
+        }
+        if ((event.type == BUTTON_RELEASE_EVENT && event.button == 3) || event.type == GRAB_BROKEN_EVENT) {
+            const bool didDrag = this->stylus2Dragged;
+            const bool wasAlreadySel = this->stylus2WasAlreadySelect;
+            this->stylus2SelectActive = false;
+            this->stylus2Dragged = false;
+            this->modifier3 = false;
+            if (didDrag) {
+                this->deviceClassPressed = false;
+                this->actionEnd(event);
+            } else if (wasAlreadySel) {
+                auto* ctrl = xournal->view->getControl();
+                ctrl->selectTool(xournal->view->getLastNonSelectTool());
+            }
+            return true;
+        }
     }
 
     // Track native Stylus Button 1 (button 2) tap-to-toggle Eraser <-> previous tool

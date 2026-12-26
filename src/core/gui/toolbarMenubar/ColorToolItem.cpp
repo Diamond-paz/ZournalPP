@@ -1,8 +1,10 @@
 #include "ColorToolItem.h"
 
+#include <algorithm>
 #include <utility>  // for move
 
 #include "enums/Action.enum.h"                  // for Action
+#include "gui/toolbarMenubar/ToolbarTooltipHelper.h"
 #include "gui/toolbarMenubar/icon/ColorIcon.h"  // for ColorIcon
 #include "util/GtkUtil.h"                       // for setToggleButtonUnreleasable
 #include "util/gtk4_helper.h"                   // for gtk_button_set_child
@@ -18,7 +20,29 @@ ColorToolItem::ColorToolItem(NamedColor namedColor, const std::optional<Recolor>
     }
 }
 
-ColorToolItem::~ColorToolItem() = default;
+ColorToolItem::~ColorToolItem() {
+    for (GtkWidget* btn: liveButtons) {
+        if (btn) {
+            g_signal_handlers_disconnect_by_data(btn, this);
+        }
+    }
+    liveButtons.clear();
+}
+
+void ColorToolItem::refreshLiveButtons() {
+    const std::string tip = zournal::tooltips::formatWithShortcut(
+            this->namedColor.getName(), zournal::tooltips::getShortcutForItemId(this->getId()));
+    for (GtkWidget* btn: liveButtons) {
+        if (!btn || !GTK_IS_BUTTON(btn)) {
+            continue;
+        }
+        gtk_actionable_set_action_target_value(GTK_ACTIONABLE(btn), target.get());
+        gtk_widget_set_tooltip_text(btn, tip.c_str());
+        GtkWidget* icon = getNewToolIcon();
+        gtk_widget_show(icon);
+        gtk_button_set_child(GTK_BUTTON(btn), icon);
+    }
+}
 
 auto ColorToolItem::getColor() const -> Color { return this->namedColor.getColor(); }
 
@@ -32,6 +56,14 @@ auto ColorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
 
     gtk_widget_set_tooltip_text(btn, this->namedColor.getName().c_str());
     gtk_button_set_child(GTK_BUTTON(btn), getNewToolIcon());
+
+    liveButtons.push_back(btn);
+    g_signal_connect(btn, "destroy", G_CALLBACK(+[](GtkWidget* w, gpointer d) {
+                         auto* self = static_cast<ColorToolItem*>(d);
+                         auto& vec = self->liveButtons;
+                         vec.erase(std::remove(vec.begin(), vec.end(), w), vec.end());
+                     }),
+                     this);
 
 
     // For the sake of deprecated GtkToolbar, wrap the button in a GtkToolItem
@@ -69,6 +101,7 @@ auto ColorToolItem::getNewToolIcon() const -> GtkWidget* {
 void ColorToolItem::updateColor(const Palette& palette) {
     namedColor = palette.getColorAt(namedColor.getIndex());
     target = xoj::util::makeGVariantSPtr(namedColor.getColor());
+    refreshLiveButtons();
 }
 
 void ColorToolItem::updateSecondaryColor(const std::optional<Recolor>& recolor) {
@@ -77,4 +110,5 @@ void ColorToolItem::updateSecondaryColor(const std::optional<Recolor>& recolor) 
     } else {
         secondaryColor = std::nullopt;
     }
+    refreshLiveButtons();
 }

@@ -28,6 +28,8 @@ namespace zournal {
 
 namespace {
 
+constexpr auto kPdfExportDebounce = std::chrono::milliseconds(500);
+
 std::string toLowerAscii(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -105,13 +107,10 @@ ResolvedOpenTarget AnnotatedPdfSync::resolveOpenTarget(const fs::path& inputPath
                 res.annotatedPdfTarget = absPath;
 
                 if (xoppIsCurrent) {
-                    // Smart-redirect to clean sibling doc.pdf + editable doc.xopp
                     res.loadPath = siblingXopp;
                     res.xoppTarget = siblingXopp;
                     res.isStandaloneAnnotatedPdf = false;
                 } else {
-                    // Annotated PDF was modified externally (e.g. legacy VS Code PDF reader): open it directly
-                    // and never create *_annotated_annotated.pdf
                     res.loadPath = absPath;
                     res.xoppTarget = fs::path{};
                     res.isStandaloneAnnotatedPdf = true;
@@ -176,6 +175,7 @@ AnnotatedPdfSync::~AnnotatedPdfSync() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         stop_ = true;
+        flushRequested_ = true;
     }
     cv_.notify_all();
     if (worker_.joinable()) {
@@ -213,31 +213,94 @@ void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xop
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        pending_ = SyncRequest{std::move(snapshot), xoppTarget, annotatedPdfTarget};
+        SyncRequest req{snapshot, xoppTarget, annotatedPdfTarget};
+        if (!xoppTarget.empty()) {
+            pendingXopp_ = req;
+        }
+        if (!annotatedPdfTarget.empty()) {
+            pendingPdf_ = std::move(req);
+            pdfDueAt_ = std::chrono::steady_clock::now() + kPdfExportDebounce;
+        }
     }
     cv_.notify_one();
 }
 
 void AnnotatedPdfSync::flush() {
     std::unique_lock<std::mutex> lock(mutex_);
-    doneCv_.wait(lock, [this]() { return !pending_.has_value() && !inFlight_; });
+    if (!pendingXopp_.has_value() && !pendingPdf_.has_value() && !inFlight_) {
+        return;
+    }
+    flushRequested_ = true;
+    cv_.notify_all();
+    doneCv_.wait(lock, [this]() { return !pendingXopp_.has_value() && !pendingPdf_.has_value() && !inFlight_; });
+    flushRequested_ = false;
+}
+
+void AnnotatedPdfSync::recordSelfWrite(const fs::path& p) {
+    if (p.empty()) {
+        return;
+    }
+    std::error_code ec;
+    auto mt = fs::last_write_time(p, ec);
+    if (!ec) {
+        std::lock_guard<std::mutex> lock(selfWriteMutex_);
+        selfWrittenTimes_[canonicalizePathKey(p)] = mt;
+    }
+}
+
+bool AnnotatedPdfSync::isSelfWrittenTime(const fs::path& p, fs::file_time_type observedTime) const {
+    if (p.empty()) {
+        return false;
+    }
+    const std::string key = canonicalizePathKey(p);
+    std::lock_guard<std::mutex> lock(selfWriteMutex_);
+    auto it = selfWrittenTimes_.find(key);
+    if (it == selfWrittenTimes_.end()) {
+        return false;
+    }
+    auto diff = observedTime >= it->second ? (observedTime - it->second) : (it->second - observedTime);
+    return diff <= std::chrono::milliseconds(150);
 }
 
 void AnnotatedPdfSync::workerLoop() {
     for (;;) {
-        SyncRequest req;
+        std::optional<SyncRequest> xoppJob;
+        std::optional<SyncRequest> pdfJob;
+
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            cv_.wait(lock, [this]() { return stop_ || pending_.has_value(); });
-            if (stop_ && !pending_.has_value()) {
-                return;
+            for (;;) {
+                const auto now = std::chrono::steady_clock::now();
+                const bool pdfReady = pendingPdf_.has_value() && (flushRequested_ || stop_ || now >= pdfDueAt_);
+                if (pendingXopp_.has_value() || pdfReady) {
+                    if (pendingXopp_.has_value()) {
+                        xoppJob = std::move(pendingXopp_);
+                        pendingXopp_.reset();
+                    }
+                    if (pdfReady) {
+                        pdfJob = std::move(pendingPdf_);
+                        pendingPdf_.reset();
+                    }
+                    inFlight_ = true;
+                    break;
+                }
+                if (stop_) {
+                    return;
+                }
+                if (pendingPdf_.has_value()) {
+                    cv_.wait_until(lock, pdfDueAt_);
+                } else {
+                    cv_.wait(lock);
+                }
             }
-            req = std::move(*pending_);
-            pending_.reset();
-            inFlight_ = true;
         }
 
-        executeSync(req);
+        if (xoppJob) {
+            writeXopp(*xoppJob);
+        }
+        if (pdfJob) {
+            writeAnnotatedPdf(*pdfJob);
+        }
 
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -272,49 +335,53 @@ bool AnnotatedPdfSync::atomicReplaceFile(const fs::path& tmpFile, const fs::path
 #endif
 }
 
-bool AnnotatedPdfSync::executeSync(const SyncRequest& req) {
-    bool ok = true;
-
-    // 1. Atomic write of companion .xopp file (~2 ms)
-    if (!req.xoppTarget.empty()) {
-        fs::path tmpXopp = req.xoppTarget;
-        tmpXopp += ".zournal.tmp";
-        try {
-            SaveHandler saver;
-            saver.prepareSave(req.snapshotDoc.get(), req.xoppTarget);
-            saver.saveTo(tmpXopp);
-            if (!saver.getErrorMessage().empty()) {
-                g_warning("AnnotatedPdfSync: .xopp save error: %s", saver.getErrorMessage().c_str());
-                ok = false;
-            } else {
-                ok = atomicReplaceFile(tmpXopp, req.xoppTarget) && ok;
-            }
-        } catch (const std::exception& e) {
-            g_warning("AnnotatedPdfSync: .xopp exception: %s", e.what());
-            ok = false;
-        }
+bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
+    if (req.xoppTarget.empty()) {
+        return true;
     }
-
-    // 2. Atomic write of shared *_annotated.pdf file via QPDF overlay
-    if (!req.annotatedPdfTarget.empty()) {
-        fs::path tmpPdf = req.annotatedPdfTarget;
-        tmpPdf += ".zournal.tmp";
-        try {
-            auto pdfe = XojPdfExportFactory::createExport(req.snapshotDoc.get(), nullptr);
-            if (pdfe && pdfe->createPdf(tmpPdf, false)) {
-                ok = atomicReplaceFile(tmpPdf, req.annotatedPdfTarget) && ok;
-            } else {
-                g_warning("AnnotatedPdfSync: PDF export error: %s",
-                          pdfe ? pdfe->getLastError().c_str() : "null exporter");
-                ok = false;
-            }
-        } catch (const std::exception& e) {
-            g_warning("AnnotatedPdfSync: PDF export exception: %s", e.what());
-            ok = false;
+    fs::path tmpXopp = req.xoppTarget;
+    tmpXopp += ".zournal.tmp";
+    try {
+        SaveHandler saver;
+        saver.prepareSave(req.snapshotDoc.get(), req.xoppTarget);
+        saver.saveTo(tmpXopp);
+        if (!saver.getErrorMessage().empty()) {
+            g_warning("AnnotatedPdfSync: .xopp save error: %s", saver.getErrorMessage().c_str());
+            return false;
         }
+        if (atomicReplaceFile(tmpXopp, req.xoppTarget)) {
+            recordSelfWrite(req.xoppTarget);
+            return true;
+        }
+        return false;
+    } catch (const std::exception& e) {
+        g_warning("AnnotatedPdfSync: .xopp exception: %s", e.what());
+        return false;
     }
+}
 
-    return ok;
+bool AnnotatedPdfSync::writeAnnotatedPdf(const SyncRequest& req) {
+    if (req.annotatedPdfTarget.empty()) {
+        return true;
+    }
+    fs::path tmpPdf = req.annotatedPdfTarget;
+    tmpPdf += ".zournal.tmp";
+    try {
+        auto pdfe = XojPdfExportFactory::createExport(req.snapshotDoc.get(), nullptr);
+        if (pdfe && pdfe->createPdf(tmpPdf, false)) {
+            if (atomicReplaceFile(tmpPdf, req.annotatedPdfTarget)) {
+                recordSelfWrite(req.annotatedPdfTarget);
+                return true;
+            }
+            return false;
+        }
+        g_warning("AnnotatedPdfSync: PDF export error: %s",
+                  pdfe ? pdfe->getLastError().c_str() : "null exporter");
+        return false;
+    } catch (const std::exception& e) {
+        g_warning("AnnotatedPdfSync: PDF export exception: %s", e.what());
+        return false;
+    }
 }
 
 }  // namespace zournal

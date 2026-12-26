@@ -49,5 +49,11 @@ private:
     bool stylus1UsedErasing = false;
     bool stylus1WasAlreadyEraser = false;
 
+    // Stylus Button 2 (button 3) clean Selection tap/hold state (zero stray dot, zero context menu)
+    bool stylus2SelectActive = false;
+    bool stylus2Dragged = false;
+    bool stylus2WasAlreadySelect = false;
+    InputEvent stylus2PressEvent{};
+
     void setPressedState(InputEvent const& event);
 };

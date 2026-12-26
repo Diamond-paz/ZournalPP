@@ -4,7 +4,9 @@
 
 #include "MouseInputHandler.h"
 
+#include "control/Control.h"                   // for Control
 #include "control/ToolHandler.h"               // for ToolHandler
+#include "control/tools/EditSelection.h"       // for EditSelection
 #include "control/settings/SettingsEnums.h"    // for Button, BUTTON_MOUSE_M...
 #include "gui/XournalView.h"                   // for XournalView
 #include "gui/XournalppCursor.h"               // for XournalppCursor
@@ -26,9 +28,12 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Only handle events when there is no active gesture
     GtkXournal* xournal = inputContext->getXournal();
 
-    // Zournal++ Okular-style middle-button drag-to-zoom (button 2) + Z Eyeglass mode / Space+Btn zoom (button 1)
+    // Zournal++ Okular-style middle-button drag-to-zoom (button 2) + Hold Z Eyeglass / Space+Btn zoom
+    const bool spaceHeld = xournal->view->isSpaceHeld();
+    const bool eyeglassActive = xournal->view->isEyeglassModeActive() && !spaceHeld;
     const bool zoomModeClick =
-            event.button == 1 && (xournal->view->isEyeglassModeActive() || xournal->view->isSpaceBtnZoomActive());
+            (event.button == 1 && (eyeglassActive || xournal->view->isSpaceBtnZoomActive())) ||
+            (spaceHeld && event.button == 3);
     if (event.type == BUTTON_PRESS_EVENT && (event.button == 2 || zoomModeClick)) {
         pressedButton = event.button;
         this->beginDragZoom(event);
@@ -43,6 +48,65 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
         pressedButton = BUTTON_NONE;
         this->endDragZoom();
         return true;
+    }
+
+    // Zournal++ Button 3 (Huion Stylus Button 2 right-click emulation):
+    // Bind cleanly to Selection (TOOL_SELECT_REGION), suppressing context menus and stray Pen dots!
+    if (event.type == BUTTON_PRESS_EVENT && event.button == 3 && !spaceHeld) {
+        bool hitExistingSelection = false;
+        if (xournal->selection) {
+            PositionInputData selPos =
+                    this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
+            hitExistingSelection =
+                    xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
+                    CURSOR_SELECTION_NONE;
+        }
+        if (!hitExistingSelection) {
+            auto* ctrl = xournal->view->getControl();
+            const ToolType cur = ctrl->getToolHandler()->getToolType();
+            this->rightBtnSelectActive = true;
+            this->rightBtnDragged = false;
+            this->rightBtnWasAlreadySelect = isSelectToolType(cur);
+            this->rightBtnPressEvent = event;
+            if (!this->rightBtnWasAlreadySelect) {
+                xournal->view->rememberNonSelectTool(cur);
+                ctrl->selectTool(TOOL_SELECT_REGION);
+            }
+            return true;
+        }
+    }
+    if (this->rightBtnSelectActive) {
+        if (event.type == MOTION_EVENT) {
+            if (!this->rightBtnDragged) {
+                if (this->rightBtnPressEvent.absolute.distance(event.absolute) >= 4.0) {
+                    this->rightBtnDragged = true;
+                    this->pressedButton = 3;
+                    this->deviceClassPressed = true;
+                    this->modifier3 = true;
+                    this->actionStart(this->rightBtnPressEvent);
+                    this->actionMotion(event);
+                }
+            } else {
+                this->actionMotion(event);
+            }
+            return true;
+        }
+        if ((event.type == BUTTON_RELEASE_EVENT && event.button == 3) || event.type == GRAB_BROKEN_EVENT) {
+            const bool didDrag = this->rightBtnDragged;
+            const bool wasAlreadySel = this->rightBtnWasAlreadySelect;
+            this->rightBtnSelectActive = false;
+            this->rightBtnDragged = false;
+            this->modifier3 = false;
+            if (didDrag) {
+                this->pressedButton = BUTTON_NONE;
+                this->deviceClassPressed = false;
+                this->actionEnd(event);
+            } else if (wasAlreadySel) {
+                auto* ctrl = xournal->view->getControl();
+                ctrl->selectTool(xournal->view->getLastNonSelectTool());
+            }
+            return true;
+        }
     }
 
     // Determine the pressed states of devices and associate them to the current event
