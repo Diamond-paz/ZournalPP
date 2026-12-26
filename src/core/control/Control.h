@@ -74,6 +74,7 @@ class ActionDatabase;
 
 namespace zournal {
 class AnnotatedPdfSync;
+class StylusHotkeyManager;
 class TabManager;
 }  // namespace zournal
 
@@ -152,6 +153,8 @@ public:
 
     // Menu edit
     void showSettings();
+    void showSettings(int initialNotebookPage);
+    void showStylusHotkeysSettings();
 
     // The core handler for inserting latex
     void runLatex();
@@ -379,6 +382,7 @@ public:
 
     // Zournal++ Multi-File Tabs & PDF Sync
     zournal::AnnotatedPdfSync* getAnnotatedPdfSync() const;
+    zournal::StylusHotkeyManager* getStylusHotkeyManager() const;
     zournal::TabManager* getTabManager() const;
     void openFileInTab(fs::path filepath, int scrollToPage = -1,
                        std::function<void(bool)> callback = [](bool) {});
@@ -619,6 +623,7 @@ private:
 
     // Zournal Multi-File Tabs & Background PDF Sync
     std::unique_ptr<zournal::AnnotatedPdfSync> annotatedPdfSync;
+    std::unique_ptr<zournal::StylusHotkeyManager> stylusHotkeyManager;
     std::unique_ptr<zournal::TabManager> tabManager;
 
     // Zournal++ Draw Shape auto-revert snapshot

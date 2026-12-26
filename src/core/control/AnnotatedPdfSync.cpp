@@ -1,9 +1,11 @@
 #include "AnnotatedPdfSync.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <thread>
 
 #include <glib.h>
@@ -48,6 +50,31 @@ DocumentHandler& snapshotDummyHandler() {
     return handler;
 }
 
+uint64_t fnv1aHashFile(const fs::path& p, uintmax_t& outSize) {
+    outSize = 0;
+    std::ifstream ifs(p, std::ios::binary);
+    if (!ifs) {
+        return 0;
+    }
+    constexpr uint64_t kFnvOffset = 14695981039346656037ULL;
+    constexpr uint64_t kFnvPrime = 1099511628211ULL;
+    uint64_t h = kFnvOffset;
+    std::array<char, 8192> buf{};
+    while (ifs) {
+        ifs.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        const auto got = ifs.gcount();
+        if (got <= 0) {
+            break;
+        }
+        outSize += static_cast<uintmax_t>(got);
+        for (std::streamsize i = 0; i < got; ++i) {
+            h ^= static_cast<uint8_t>(buf[static_cast<size_t>(i)]);
+            h *= kFnvPrime;
+        }
+    }
+    return h;
+}
+
 }  // namespace
 
 std::string AnnotatedPdfSync::canonicalizePathKey(const fs::path& p) {
@@ -69,6 +96,31 @@ std::string AnnotatedPdfSync::canonicalizePathKey(const fs::path& p) {
 #else
     return utf8;
 #endif
+}
+
+std::optional<FileRevision> AnnotatedPdfSync::computeFileRevision(const fs::path& p) {
+    if (p.empty()) {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    if (!fs::exists(p, ec) || ec) {
+        return std::nullopt;
+    }
+    auto mt = fs::last_write_time(p, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    uintmax_t sz = 0;
+    const uint64_t hash = fnv1aHashFile(p, sz);
+    if (sz == 0) {
+        return std::nullopt;
+    }
+    FileRevision rev;
+    rev.mtime = mt;
+    rev.size = sz;
+    rev.hash = hash;
+    rev.valid = true;
+    return rev;
 }
 
 ResolvedOpenTarget AnnotatedPdfSync::resolveOpenTarget(const fs::path& inputPath) {
@@ -118,7 +170,6 @@ ResolvedOpenTarget AnnotatedPdfSync::resolveOpenTarget(const fs::path& inputPath
                 return res;
             }
 
-            // Standalone *_annotated.pdf (no sibling base pdf+xopp): update in-place, never double-suffix
             res.canonicalKey = canonicalizePathKey(absPath);
             res.loadPath = absPath;
             res.isPdfBacked = true;
@@ -128,7 +179,6 @@ ResolvedOpenTarget AnnotatedPdfSync::resolveOpenTarget(const fs::path& inputPath
             return res;
         }
 
-        // Standard PDF file (doc.pdf)
         const fs::path siblingXopp = dir / fs::path(xoj::util::utf8(stem + ".xopp"));
         const fs::path annotatedPdf = dir / fs::path(xoj::util::utf8(stem + "_annotated.pdf"));
 
@@ -183,6 +233,76 @@ AnnotatedPdfSync::~AnnotatedPdfSync() {
     }
 }
 
+void AnnotatedPdfSync::setExternalConflictCallback(std::function<void(const fs::path&)> cb) {
+    std::lock_guard<std::mutex> lock(revMutex_);
+    onExternalConflict_ = std::move(cb);
+}
+
+void AnnotatedPdfSync::recordRevision(const fs::path& p, const FileRevision& rev) {
+    if (p.empty() || !rev.valid) {
+        return;
+    }
+    const std::string key = canonicalizePathKey(p);
+    std::lock_guard<std::mutex> lock(revMutex_);
+    knownRevisions_[key] = rev;
+    selfWrittenTimes_[key] = rev.mtime;
+}
+
+std::optional<FileRevision> AnnotatedPdfSync::getKnownRevision(const fs::path& p) const {
+    if (p.empty()) {
+        return std::nullopt;
+    }
+    const std::string key = canonicalizePathKey(p);
+    std::lock_guard<std::mutex> lock(revMutex_);
+    auto it = knownRevisions_.find(key);
+    if (it == knownRevisions_.end() || !it->second.valid) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+void AnnotatedPdfSync::recordBaselineFromDisk(const fs::path& p) {
+    if (p.empty()) {
+        return;
+    }
+    const std::string key = canonicalizePathKey(p);
+    auto rev = computeFileRevision(p);
+    std::lock_guard<std::mutex> lock(revMutex_);
+    if (rev) {
+        rev->seq = writeSeq_.load(std::memory_order_relaxed);
+        knownRevisions_[key] = *rev;
+    } else {
+        knownRevisions_.erase(key);
+    }
+}
+
+bool AnnotatedPdfSync::hasExternalModification(const fs::path& p) const {
+    if (p.empty()) {
+        return false;
+    }
+    const std::string key = canonicalizePathKey(p);
+    std::optional<FileRevision> known;
+    {
+        std::lock_guard<std::mutex> lock(revMutex_);
+        auto it = knownRevisions_.find(key);
+        if (it != knownRevisions_.end() && it->second.valid) {
+            known = it->second;
+        }
+    }
+    auto cur = computeFileRevision(p);
+    if (!cur) {
+        return false;
+    }
+    if (!known) {
+        // File appeared externally on disk where we had no baseline
+        return true;
+    }
+    if (cur->size != known->size || cur->hash != known->hash) {
+        return true;
+    }
+    return false;
+}
+
 void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xoppTarget,
                                     const fs::path& annotatedPdfTarget) {
     if (!liveDoc || (xoppTarget.empty() && annotatedPdfTarget.empty())) {
@@ -191,6 +311,8 @@ void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xop
     if (liveDoc->getPdfPageCount() == 0 || liveDoc->getPdfFilepath().empty()) {
         return;
     }
+
+    const uint64_t seq = writeSeq_.fetch_add(1, std::memory_order_acq_rel) + 1;
 
     // Build a fast (<0.2 ms) lock-free immutable snapshot Document on the UI thread.
     // Only pages that contain annotations are cloned; unannotated PDF pages share PageRef safely.
@@ -213,12 +335,16 @@ void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xop
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        SyncRequest req{snapshot, xoppTarget, annotatedPdfTarget};
+        SyncRequest req{snapshot, xoppTarget, annotatedPdfTarget, seq};
         if (!xoppTarget.empty()) {
-            pendingXopp_ = req;
+            if (!pendingXopp_.has_value() || seq >= pendingXopp_->seq) {
+                pendingXopp_ = req;
+            }
         }
         if (!annotatedPdfTarget.empty()) {
-            pendingPdf_ = std::move(req);
+            if (!pendingPdf_.has_value() || seq >= pendingPdf_->seq) {
+                pendingPdf_ = std::move(req);
+            }
             pdfDueAt_ = std::chrono::steady_clock::now() + kPdfExportDebounce;
         }
     }
@@ -236,30 +362,29 @@ void AnnotatedPdfSync::flush() {
     flushRequested_ = false;
 }
 
-void AnnotatedPdfSync::recordSelfWrite(const fs::path& p) {
-    if (p.empty()) {
-        return;
-    }
-    std::error_code ec;
-    auto mt = fs::last_write_time(p, ec);
-    if (!ec) {
-        std::lock_guard<std::mutex> lock(selfWriteMutex_);
-        selfWrittenTimes_[canonicalizePathKey(p)] = mt;
-    }
-}
-
 bool AnnotatedPdfSync::isSelfWrittenTime(const fs::path& p, fs::file_time_type observedTime) const {
     if (p.empty()) {
         return false;
     }
     const std::string key = canonicalizePathKey(p);
-    std::lock_guard<std::mutex> lock(selfWriteMutex_);
+    std::lock_guard<std::mutex> lock(revMutex_);
     auto it = selfWrittenTimes_.find(key);
     if (it == selfWrittenTimes_.end()) {
         return false;
     }
     auto diff = observedTime >= it->second ? (observedTime - it->second) : (it->second - observedTime);
-    return diff <= std::chrono::milliseconds(150);
+    if (diff > std::chrono::milliseconds(150)) {
+        return false;
+    }
+    // Verify content hash so fast external writes sharing the same NTFS mtime bucket are never masked!
+    auto revIt = knownRevisions_.find(key);
+    if (revIt != knownRevisions_.end() && revIt->second.valid) {
+        auto cur = computeFileRevision(p);
+        if (cur && (cur->size != revIt->second.size || cur->hash != revIt->second.hash)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void AnnotatedPdfSync::workerLoop() {
@@ -339,6 +464,30 @@ bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
     if (req.xoppTarget.empty()) {
         return true;
     }
+
+    // Conflict guard: if an external writer (e.g. LaTeX Workshop PDF Reader) modified .xopp
+    // since our last load/write, do NOT silently clobber it — notify UI so user can reload (F5).
+    std::error_code ec;
+    if (fs::exists(req.xoppTarget, ec) && !ec) {
+        const auto known = getKnownRevision(req.xoppTarget);
+        if (known.has_value()) {
+            const auto diskRev = computeFileRevision(req.xoppTarget);
+            if (diskRev.has_value() && (diskRev->size != known->size || diskRev->hash != known->hash)) {
+                g_warning("AnnotatedPdfSync: external edit detected on %s; refusing to overwrite without reload",
+                          char_cast(req.xoppTarget.u8string().c_str()));
+                std::function<void(const fs::path&)> cb;
+                {
+                    std::lock_guard<std::mutex> lock(revMutex_);
+                    cb = onExternalConflict_;
+                }
+                if (cb) {
+                    cb(req.xoppTarget);
+                }
+                return false;
+            }
+        }
+    }
+
     fs::path tmpXopp = req.xoppTarget;
     tmpXopp += ".zournal.tmp";
     try {
@@ -349,8 +498,15 @@ bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
             g_warning("AnnotatedPdfSync: .xopp save error: %s", saver.getErrorMessage().c_str());
             return false;
         }
+        auto tmpRev = computeFileRevision(tmpXopp);
         if (atomicReplaceFile(tmpXopp, req.xoppTarget)) {
-            recordSelfWrite(req.xoppTarget);
+            if (auto finalRev = computeFileRevision(req.xoppTarget)) {
+                finalRev->seq = req.seq;
+                recordRevision(req.xoppTarget, *finalRev);
+            } else if (tmpRev) {
+                tmpRev->seq = req.seq;
+                recordRevision(req.xoppTarget, *tmpRev);
+            }
             return true;
         }
         return false;
@@ -370,7 +526,10 @@ bool AnnotatedPdfSync::writeAnnotatedPdf(const SyncRequest& req) {
         auto pdfe = XojPdfExportFactory::createExport(req.snapshotDoc.get(), nullptr);
         if (pdfe && pdfe->createPdf(tmpPdf, false)) {
             if (atomicReplaceFile(tmpPdf, req.annotatedPdfTarget)) {
-                recordSelfWrite(req.annotatedPdfTarget);
+                if (auto finalRev = computeFileRevision(req.annotatedPdfTarget)) {
+                    finalRev->seq = req.seq;
+                    recordRevision(req.annotatedPdfTarget, *finalRev);
+                }
                 return true;
             }
             return false;

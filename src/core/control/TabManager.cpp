@@ -66,12 +66,34 @@ std::optional<fs::file_time_type> safeLastWriteTime(const fs::path& p) {
 
 TabManager::TabManager(Control* control): control_(control) {
     externalWatchSourceId_ = g_timeout_add_seconds(1, &TabManager::onExternalWatchTick, this);
+    if (auto* sync = control_->getAnnotatedPdfSync()) {
+        sync->setExternalConflictCallback([this](const fs::path&) {
+            Util::execInUiThread([this]() {
+                if (tabs_.empty()) {
+                    return;
+                }
+                TabSession* tab = tabs_[activeIndex_].get();
+                tab->externalUpdatePending = true;
+                if (tabBar_) {
+                    tabBar_->setExternalUpdateNotice(
+                            true, "External edits detected on disk (VS Code) — click or press F5 to reload before saving");
+                }
+            });
+        });
+    }
 }
 
 TabManager::~TabManager() {
+    if (pendingSyncIdleId_ != 0) {
+        g_source_remove(pendingSyncIdleId_);
+        pendingSyncIdleId_ = 0;
+    }
     if (externalWatchSourceId_ != 0) {
         g_source_remove(externalWatchSourceId_);
         externalWatchSourceId_ = 0;
+    }
+    if (auto* sync = control_->getAnnotatedPdfSync()) {
+        sync->setExternalConflictCallback({});
     }
 }
 
@@ -82,7 +104,8 @@ void TabManager::attachTabBar(TabBar* bar) {
                 [this](size_t idx) { switchToTab(idx); },
                 [this](size_t idx) { closeTab(idx); },
                 [this]() { newBlankTab(); },
-                [this]() { reloadActiveTab(); });
+                [this]() { reloadActiveTab(); },
+                [this]() { control_->showStylusHotkeysSettings(); });
     }
     refreshTabBar();
 }
@@ -228,28 +251,18 @@ void TabManager::prevTab() {
     switchToTab((activeIndex_ + tabs_.size() - 1) % tabs_.size());
 }
 
-void TabManager::newBlankTab() {
-    ensureInitialTab();
-    stashActiveTab();
-
-    auto tab = std::make_unique<TabSession>();
-    tab->id = nextTabId_++;
-    tab->title = _("Untitled");
-    tab->isPdfBacked = false;
-    tab->isBlankPristine = true;
-    tabs_.push_back(std::move(tab));
-    activeIndex_ = tabs_.size() - 1;
-
-    switching_ = true;
-    // Fast-path blank tab creation directly in RAM (no disk/file-open round trip!)
-    Document* liveDoc = control_->getDocument();
-    liveDoc->lock();
-    liveDoc->clearDocument();
+void TabManager::resetLiveDocumentToBlank() {
+    // Build a fresh empty Document so pdfDocument, PdfCache, Sidebar thumbnails, and title all reset cleanly!
+    Document blankDoc(&tabStashHandler());
     PageTemplateSettings model = control_->getSettings()->getPageTemplateSettings();
     auto page = std::make_shared<XojPage>(model.getPageWidth(), model.getPageHeight());
     page->setBackgroundColor(model.getBackgroundColor());
     page->setBackgroundType(model.getBackgroundType());
-    liveDoc->addPage(page);
+    blankDoc.addPage(page);
+
+    Document* liveDoc = control_->getDocument();
+    liveDoc->lock();
+    *liveDoc = blankDoc;
     liveDoc->unlock();
 
     control_->getUndoRedoHandler()->clearContents();
@@ -266,6 +279,23 @@ void TabManager::newBlankTab() {
         control_->updateWindowTitle();
         control_->updatePageActions();
     }
+}
+
+void TabManager::newBlankTab() {
+    ensureInitialTab();
+    stashActiveTab();
+
+    auto tab = std::make_unique<TabSession>();
+    tab->id = nextTabId_++;
+    tab->title = _("Untitled");
+    tab->isPdfBacked = false;
+    tab->hasEverSyncedPdf = false;
+    tab->isBlankPristine = true;
+    tabs_.push_back(std::move(tab));
+    activeIndex_ = tabs_.size() - 1;
+
+    switching_ = true;
+    resetLiveDocumentToBlank();
     switching_ = false;
     control_->undoRedoChanged();
     if (tabBar_) {
@@ -453,29 +483,19 @@ void TabManager::finalizeCloseTab(size_t index) {
     }
 
     if (tabs_.size() == 1) {
+        flushAllSyncs();
         tabs_.clear();
         auto tab = std::make_unique<TabSession>();
         tab->id = nextTabId_++;
         tab->title = _("Untitled");
+        tab->isPdfBacked = false;
+        tab->hasEverSyncedPdf = false;
         tab->isBlankPristine = true;
         tabs_.push_back(std::move(tab));
         activeIndex_ = 0;
 
         switching_ = true;
-        Document* liveDoc = control_->getDocument();
-        liveDoc->lock();
-        liveDoc->clearDocument();
-        PageTemplateSettings model = control_->getSettings()->getPageTemplateSettings();
-        auto page = std::make_shared<XojPage>(model.getPageWidth(), model.getPageHeight());
-        page->setBackgroundColor(model.getBackgroundColor());
-        page->setBackgroundType(model.getBackgroundType());
-        liveDoc->addPage(page);
-        liveDoc->unlock();
-        control_->getUndoRedoHandler()->clearContents();
-        if (auto* win = control_->getWindow(); win && win->getXournal()) {
-            win->getXournal()->layoutPages();
-            win->getXournal()->forceUpdatePagenumbers();
-        }
+        resetLiveDocumentToBlank();
         switching_ = false;
         control_->undoRedoChanged();
         if (tabBar_) {
@@ -718,6 +738,14 @@ void TabManager::snapshotActiveTabMtimes() {
     const fs::path pdfFp = doc->getPdfFilepath();
     doc->unlock_shared();
     tab->observedPdfMtime = safeLastWriteTime(pdfFp);
+    if (auto* sync = control_->getAnnotatedPdfSync()) {
+        if (!tab->xoppTarget.empty()) {
+            sync->recordBaselineFromDisk(tab->xoppTarget);
+        }
+        if (!pdfFp.empty()) {
+            sync->recordBaselineFromDisk(pdfFp);
+        }
+    }
 }
 
 bool TabManager::checkActiveTabExternalChange() {
@@ -735,7 +763,9 @@ bool TabManager::checkActiveTabExternalChange() {
     if (!tab->xoppTarget.empty()) {
         auto mt = safeLastWriteTime(tab->xoppTarget);
         if (mt && (!sync || !sync->isSelfWrittenTime(tab->xoppTarget, *mt))) {
-            if (!tab->observedXoppMtime || *mt != *tab->observedXoppMtime) {
+            if (sync && sync->hasExternalModification(tab->xoppTarget)) {
+                changed = true;
+            } else if (!tab->observedXoppMtime || *mt != *tab->observedXoppMtime) {
                 changed = true;
             }
         }
@@ -770,7 +800,6 @@ void TabManager::onWindowFocused() {
     if (!checkActiveTabExternalChange()) {
         return;
     }
-    // Option B Hybrid: auto-reload cleanly on window focus-in only when idle (no active selection/text edit)
     auto* win = control_->getWindow();
     if (win && win->getXournal()) {
         if (win->getXournal()->getSelection() != nullptr || win->getXournal()->getTextEditor() != nullptr) {
@@ -788,6 +817,48 @@ gboolean TabManager::onExternalWatchTick(gpointer data) {
     return G_SOURCE_CONTINUE;
 }
 
+void TabManager::dispatchPendingIdleSyncNow() {
+    if (pendingSyncIdleId_ != 0) {
+        g_source_remove(pendingSyncIdleId_);
+        pendingSyncIdleId_ = 0;
+    }
+    if (switching_ || tabs_.empty()) {
+        return;
+    }
+    TabSession* tab = tabs_[activeIndex_].get();
+    if (!tab->isPdfBacked) {
+        return;
+    }
+    Document* doc = control_->getDocument();
+    doc->lock_shared();
+    const bool hasPdf = doc->getPdfPageCount() > 0 && !doc->getPdfFilepath().empty();
+    doc->unlock_shared();
+    if (!hasPdf || (tab->xoppTarget.empty() && tab->annotatedPdfTarget.empty())) {
+        return;
+    }
+    tab->hasEverSyncedPdf = true;
+    if (!tab->xoppTarget.empty()) {
+        doc->lock();
+        if (doc->getFilepath().empty()) {
+            doc->setFilepath(tab->xoppTarget);
+        }
+        doc->unlock();
+    }
+    if (auto* sync = control_->getAnnotatedPdfSync()) {
+        sync->scheduleSync(doc, tab->xoppTarget, tab->annotatedPdfTarget);
+    }
+    control_->getUndoRedoHandler()->documentSaved();
+}
+
+gboolean TabManager::onDeferredSyncIdle(gpointer data) {
+    auto* self = static_cast<TabManager*>(data);
+    if (self) {
+        self->pendingSyncIdleId_ = 0;
+        self->dispatchPendingIdleSyncNow();
+    }
+    return G_SOURCE_REMOVE;
+}
+
 void TabManager::onActiveDocumentModified() {
     if (switching_ || tabs_.empty()) {
         return;
@@ -799,25 +870,11 @@ void TabManager::onActiveDocumentModified() {
         tab->isBlankPristine = false;
     }
 
+    // Defer snapshot until the current UI event unwinds so layer->addElement() has ALWAYS finished
+    // (fixes missing final stroke when StrokeHandler calls addUndoAction before addElement!).
     if (tab->isPdfBacked && (hasEdit || tab->hasEverSyncedPdf)) {
-        Document* doc = control_->getDocument();
-        doc->lock_shared();
-        const bool hasPdf = doc->getPdfPageCount() > 0 && !doc->getPdfFilepath().empty();
-        doc->unlock_shared();
-
-        if (hasPdf && (!tab->xoppTarget.empty() || !tab->annotatedPdfTarget.empty())) {
-            tab->hasEverSyncedPdf = true;
-            if (!tab->xoppTarget.empty()) {
-                doc->lock();
-                if (doc->getFilepath().empty()) {
-                    doc->setFilepath(tab->xoppTarget);
-                }
-                doc->unlock();
-            }
-            if (auto* sync = control_->getAnnotatedPdfSync()) {
-                sync->scheduleSync(doc, tab->xoppTarget, tab->annotatedPdfTarget);
-            }
-            undo->documentSaved();
+        if (pendingSyncIdleId_ == 0) {
+            pendingSyncIdleId_ = g_idle_add_full(G_PRIORITY_HIGH_IDLE, &TabManager::onDeferredSyncIdle, this, nullptr);
         }
     }
 
@@ -844,6 +901,9 @@ void TabManager::syncActiveTabMetadata() {
 }
 
 void TabManager::flushAllSyncs() {
+    if (pendingSyncIdleId_ != 0) {
+        dispatchPendingIdleSyncNow();
+    }
     if (auto* sync = control_->getAnnotatedPdfSync()) {
         sync->flush();
     }

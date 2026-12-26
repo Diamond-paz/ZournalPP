@@ -14,6 +14,7 @@
 #include "control/Control.h"                     // for Control
 #include "control/PdfCache.h"                    // for PdfCache
 #include "control/ScrollHandler.h"               // for ScrollHandler
+#include "control/StylusHotkeyManager.h"         // for StylusHotkeyManager
 #include "control/ToolHandler.h"                 // for ToolHandler
 #include "control/actions/ActionDatabase.h"      // for ActionDatabase
 #include "control/jobs/XournalScheduler.h"       // for XournalScheduler
@@ -251,15 +252,10 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             }
             if (!this->eKeyHeld) {
                 this->eKeyHeld = true;
-                this->eKeyUsedForErasing = false;
-                this->eKeyDownTimeUs = g_get_monotonic_time();
-                const ToolType cur = control->getToolHandler()->getToolType();
-                this->eKeyWasAlreadyEraser = (cur == TOOL_ERASER);
-                this->eKeyPrevTool = cur;
-                if (cur != TOOL_ERASER) {
-                    this->lastNonEraserTool = cur;
+                if (auto* shm = control->getStylusHotkeyManager()) {
+                    shm->onButtonDown(zournal::LogicalStylusButton::BTN1, 2, 0.0, 0.0, false,
+                                      "Keyboard / Stylus Button 1 (E)", GDK_SOURCE_KEYBOARD, "");
                 }
-                control->selectTool(TOOL_ERASER);
             }
             return true;
         }
@@ -475,22 +471,11 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
             this->getCursor()->updateCursor();
             return true;
         }
-        const gint64 heldMs = (g_get_monotonic_time() - this->eKeyDownTimeUs) / 1000;
-        const bool wasHoldErase = this->eKeyUsedForErasing || heldMs >= 240;
-        const bool wasAlreadyEraser = this->eKeyWasAlreadyEraser;
         this->eKeyHeld = false;
         this->eKeyUsedForErasing = false;
         this->eKeyWasAlreadyEraser = false;
-        if (wasHoldErase) {
-            control->selectTool(this->eKeyPrevTool);
-            this->requestFocus();
-        } else if (wasAlreadyEraser) {
-            // Tap Button 1 / 'E' again while on Eraser -> toggle back to previous non-eraser tool
-            control->selectTool(this->lastNonEraserTool);
-            this->requestFocus();
-        } else {
-            // Short tap 'E' from another tool -> switch to Eraser and focus left sidebar
-            control->getWindow()->focusLeftToolbarForKeyboard();
+        if (auto* shm = control->getStylusHotkeyManager()) {
+            shm->onButtonUp(zournal::LogicalStylusButton::BTN1);
         }
         return true;
     }

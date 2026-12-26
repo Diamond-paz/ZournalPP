@@ -18,6 +18,7 @@
 #include "control/RecentManager.h"                               // for Rece...
 #include "control/ScrollHandler.h"                               // for Scro...
 #include "control/SetsquareController.h"                         // for Sets...
+#include "control/StylusHotkeyManager.h"                         // for StylusHotkeyManager
 #include "control/TabManager.h"                                  // for TabManager
 #include "control/Tool.h"                                        // for Tool
 #include "control/ToolHandler.h"                                 // for Tool...
@@ -221,6 +222,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
     this->pluginController->registerToolbar();
 
     this->annotatedPdfSync = std::make_unique<zournal::AnnotatedPdfSync>();
+    this->stylusHotkeyManager = std::make_unique<zournal::StylusHotkeyManager>(this);
     this->tabManager = std::make_unique<zournal::TabManager>(this);
 }
 
@@ -711,6 +713,9 @@ void Control::setToolDrawingType(DrawingType type) {
         }
 
         this->toolHandler->setDrawingType(type);
+        if (this->stylusHotkeyManager) {
+            this->stylusHotkeyManager->notifyActiveToolChanged(this->toolHandler->getToolType(), type);
+        }
     }
 }
 
@@ -1301,6 +1306,9 @@ void Control::selectTool(ToolType type) {
 
     toolHandler->selectTool(type);
     toolHandler->fireToolChanged();
+    if (this->stylusHotkeyManager) {
+        this->stylusHotkeyManager->notifyActiveToolChanged(type, toolHandler->getDrawingType());
+    }
     if (this->win && this->win->getXournal()) {
         this->win->getXournal()->onExternalToolSelected(type);
     }
@@ -1478,7 +1486,11 @@ void Control::changeColorOfSelection() {
     }
 }
 
-void Control::showSettings() {
+void Control::showSettings() { showSettings(-1); }
+
+void Control::showStylusHotkeysSettings() { showSettings(-2); }
+
+void Control::showSettings(int initialNotebookPage) {
     // take note of some settings before to compare with after
     struct {
         Color selectionColor;
@@ -1610,6 +1622,11 @@ void Control::showSettings() {
                 ctrl->getActionDatabase()->setActionState(Action::TOGGLE_TOUCH_DRAWING,
                                                           settings->getTouchDrawingEnabled());
             });
+    if (initialNotebookPage == -2) {
+        dlg.getPopup()->selectStylusHotkeysTab();
+    } else if (initialNotebookPage >= 0) {
+        dlg.getPopup()->selectNotebookPage(initialNotebookPage);
+    }
     dlg.show(GTK_WINDOW(this->win->getWindow()));
 }
 
@@ -1883,6 +1900,8 @@ void Control::newBlankTab() {
 }
 
 zournal::AnnotatedPdfSync* Control::getAnnotatedPdfSync() const { return this->annotatedPdfSync.get(); }
+
+zournal::StylusHotkeyManager* Control::getStylusHotkeyManager() const { return this->stylusHotkeyManager.get(); }
 
 zournal::TabManager* Control::getTabManager() const { return this->tabManager.get(); }
 

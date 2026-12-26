@@ -1,13 +1,16 @@
 /*
  * Zournal++ (Xournal++ fork)
  *
- * Conflict-free background PDF annotation sync (Option B Hybrid):
+ * Conflict-free background PDF annotation sync:
  *  - Blank/new journals: NO .xopp, NO _annotated.pdf, NO auto-save.
- *  - PDF-backed documents: on 1st stroke and every subsequent stroke, atomically writes
- *    <base>.xopp IMMEDIATELY (< 2 ms) for instant cross-app live vector sync, and debounces
- *    the heavier QPDF <base>_annotated.pdf export (~500 ms idle, flushed synchronously on
- *    tab switch / close / quit) so rapid handwriting never stalls CPU or disk I/O.
- *  - Tracks self-written file timestamps so external file watchers never false-trigger.
+ *  - PDF-backed documents: writes <base>.xopp strictly AFTER each stroke/edit is
+ *    committed to its page/layer, using a monotonically increasing write sequence +
+ *    content hash so fast consecutive writes never collide on filesystem mtime granularity.
+ *  - Before replacing <base>.xopp, checks disk against the last known self-written or
+ *    loaded revision hash so external edits from LaTeX Workshop PDF Reader are never
+ *    silently overwritten.
+ *  - Debounces the heavier QPDF <base>_annotated.pdf export (~500 ms idle, flushed
+ *    synchronously on tab switch / close / quit).
  */
 
 #pragma once
@@ -15,6 +18,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -37,6 +42,14 @@ struct ResolvedOpenTarget {
     fs::path annotatedPdfTarget;
 };
 
+struct FileRevision {
+    fs::file_time_type mtime{};
+    uintmax_t size = 0;
+    uint64_t hash = 0;
+    uint64_t seq = 0;
+    bool valid = false;
+};
+
 class AnnotatedPdfSync {
 public:
     AnnotatedPdfSync();
@@ -47,6 +60,24 @@ public:
 
     static ResolvedOpenTarget resolveOpenTarget(const fs::path& inputPath);
     static std::string canonicalizePathKey(const fs::path& p);
+    static std::optional<FileRevision> computeFileRevision(const fs::path& p);
+
+    /**
+     * Register a callback invoked (on worker thread) when an unmerged external edit is
+     * detected right before writing <base>.xopp, so the UI warns instead of clobbering.
+     */
+    void setExternalConflictCallback(std::function<void(const fs::path&)> cb);
+
+    /**
+     * Record the current disk state of a file as the known clean baseline (on open/reload).
+     */
+    void recordBaselineFromDisk(const fs::path& p);
+
+    /**
+     * Returns true if the file on disk differs (size/hash/mtime) from our last known
+     * self-written or baseline revision.
+     */
+    bool hasExternalModification(const fs::path& p) const;
 
     /**
      * Take a fast (<0.2 ms) immutable snapshot of the live PDF-backed Document (cloning only
@@ -65,17 +96,21 @@ public:
      */
     bool isSelfWrittenTime(const fs::path& p, fs::file_time_type observedTime) const;
 
+    uint64_t lastWriteSeq() const { return writeSeq_.load(std::memory_order_acquire); }
+
 private:
     struct SyncRequest {
         std::shared_ptr<Document> snapshotDoc;
         fs::path xoppTarget;
         fs::path annotatedPdfTarget;
+        uint64_t seq = 0;
     };
 
     void workerLoop();
     bool writeXopp(const SyncRequest& req);
     bool writeAnnotatedPdf(const SyncRequest& req);
-    void recordSelfWrite(const fs::path& p);
+    void recordRevision(const fs::path& p, const FileRevision& rev);
+    std::optional<FileRevision> getKnownRevision(const fs::path& p) const;
     static bool atomicReplaceFile(const fs::path& tmpFile, const fs::path& dstFile);
 
     std::mutex mutex_;
@@ -87,10 +122,13 @@ private:
     bool flushRequested_ = false;
     bool inFlight_ = false;
     bool stop_ = false;
+    std::atomic<uint64_t> writeSeq_{0};
     std::thread worker_;
 
-    mutable std::mutex selfWriteMutex_;
+    mutable std::mutex revMutex_;
+    std::unordered_map<std::string, FileRevision> knownRevisions_;
     std::unordered_map<std::string, fs::file_time_type> selfWrittenTimes_;
+    std::function<void(const fs::path&)> onExternalConflict_;
 };
 
 }  // namespace zournal

@@ -11,6 +11,7 @@
 
 #include "control/Control.h"                            // for Control
 #include "control/DeviceListHelper.h"                   // for InputDevice
+#include "control/StylusHotkeyManager.h"                // for StylusHotkeyManager
 #include "control/settings/Settings.h"                  // for Settings
 #include "gui/XournalView.h"                            // for XournalView
 #include "gui/dialog/DeviceTestingArea.h"               // for DeviceTestingArea
@@ -150,6 +151,16 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
     }
 
     InputEvent event = InputEvents::translateEvent(sourceEvent, this->getSettings());
+
+    // Zournal++ live device readout & proximity-out safety cancel for stylus holds
+    if (this->view && this->view->getControl() && this->view->getControl()->getStylusHotkeyManager()) {
+        auto* shm = this->view->getControl()->getStylusHotkeyManager();
+        if (event.type == PROXIMITY_OUT_EVENT) {
+            shm->cancelAllHolds();
+        } else {
+            shm->recordDeviceActivity(std::string(event.deviceName), inputSource);
+        }
+    }
 
     // Add the device to the list of known devices if it is currently unknown
     if (gdk_device_get_device_type(sourceDevice) != GDK_DEVICE_TYPE_MASTER &&

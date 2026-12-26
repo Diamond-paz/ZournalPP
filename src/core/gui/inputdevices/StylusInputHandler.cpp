@@ -9,11 +9,13 @@
 #include <glib.h>  // for g_message
 
 #include "control/Control.h"                     // for Control
+#include "control/StylusHotkeyManager.h"         // for StylusHotkeyManager
 #include "control/ToolHandler.h"                 // for ToolHandler
 #include "control/tools/EditSelection.h"         // for EditSelection
 #include "control/settings/Settings.h"           // for Settings
 #include "control/settings/SettingsEnums.h"      // for Button, BUTTON_ERASER
 #include "gui/PageView.h"                        // for XojPageView
+#include "gui/Win32DarkTitlebar.h"               // for recordStylusRightButtonActivity
 #include "gui/XournalView.h"                     // for XournalView
 #include "gui/XournalppCursor.h"                 // for XournalppCursor
 #include "gui/inputdevices/HandRecognition.h"    // for HandRecognition
@@ -32,6 +34,8 @@ StylusInputHandler::~StylusInputHandler() = default;
 auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Only handle events when there is no active gesture
     GtkXournal* xournal = inputContext->getXournal();
+    auto* ctrl = xournal->view->getControl();
+    auto* shm = ctrl->getStylusHotkeyManager();
 
     // Zournal++ Eyeglass mode / Space+Button 1/2 drag-to-zoom (Space overrides eyeglass!)
     const bool spaceHeld = xournal->view->isSpaceHeld();
@@ -41,6 +45,9 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
             ((event.button == 1 && (eyeglassActive || xournal->view->isSpaceBtnZoomActive())) ||
              (spaceHeld && (event.button == 2 || event.button == 3)));
     if (isZoomTriggerPress) {
+        if (event.button == 3) {
+            zournal::win32::recordStylusRightButtonActivity();
+        }
         this->dragZoomButton = event.button;
         this->beginDragZoom(event);
         return true;
@@ -56,87 +63,97 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
         return true;
     }
 
-    // Zournal++ Stylus Button 2 (button 3) -> Selection (zero stray dot, zero context menu!)
-    if (event.type == BUTTON_PRESS_EVENT && event.button == 3 && !spaceHeld) {
+    // Zournal++ deterministic state machine for Stylus Button 2 (button 3):
+    // Zero stray dot, zero context menu / system menu, tap=Selection<->Prev, double-tap=Redo, hold/drag=temp Selection
+    if (event.button == 3 && !spaceHeld) {
+        zournal::win32::recordStylusRightButtonActivity();
         bool hitExistingSelection = false;
-        if (xournal->selection) {
+        if (event.type == BUTTON_PRESS_EVENT && xournal->selection) {
             PositionInputData selPos =
                     this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
             hitExistingSelection =
                     xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
                     CURSOR_SELECTION_NONE;
         }
-        if (!hitExistingSelection) {
-            auto* ctrl = xournal->view->getControl();
-            const ToolType cur = ctrl->getToolHandler()->getToolType();
-            this->stylus2SelectActive = true;
-            this->stylus2Dragged = false;
-            this->stylus2WasAlreadySelect = isSelectToolType(cur);
-            this->stylus2PressEvent = event;
-            if (!this->stylus2WasAlreadySelect) {
-                xournal->view->rememberNonSelectTool(cur);
-                ctrl->selectTool(TOOL_SELECT_REGION);
-            }
+        if (event.type == BUTTON_2_PRESS_EVENT || event.type == BUTTON_3_PRESS_EVENT) {
             return true;
         }
-    }
-    if (this->stylus2SelectActive) {
-        if (event.type == MOTION_EVENT) {
-            if (!this->stylus2Dragged) {
-                if (this->stylus2PressEvent.absolute.distance(event.absolute) >= 4.0) {
-                    this->stylus2Dragged = true;
-                    this->deviceClassPressed = true;
-                    this->modifier3 = true;
-                    this->actionStart(this->stylus2PressEvent);
-                    this->actionMotion(event);
+        if (!hitExistingSelection && shm) {
+            if (event.type == BUTTON_PRESS_EVENT) {
+                this->stylus2SelectActive = true;
+                this->stylus2Dragged = false;
+                this->stylus2PressEvent = event;
+                auto outcome = shm->onButtonDown(zournal::LogicalStylusButton::BTN2, event.button,
+                                                 event.absolute.x, event.absolute.y, spaceHeld,
+                                                 std::string(event.deviceName), GDK_SOURCE_PEN, "");
+                if (outcome.startDragZoom) {
+                    this->stylus2SelectActive = false;
+                    this->dragZoomButton = event.button;
+                    this->beginDragZoom(event);
                 }
-            } else {
-                this->actionMotion(event);
+                return true;
             }
-            return true;
-        }
-        if ((event.type == BUTTON_RELEASE_EVENT && event.button == 3) || event.type == GRAB_BROKEN_EVENT) {
-            const bool didDrag = this->stylus2Dragged;
-            const bool wasAlreadySel = this->stylus2WasAlreadySelect;
-            this->stylus2SelectActive = false;
-            this->stylus2Dragged = false;
-            this->modifier3 = false;
-            if (didDrag) {
-                this->deviceClassPressed = false;
-                this->actionEnd(event);
-            } else if (wasAlreadySel) {
-                auto* ctrl = xournal->view->getControl();
-                ctrl->selectTool(xournal->view->getLastNonSelectTool());
-            }
-            return true;
-        }
-    }
-
-    // Track native Stylus Button 1 (button 2) tap-to-toggle Eraser <-> previous tool
-    if (event.deviceClass == INPUT_DEVICE_PEN && event.button == 2) {
-        if (event.type == BUTTON_PRESS_EVENT) {
-            this->stylus1PressTimeUs = g_get_monotonic_time();
-            this->stylus1UsedErasing = false;
-            this->stylus1WasAlreadyEraser = (this->inputContext->getToolHandler()->getToolType() == TOOL_ERASER);
-        } else if (event.type == BUTTON_RELEASE_EVENT && this->stylus1PressTimeUs > 0) {
-            const gint64 heldMs = (g_get_monotonic_time() - this->stylus1PressTimeUs) / 1000;
-            const bool isTap = !this->stylus1UsedErasing && heldMs < 240;
-            this->stylus1PressTimeUs = 0;
-            if (isTap && !spaceHeld) {
-                this->modifier2 = false;
-                auto* ctrl = xournal->view->getControl();
-                if (this->stylus1WasAlreadyEraser) {
-                    ctrl->selectTool(xournal->view->getLastNonEraserTool());
-                } else {
-                    ctrl->selectTool(TOOL_ERASER);
+            if (event.type == BUTTON_RELEASE_EVENT || event.type == GRAB_BROKEN_EVENT) {
+                const bool didDrag = this->stylus2Dragged;
+                this->stylus2SelectActive = false;
+                this->stylus2Dragged = false;
+                this->modifier3 = false;
+                if (didDrag) {
+                    this->deviceClassPressed = false;
+                    this->actionEnd(event);
                 }
+                shm->onButtonUp(zournal::LogicalStylusButton::BTN2);
                 return true;
             }
         }
     }
-    if (event.type == MOTION_EVENT && this->deviceClassPressed &&
-        this->inputContext->getToolHandler()->getToolType() == TOOL_ERASER) {
-        this->stylus1UsedErasing = true;
+    if (this->stylus2SelectActive && shm) {
+        if (event.type == MOTION_EVENT) {
+            auto mo = shm->onButtonMotion(zournal::LogicalStylusButton::BTN2, event.absolute.x, event.absolute.y);
+            if (mo.startSelectionDrag && !this->stylus2Dragged) {
+                this->stylus2Dragged = true;
+                this->deviceClassPressed = true;
+                this->modifier3 = true;
+                this->actionStart(this->stylus2PressEvent);
+                this->actionMotion(event);
+            } else if (this->stylus2Dragged) {
+                this->actionMotion(event);
+            }
+            return true;
+        }
+        if (event.type == LEAVE_EVENT || event.type == PROXIMITY_OUT_EVENT || event.type == GRAB_BROKEN_EVENT) {
+            if (this->stylus2Dragged) {
+                this->deviceClassPressed = false;
+                this->actionEnd(event);
+            }
+            this->stylus2SelectActive = false;
+            this->stylus2Dragged = false;
+            this->modifier3 = false;
+            shm->cancelAllHolds();
+            return true;
+        }
+    }
+
+    // Zournal++ deterministic state machine for native Stylus Button 1 (button 2):
+    // Tap=strict Pen<->Eraser, Double-Tap=Undo, Hold=temp Eraser, Space+Btn1=Zoom
+    if (event.deviceClass == INPUT_DEVICE_PEN && event.button == 2 && shm) {
+        if (event.type == BUTTON_2_PRESS_EVENT || event.type == BUTTON_3_PRESS_EVENT) {
+            return true;
+        }
+        if (event.type == BUTTON_PRESS_EVENT) {
+            auto out = shm->onButtonDown(zournal::LogicalStylusButton::BTN1, event.button,
+                                         event.absolute.x, event.absolute.y, spaceHeld,
+                                         std::string(event.deviceName), GDK_SOURCE_PEN, "");
+            if (out.startDragZoom) {
+                this->dragZoomButton = event.button;
+                this->beginDragZoom(event);
+            }
+            return true;
+        }
+        if (event.type == BUTTON_RELEASE_EVENT) {
+            shm->onButtonUp(zournal::LogicalStylusButton::BTN1);
+            return true;
+        }
     }
 
     // Determine the pressed states of devices and associate them to the current event

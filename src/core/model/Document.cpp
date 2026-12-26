@@ -89,6 +89,9 @@ void Document::clearDocument(bool destroy) {
     this->pageIndex.reset();
     freeTreeContentModel();
 
+    this->pdfDocument = XojPdfDocument();
+    this->attachPdf = false;
+    this->password.clear();
     this->filepath = fs::path{};
     this->pdfFilepath = fs::path{};
 }

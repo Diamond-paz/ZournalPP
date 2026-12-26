@@ -3,11 +3,14 @@
 #ifdef _WIN32
 
 #include <atomic>
+#include <cstdint>
+#include <utility>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <windowsx.h>
 #include <dwmapi.h>
 #include <gdk/gdkwin32.h>
 
@@ -20,6 +23,83 @@ constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
 constexpr DWORD kDwmwaBorderColor = 34;
 constexpr DWORD kDwmwaCaptionColor = 35;
 constexpr DWORD kDwmwaTextColor = 36;
+
+const wchar_t* kPropOrigWndProc = L"ZournalOrigWndProc";
+const wchar_t* kPropCanvasWidget = L"ZournalCanvasWidget";
+
+std::atomic<uint64_t> gLastStylusRightBtnTickMs{0};
+
+bool isRecentStylusRightButton() {
+    const uint64_t last = gLastStylusRightBtnTickMs.load(std::memory_order_acquire);
+    if (last == 0) {
+        return false;
+    }
+    const uint64_t now = GetTickCount64();
+    return now >= last && (now - last) < 600;
+}
+
+bool isScreenPointOverCanvas(GtkWidget* canvas, int screenX, int screenY) {
+    if (!canvas || !GTK_IS_WIDGET(canvas) || !gtk_widget_get_realized(canvas)) {
+        return false;
+    }
+    GdkWindow* gdkCanvas = gtk_widget_get_window(canvas);
+    if (!gdkCanvas) {
+        return false;
+    }
+    gint ox = 0;
+    gint oy = 0;
+    gdk_window_get_origin(gdkCanvas, &ox, &oy);
+
+    GtkAllocation alloc{};
+    gtk_widget_get_allocation(canvas, &alloc);
+    const int scale = gtk_widget_get_scale_factor(canvas);
+    const int left = ox * scale;
+    const int top = oy * scale;
+    const int right = left + alloc.width * scale;
+    const int bottom = top + alloc.height * scale;
+
+    return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
+}
+
+LRESULT CALLBACK canvasMenuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto origProc = reinterpret_cast<WNDPROC>(GetPropW(hwnd, kPropOrigWndProc));
+    auto* canvas = reinterpret_cast<GtkWidget*>(GetPropW(hwnd, kPropCanvasWidget));
+
+    if (msg == WM_NCDESTROY) {
+        RemovePropW(hwnd, kPropOrigWndProc);
+        RemovePropW(hwnd, kPropCanvasWidget);
+        if (origProc) {
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(origProc));
+            return CallWindowProcW(origProc, hwnd, msg, wParam, lParam);
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    if (msg == WM_CONTEXTMENU) {
+        const int sx = GET_X_LPARAM(lParam);
+        const int sy = GET_Y_LPARAM(lParam);
+        if (lParam == static_cast<LPARAM>(-1) || isRecentStylusRightButton() ||
+            isScreenPointOverCanvas(canvas, sx, sy)) {
+            return 0;
+        }
+    } else if (msg == WM_NCRBUTTONDOWN || msg == WM_NCRBUTTONUP) {
+        if (isRecentStylusRightButton()) {
+            return 0;
+        }
+    } else if (msg == WM_SYSCOMMAND) {
+        const UINT cmd = static_cast<UINT>(wParam & 0xFFF0);
+        if (cmd == SC_KEYMENU || cmd == SC_MOUSEMENU) {
+            POINT pt{};
+            const bool havePt = GetCursorPos(&pt) != FALSE;
+            if (isRecentStylusRightButton() || (havePt && isScreenPointOverCanvas(canvas, pt.x, pt.y)) ||
+                (cmd == SC_KEYMENU && lParam == VK_SPACE)) {
+                return 0;
+            }
+        }
+    }
+
+    return origProc ? CallWindowProcW(origProc, hwnd, msg, wParam, lParam) : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
 
 void applyDarkAttributesToHwnd(HWND hwnd) {
     if (!hwnd || !IsWindow(hwnd)) {
@@ -39,7 +119,6 @@ void applyDarkAttributesToHwnd(HWND hwnd) {
     DwmSetWindowAttribute(hwnd, kDwmwaTextColor, &textWhite, sizeof(textWhite));
     DwmSetWindowAttribute(hwnd, kDwmwaBorderColor, &borderDark, sizeof(borderDark));
 
-    // Apply embedded Zournal++ EXE icon (resource 0) to every window titlebar/taskbar button
     HINSTANCE hInst = GetModuleHandleW(nullptr);
     if (hInst) {
         HICON bigIcon = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(0), IMAGE_ICON,
@@ -66,7 +145,6 @@ gboolean windowSignalHook(GSignalInvocationHint*, guint, const GValue* paramValu
     if (obj && GTK_IS_WINDOW(obj)) {
         GtkWidget* widget = GTK_WIDGET(obj);
         applyDarkTitlebar(widget);
-        // Also run once on idle in case the Win32 native frame finishes subclassing right after map.
         g_object_ref(widget);
         g_idle_add(
                 [](gpointer data) -> gboolean {
@@ -102,7 +180,6 @@ void installGlobalDarkTitlebarHook() {
         return;
     }
 
-    // Ensure GtkWidget / GtkWindow GTypes and their signals are registered.
     gpointer winClass = g_type_class_ref(GTK_TYPE_WINDOW);
     const guint realizeId = g_signal_lookup("realize", GTK_TYPE_WIDGET);
     const guint mapId = g_signal_lookup("map", GTK_TYPE_WIDGET);
@@ -149,6 +226,52 @@ void bringWindowToForeground(GtkWidget* window) {
     }
 }
 
+void installCanvasContextMenuGuard(GtkWidget* mainWindow, GtkWidget* canvasWidget) {
+    if (!mainWindow || !GTK_IS_WINDOW(mainWindow)) {
+        return;
+    }
+    auto attach = [mainWindow, canvasWidget]() {
+        if (!gtk_widget_get_realized(mainWindow)) {
+            return;
+        }
+        GdkWindow* gdkWin = gtk_widget_get_window(mainWindow);
+        if (!gdkWin) {
+            return;
+        }
+        HWND hwnd = reinterpret_cast<HWND>(GDK_WINDOW_HWND(gdkWin));
+        if (!hwnd || !IsWindow(hwnd)) {
+            return;
+        }
+        SetPropW(hwnd, kPropCanvasWidget, reinterpret_cast<HANDLE>(canvasWidget));
+        if (!GetPropW(hwnd, kPropOrigWndProc)) {
+            auto orig = reinterpret_cast<WNDPROC>(
+                    SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(canvasMenuGuardWndProc)));
+            if (orig) {
+                SetPropW(hwnd, kPropOrigWndProc, reinterpret_cast<HANDLE>(orig));
+            }
+        }
+    };
+
+    if (gtk_widget_get_realized(mainWindow)) {
+        attach();
+    } else {
+        using WidgetPair = std::pair<GtkWidget*, GtkWidget*>;
+        g_signal_connect_data(
+                mainWindow, "realize",
+                G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                    auto* fn = static_cast<WidgetPair*>(data);
+                    installCanvasContextMenuGuard(fn->first, fn->second);
+                }),
+                new WidgetPair(mainWindow, canvasWidget),
+                [](gpointer d, GClosure*) { delete static_cast<WidgetPair*>(d); },
+                GConnectFlags(0));
+    }
+}
+
+void recordStylusRightButtonActivity() {
+    gLastStylusRightBtnTickMs.store(GetTickCount64(), std::memory_order_release);
+}
+
 }  // namespace zournal::win32
 
 #else
@@ -161,6 +284,8 @@ void bringWindowToForeground(GtkWidget* window) {
         gtk_window_present(GTK_WINDOW(window));
     }
 }
+void installCanvasContextMenuGuard(GtkWidget*, GtkWidget*) {}
+void recordStylusRightButtonActivity() {}
 }  // namespace zournal::win32
 
 #endif

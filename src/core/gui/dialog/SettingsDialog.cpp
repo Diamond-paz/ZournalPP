@@ -71,6 +71,13 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
     gtk_box_append(GTK_BOX(builder.get("latexTabBox")), this->latexPanel.getPanel());
     gtk_box_append(GTK_BOX(builder.get("paletteTabBox")), this->paletteTab.getPanel());
 
+    if (GtkWidget* nb = builder.get("notebook1")) {
+        this->stylusHotkeysTab = std::make_unique<zournal::StylusHotkeysTab>(control->getStylusHotkeyManager());
+        GtkWidget* tabLabel = gtk_label_new("Stylus & Hotkeys");
+        this->stylusHotkeysPageIdx = gtk_notebook_append_page(GTK_NOTEBOOK(nb), this->stylusHotkeysTab->getWidget(), tabLabel);
+        gtk_widget_show(tabLabel);
+    }
+
     g_signal_connect(GTK_RANGE(builder.get("zoomCallibSlider")), "value-changed",
                      G_CALLBACK(+[](GtkRange* range, gpointer self) {
                          static_cast<SettingsDialog*>(self)->setDpi(round_cast<int>(gtk_range_get_value(range)));
@@ -1095,10 +1102,26 @@ void SettingsDialog::save() {
 
     this->latexPanel.save(settings->latexSettings);
 
+    if (this->stylusHotkeysTab) {
+        this->stylusHotkeysTab->save();
+    }
+
     settings->transactionEnd();
 
     this->control->getWindow()->setGtkTouchscreenScrollingForDeviceMapping();
 
     this->control->initButtonTool();
     this->control->getWindow()->getXournal()->onSettingsChanged();
+}
+
+void SettingsDialog::selectNotebookPage(int page) {
+    if (GtkWidget* nb = builder.get("notebook1"); nb && page >= 0) {
+        gtk_notebook_set_current_page(GTK_NOTEBOOK(nb), page);
+    }
+}
+
+void SettingsDialog::selectStylusHotkeysTab() {
+    if (this->stylusHotkeysPageIdx >= 0) {
+        selectNotebookPage(this->stylusHotkeysPageIdx);
+    }
 }

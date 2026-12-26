@@ -1,7 +1,8 @@
 /*
- * Zournal (Xournal++ fork)
+ * Zournal++ (Xournal++ fork)
  *
- * Forces pure-black Windows DWM title bars on the main window and all GTK dialogs.
+ * Forces pure-black Windows DWM title bars on the main window and all GTK dialogs,
+ * plus Win32 canvas context-menu / system-menu suppression for Stylus Button 2.
  */
 
 #pragma once
@@ -17,15 +18,27 @@ void applyDarkTitlebar(GtkWidget* window);
 
 /**
  * Install global GTK_TYPE_WINDOW realize/map emission hooks so every window and dialog
- * (Preferences, Insert LaTeX, Select Background Color, File Choosers, Message Boxes, etc.)
  * receives a pure-black title bar matching the dark toolbar theme.
  */
 void installGlobalDarkTitlebarHook();
 
 /**
- * Restore and reliably bring a GTK top-level window to the foreground on Windows
- * (used when single-instance IPC activates an already-open tab from VS Code / Explorer).
+ * Restore and reliably bring a GTK top-level window to the foreground on Windows.
  */
 void bringWindowToForeground(GtkWidget* window);
+
+/**
+ * Subclass the main window HWND on Windows to block WM_CONTEXTMENU, stray
+ * WM_NCRBUTTONDOWN/UP, and DefWindowProc SC_KEYMENU/SC_MOUSEMENU system menus
+ * triggered over the canvas or immediately after a stylus right-button press,
+ * while preserving normal right-click behavior on menus, tab bar, and sidebars.
+ */
+void installCanvasContextMenuGuard(GtkWidget* mainWindow, GtkWidget* canvasWidget);
+
+/**
+ * Record a timestamp whenever Stylus Button 2 (button 3) is pressed/released so
+ * delayed Win32 WM_CONTEXTMENU / WM_SYSCOMMAND follow-up messages are suppressed.
+ */
+void recordStylusRightButtonActivity();
 
 }  // namespace zournal::win32

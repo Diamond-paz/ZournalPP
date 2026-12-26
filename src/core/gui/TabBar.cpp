@@ -42,6 +42,19 @@ TabBar::TabBar() {
                      }),
                      this);
 
+    stylusBtn_ = gtk_button_new_with_label("Stylus");
+    gtk_widget_set_can_focus(stylusBtn_, FALSE);
+    gtk_widget_set_tooltip_text(stylusBtn_, "Stylus & Hotkeys — live device readout, button profiles & capture");
+    gtk_button_set_relief(GTK_BUTTON(stylusBtn_), GTK_RELIEF_NONE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(stylusBtn_), "zournal-tab-reload");
+    g_signal_connect(stylusBtn_, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
+                         auto* self = static_cast<TabBar*>(d);
+                         if (self->onOpenStylusSettings_) {
+                             self->onOpenStylusSettings_();
+                         }
+                     }),
+                     this);
+
     addBtn_ = gtk_button_new_with_label("+");
     gtk_widget_set_can_focus(addBtn_, FALSE);
     gtk_widget_set_tooltip_text(addBtn_, "New Tab (Ctrl+T)");
@@ -57,6 +70,7 @@ TabBar::TabBar() {
 
     gtk_box_append(GTK_BOX(rootBox_), scrolled_);
     gtk_box_append(GTK_BOX(rootBox_), reloadBtn_);
+    gtk_box_append(GTK_BOX(rootBox_), stylusBtn_);
     gtk_box_append(GTK_BOX(rootBox_), addBtn_);
     gtk_widget_show_all(rootBox_);
 }
@@ -80,11 +94,13 @@ void TabBar::setExternalUpdateNotice(bool visible, const std::string& tooltip) {
 }
 
 void TabBar::setCallbacks(std::function<void(size_t)> onSelect, std::function<void(size_t)> onClose,
-                          std::function<void()> onNewTab, std::function<void()> onReloadExternal) {
+                          std::function<void()> onNewTab, std::function<void()> onReloadExternal,
+                          std::function<void()> onOpenStylusSettings) {
     onSelect_ = std::move(onSelect);
     onClose_ = std::move(onClose);
     onNewTab_ = std::move(onNewTab);
     onReloadExternal_ = std::move(onReloadExternal);
+    onOpenStylusSettings_ = std::move(onOpenStylusSettings);
 }
 
 void TabBar::rebuild(const std::vector<TabItemView>& items) {

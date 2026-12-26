@@ -31,7 +31,8 @@ public:
     void setVisible(bool visible);
 
     void setCallbacks(std::function<void(size_t)> onSelect, std::function<void(size_t)> onClose,
-                      std::function<void()> onNewTab, std::function<void()> onReloadExternal = {});
+                      std::function<void()> onNewTab, std::function<void()> onReloadExternal = {},
+                      std::function<void()> onOpenStylusSettings = {});
 
     void rebuild(const std::vector<TabItemView>& items);
     void setExternalUpdateNotice(bool visible, const std::string& tooltip = {});
@@ -41,6 +42,7 @@ private:
     GtkWidget* scrolled_ = nullptr;
     GtkWidget* tabsBox_ = nullptr;
     GtkWidget* reloadBtn_ = nullptr;
+    GtkWidget* stylusBtn_ = nullptr;
     GtkWidget* addBtn_ = nullptr;
 
     std::vector<TabItemView> lastItems_;
@@ -50,6 +52,7 @@ private:
     std::function<void(size_t)> onClose_;
     std::function<void()> onNewTab_;
     std::function<void()> onReloadExternal_;
+    std::function<void()> onOpenStylusSettings_;
 };
 
 }  // namespace zournal

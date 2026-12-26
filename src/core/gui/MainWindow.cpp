@@ -11,6 +11,7 @@
 #include "control/Control.h"                            // for Control
 #include "control/DeviceListHelper.h"                   // for getSourceMapping
 #include "control/ScrollHandler.h"                      // for ScrollHandler
+#include "control/StylusHotkeyManager.h"                // for StylusHotkeyManager
 #include "control/TabManager.h"                         // for TabManager
 #include "control/actions/ActionDatabase.h"             // for ActionDatabase
 #include "control/jobs/XournalScheduler.h"              // for XournalScheduler
@@ -185,6 +186,15 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                          auto* self = static_cast<MainWindow*>(data);
                          if (self && self->control && self->control->getTabManager()) {
                              self->control->getTabManager()->onWindowFocused();
+                         }
+                         return FALSE;
+                     }),
+                     this);
+    g_signal_connect(this->window, "focus-out-event",
+                     G_CALLBACK(+[](GtkWidget*, GdkEventFocus*, gpointer data) -> gboolean {
+                         auto* self = static_cast<MainWindow*>(data);
+                         if (self && self->control && self->control->getStylusHotkeyManager()) {
+                             self->control->getStylusHotkeyManager()->cancelAllHolds();
                          }
                          return FALSE;
                      }),
@@ -402,6 +412,12 @@ void MainWindow::initXournalWidget() {
     scrollHandling = std::make_unique<ScrollHandling>(GTK_SCROLLED_WINDOW(winXournal));
 
     this->xournal = std::make_unique<XournalView>(vpXournal, control, scrollHandling.get());
+
+    // Suppress GTK popup-menu & Win32 WM_CONTEXTMENU / WM_SYSCOMMAND system menu over canvas
+    auto suppressPopup = G_CALLBACK(+[](GtkWidget*, gpointer) -> gboolean { return TRUE; });
+    g_signal_connect(winXournal, "popup-menu", suppressPopup, nullptr);
+    g_signal_connect(vpXournal, "popup-menu", suppressPopup, nullptr);
+    zournal::win32::installCanvasContextMenuGuard(this->window, this->xournal->getWidget());
 
     control->getZoomControl()->initZoomHandler(this->window, winXournal, xournal.get(), control);
     gtk_widget_show_all(winXournal);

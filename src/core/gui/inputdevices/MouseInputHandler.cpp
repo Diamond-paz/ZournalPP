@@ -5,9 +5,11 @@
 #include "MouseInputHandler.h"
 
 #include "control/Control.h"                   // for Control
+#include "control/StylusHotkeyManager.h"       // for StylusHotkeyManager
 #include "control/ToolHandler.h"               // for ToolHandler
 #include "control/tools/EditSelection.h"       // for EditSelection
 #include "control/settings/SettingsEnums.h"    // for Button, BUTTON_MOUSE_M...
+#include "gui/Win32DarkTitlebar.h"             // for recordStylusRightButtonActivity
 #include "gui/XournalView.h"                   // for XournalView
 #include "gui/XournalppCursor.h"               // for XournalppCursor
 #include "gui/inputdevices/InputEvents.h"      // for InputEvent, BUTTON_PRE...
@@ -27,6 +29,8 @@ MouseInputHandler::~MouseInputHandler() = default;
 auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Only handle events when there is no active gesture
     GtkXournal* xournal = inputContext->getXournal();
+    auto* ctrl = xournal->view->getControl();
+    auto* shm = ctrl->getStylusHotkeyManager();
 
     // Zournal++ Okular-style middle-button drag-to-zoom (button 2) + Hold Z Eyeglass / Space+Btn zoom
     const bool spaceHeld = xournal->view->isSpaceHeld();
@@ -35,6 +39,9 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
             (event.button == 1 && (eyeglassActive || xournal->view->isSpaceBtnZoomActive())) ||
             (spaceHeld && event.button == 3);
     if (event.type == BUTTON_PRESS_EVENT && (event.button == 2 || zoomModeClick)) {
+        if (event.button == 3) {
+            zournal::win32::recordStylusRightButtonActivity();
+        }
         pressedButton = event.button;
         this->beginDragZoom(event);
         return true;
@@ -51,60 +58,75 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     }
 
     // Zournal++ Button 3 (Huion Stylus Button 2 right-click emulation):
-    // Bind cleanly to Selection (TOOL_SELECT_REGION), suppressing context menus and stray Pen dots!
-    if (event.type == BUTTON_PRESS_EVENT && event.button == 3 && !spaceHeld) {
+    // Deterministic state machine: zero stray dot, zero context/system menu!
+    if (event.button == 3 && !spaceHeld) {
+        zournal::win32::recordStylusRightButtonActivity();
+        if (event.type == BUTTON_2_PRESS_EVENT || event.type == BUTTON_3_PRESS_EVENT) {
+            return true;
+        }
         bool hitExistingSelection = false;
-        if (xournal->selection) {
+        if (event.type == BUTTON_PRESS_EVENT && xournal->selection) {
             PositionInputData selPos =
                     this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
             hitExistingSelection =
                     xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
                     CURSOR_SELECTION_NONE;
         }
-        if (!hitExistingSelection) {
-            auto* ctrl = xournal->view->getControl();
-            const ToolType cur = ctrl->getToolHandler()->getToolType();
-            this->rightBtnSelectActive = true;
-            this->rightBtnDragged = false;
-            this->rightBtnWasAlreadySelect = isSelectToolType(cur);
-            this->rightBtnPressEvent = event;
-            if (!this->rightBtnWasAlreadySelect) {
-                xournal->view->rememberNonSelectTool(cur);
-                ctrl->selectTool(TOOL_SELECT_REGION);
+        if (!hitExistingSelection && shm) {
+            if (event.type == BUTTON_PRESS_EVENT) {
+                this->rightBtnSelectActive = true;
+                this->rightBtnDragged = false;
+                this->rightBtnPressEvent = event;
+                auto outcome = shm->onButtonDown(zournal::LogicalStylusButton::BTN2, event.button,
+                                                 event.absolute.x, event.absolute.y, spaceHeld,
+                                                 std::string(event.deviceName), GDK_SOURCE_MOUSE, "");
+                if (outcome.startDragZoom) {
+                    this->rightBtnSelectActive = false;
+                    this->pressedButton = 3;
+                    this->beginDragZoom(event);
+                }
+                return true;
             }
-            return true;
+            if (event.type == BUTTON_RELEASE_EVENT || event.type == GRAB_BROKEN_EVENT) {
+                const bool didDrag = this->rightBtnDragged;
+                this->rightBtnSelectActive = false;
+                this->rightBtnDragged = false;
+                this->modifier3 = false;
+                if (didDrag) {
+                    this->pressedButton = BUTTON_NONE;
+                    this->deviceClassPressed = false;
+                    this->actionEnd(event);
+                }
+                shm->onButtonUp(zournal::LogicalStylusButton::BTN2);
+                return true;
+            }
         }
     }
-    if (this->rightBtnSelectActive) {
+    if (this->rightBtnSelectActive && shm) {
         if (event.type == MOTION_EVENT) {
-            if (!this->rightBtnDragged) {
-                if (this->rightBtnPressEvent.absolute.distance(event.absolute) >= 4.0) {
-                    this->rightBtnDragged = true;
-                    this->pressedButton = 3;
-                    this->deviceClassPressed = true;
-                    this->modifier3 = true;
-                    this->actionStart(this->rightBtnPressEvent);
-                    this->actionMotion(event);
-                }
-            } else {
+            auto mo = shm->onButtonMotion(zournal::LogicalStylusButton::BTN2, event.absolute.x, event.absolute.y);
+            if (mo.startSelectionDrag && !this->rightBtnDragged) {
+                this->rightBtnDragged = true;
+                this->pressedButton = 3;
+                this->deviceClassPressed = true;
+                this->modifier3 = true;
+                this->actionStart(this->rightBtnPressEvent);
+                this->actionMotion(event);
+            } else if (this->rightBtnDragged) {
                 this->actionMotion(event);
             }
             return true;
         }
-        if ((event.type == BUTTON_RELEASE_EVENT && event.button == 3) || event.type == GRAB_BROKEN_EVENT) {
-            const bool didDrag = this->rightBtnDragged;
-            const bool wasAlreadySel = this->rightBtnWasAlreadySelect;
-            this->rightBtnSelectActive = false;
-            this->rightBtnDragged = false;
-            this->modifier3 = false;
-            if (didDrag) {
+        if (event.type == LEAVE_EVENT || event.type == GRAB_BROKEN_EVENT) {
+            if (this->rightBtnDragged) {
                 this->pressedButton = BUTTON_NONE;
                 this->deviceClassPressed = false;
                 this->actionEnd(event);
-            } else if (wasAlreadySel) {
-                auto* ctrl = xournal->view->getControl();
-                ctrl->selectTool(xournal->view->getLastNonSelectTool());
             }
+            this->rightBtnSelectActive = false;
+            this->rightBtnDragged = false;
+            this->modifier3 = false;
+            shm->cancelAllHolds();
             return true;
         }
     }

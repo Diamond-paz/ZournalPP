@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -26,6 +27,7 @@
 #include "LanguageConfigGui.h"
 #include "LatexSettingsPanel.h"
 #include "SettingsDialogPaletteTab.h"
+#include "StylusHotkeysTab.h"
 #include "config-features.h"  // for ENABLE_AUDIO
 #include "filesystem.h"       // for path
 
@@ -42,6 +44,8 @@ public:
     ~SettingsDialog();
 
     inline GtkWindow* getWindow() const { return window.get(); }
+    void selectNotebookPage(int page);
+    void selectStylusHotkeysTab();
 
 private:
     void save();
@@ -100,6 +104,8 @@ private:
 
     LatexSettingsPanel latexPanel;
     SettingsDialogPaletteTab paletteTab;
+    std::unique_ptr<zournal::StylusHotkeysTab> stylusHotkeysTab;
+    int stylusHotkeysPageIdx = -1;
 
     std::function<void()> callback;
 };

@@ -119,6 +119,8 @@ public:
 private:
     void stashActiveTab();
     void restoreActiveTab();
+    void resetLiveDocumentToBlank();
+    void dispatchPendingIdleSyncNow();
     void finalizeCloseTab(size_t index);
     void snapshotActiveTabMtimes();
     bool checkActiveTabExternalChange();
@@ -128,6 +130,7 @@ private:
     size_t countDirtyNonPdfTabs() const;
 
     static gboolean onExternalWatchTick(gpointer data);
+    static gboolean onDeferredSyncIdle(gpointer data);
 
     struct ClosedTabEntry {
         fs::path filepath;
@@ -146,6 +149,7 @@ private:
     uint64_t nextTabId_ = 1;
     bool switching_ = false;
     guint externalWatchSourceId_ = 0;
+    guint pendingSyncIdleId_ = 0;
 };
 
 }  // namespace zournal
