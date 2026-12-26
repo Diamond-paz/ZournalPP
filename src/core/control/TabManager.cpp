@@ -1197,6 +1197,7 @@ void TabManager::dispatchPendingIdleSyncNow() {
         sync->scheduleSync(doc, tab->xoppTarget, tab->annotatedPdfTarget);
     }
     control_->getUndoRedoHandler()->documentSaved();
+    control_->updateWindowTitle();
 }
 
 gboolean TabManager::onDeferredSyncIdle(gpointer data) {
