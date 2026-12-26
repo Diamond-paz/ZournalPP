@@ -21,6 +21,11 @@ namespace {
 constexpr const char* kConfigFilename = "zournal-stylus-profiles.ini";
 constexpr const char* kGlobalGroup = "General";
 
+// The second press of a double-tap becomes a hold or a drag only after a longer time or distance than a first press, so
+// that a slightly slow or shaky double-tap still counts as one
+constexpr int SECOND_PRESS_HOLD_FACTOR = 2;
+constexpr double SECOND_PRESS_DRAG_PX = 12.0;
+
 struct TimerPayload {
     StylusHotkeyManager* self;
     LogicalStylusButton btn;
@@ -749,11 +754,28 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
     }
 }
 
+void StylusHotkeyManager::startHoldTimer(LogicalStylusButton btn, int ms) {
+    auto& st = btnStates_[static_cast<size_t>(btn)];
+    auto* payload = new TimerPayload{this, btn};
+    st.holdTimerId = g_timeout_add_full(
+            G_PRIORITY_DEFAULT, static_cast<guint>(ms),
+            [](gpointer data) -> gboolean {
+                auto* p = static_cast<TimerPayload*>(data);
+                if (p && p->self) {
+                    p->self->btnStates_[static_cast<size_t>(p->btn)].holdTimerId = 0;
+                    p->self->engageHold(p->btn, false);
+                }
+                return G_SOURCE_REMOVE;
+            },
+            payload, [](gpointer data) { delete static_cast<TimerPayload*>(data); });
+}
+
 void StylusHotkeyManager::engageHold(LogicalStylusButton btn, bool fromDrag) {
     auto& st = btnStates_[static_cast<size_t>(btn)];
-    if (!st.down || st.holdEngaged || st.isSecondTap || st.chordActive) {
+    if (!st.down || st.holdEngaged || st.chordActive) {
         return;
     }
+    st.isSecondTap = false;
     clearTimer(st.holdTimerId);
     st.holdEngaged = true;
     const StylusAction holdAct = getAction(holdTriggerFor(btn));
@@ -845,6 +867,12 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
             control_->selectTool(st.preTapTool);
         }
         recordRawEvent(rawButton, "double-tap", mods);
+
+        // The press may also turn out to be a hold or a drag that follows a tap quickly
+        st.holdPrevTool = st.preTapTool;
+        if (getAction(holdTriggerFor(btn)) != StylusAction::NONE) {
+            startHoldTimer(btn, holdMs_ * SECOND_PRESS_HOLD_FACTOR);
+        }
         return out;
     }
 
@@ -866,17 +894,7 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
         out.startImmediateSelection = true;
     }
 
-    auto* payload = new TimerPayload{this, btn};
-    st.holdTimerId = g_timeout_add_full(
-            G_PRIORITY_DEFAULT, static_cast<guint>(holdMs_),
-            [](gpointer data) -> gboolean {
-                auto* p = static_cast<TimerPayload*>(data);
-                if (p && p->self) {
-                    p->self->engageHold(p->btn, false);
-                }
-                return G_SOURCE_REMOVE;
-            },
-            payload, [](gpointer data) { delete static_cast<TimerPayload*>(data); });
+    startHoldTimer(btn, holdMs_);
 
     return out;
 }
@@ -884,11 +902,15 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
 StylusMotionOutcome StylusHotkeyManager::onButtonMotion(LogicalStylusButton btn, double x, double y) {
     StylusMotionOutcome out;
     auto& st = btnStates_[static_cast<size_t>(btn)];
-    if (!st.down || st.isSecondTap || st.chordActive) {
+    if (!st.down || st.chordActive) {
         return out;
     }
 
     const double dist = std::hypot(x - st.downX, y - st.downY);
+    if (st.isSecondTap && (dist < std::max(static_cast<double>(dragPx_), SECOND_PRESS_DRAG_PX) ||
+                           getAction(holdTriggerFor(btn)) == StylusAction::NONE)) {
+        return out;
+    }
     if (!st.holdEngaged && dist >= static_cast<double>(dragPx_)) {
         engageHold(btn, true);
         if (st.engagedHoldAction == StylusAction::TEMP_SELECTION_HOLD && !st.selectionDragStarted) {

@@ -185,6 +185,7 @@ private:
     };
 
     void clearTimer(guint& id);
+    void startHoldTimer(LogicalStylusButton btn, int ms);
     void engageHold(LogicalStylusButton btn, bool fromDrag);
     void restoreFromHold(ButtonState& st);
     void emitLive();
