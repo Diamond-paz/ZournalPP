@@ -365,6 +365,33 @@ void SaveHandler::saveTo(OutputStream* out, const fs::path& filepath, ProgressLi
     }
 }
 
+bool SaveHandler::moveAttachedImages(const fs::path& from, const fs::path& to) const {
+    bool ok = true;
+    for (const auto& info: backgroundImages) {
+        if (info.newPath) {
+            const auto src = (fs::path(from) += ".") += info.newPath.value();
+            const auto dst = (fs::path(to) += ".") += info.newPath.value();
+            std::error_code ec;
+            fs::rename(src, dst, ec);
+            if (ec) {
+                g_warning("Could not rename background image \"%s\": %s", char_cast(src.u8string().c_str()),
+                          ec.message().c_str());
+                ok = false;
+            }
+        }
+    }
+    return ok;
+}
+
+void SaveHandler::removeAttachedImages(const fs::path& filepath) const {
+    for (const auto& info: backgroundImages) {
+        if (info.newPath) {
+            std::error_code ec;
+            fs::remove((fs::path(filepath) += ".") += info.newPath.value(), ec);
+        }
+    }
+}
+
 void SaveHandler::updateDocumentInfo(Document* doc) {
     for (auto& info: backgroundImages) {
         if (info.newPath) {

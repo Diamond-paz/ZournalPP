@@ -49,10 +49,6 @@ void AutosaveJob::run() {
     tempfile += u8"~";
     handler.saveTo(tempfile);
 
-    doc->lock();
-    handler.updateDocumentInfo(doc);
-    doc->unlock();
-
     this->error = handler.getErrorMessage();
     if (!this->error.empty()) {
         callAfterRun();
@@ -68,12 +64,17 @@ void AutosaveJob::run() {
             } else {
                 Util::safeRenameFile(tempfile, filepath);
             }
+            handler.moveAttachedImages(tempfile, filepath);
             control->setLastAutosaveFile(filepath);
         } catch (const fs::filesystem_error& e) {
             auto fmtstr = _F("Could not rename autosave file from \"{1}\" to \"{2}\": {3}");
             this->error = FS(fmtstr % tempfile.u8string() % filepath.u8string() % e.what());
         }
     }
+
+    doc->lock();
+    handler.updateDocumentInfo(doc);
+    doc->unlock();
 }
 
 auto AutosaveJob::getType() -> JobType { return JOB_TYPE_AUTOSAVE; }

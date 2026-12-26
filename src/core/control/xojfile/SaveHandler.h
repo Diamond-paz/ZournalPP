@@ -48,6 +48,14 @@ public:
      * anywhere
      */
     void saveTo(OutputStream* out, const fs::path& filepath, ProgressListener* listener = nullptr);
+    /**
+     * After saving to a temporary file that then replaced `to`: rename the attached background images, which are named
+     * after the file they belong to, in the same way.
+     * @return false if an image could not be renamed
+     */
+    bool moveAttachedImages(const fs::path& from, const fs::path& to) const;
+    /// Remove the attached background images written for `filepath`
+    void removeAttachedImages(const fs::path& filepath) const;
     /// Update document information. Requires write access to the Document.
     void updateDocumentInfo(Document* doc);
 

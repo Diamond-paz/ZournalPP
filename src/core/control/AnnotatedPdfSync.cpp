@@ -599,6 +599,7 @@ bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
         }
         auto tmpRev = computeFileRevision(tmpXopp);
         if (atomicReplaceFile(tmpXopp, req.xoppTarget)) {
+            saver.moveAttachedImages(tmpXopp, req.xoppTarget);
             if (auto finalRev = computeFileRevision(req.xoppTarget)) {
                 finalRev->seq = req.seq;
                 recordRevision(req.xoppTarget, *finalRev);
