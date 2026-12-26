@@ -791,6 +791,7 @@ bool TabManager::reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf) {
     const size_t newPdfCount = liveDoc->getPdfPageCount();
     size_t maxExistingPdfNr = 0;
     bool hasAnyPdfPage = false;
+    size_t lostAnnotatedPages = 0;
     for (size_t i = 0; i < liveDoc->getPageCount(); ++i) {
         PageRef p = liveDoc->getPage(i);
         if (p && p->getBackgroundType().isPdfPage()) {
@@ -808,6 +809,8 @@ bool TabManager::reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf) {
                             p->setSize(w, h);
                         }
                     }
+                } else if (p->isAnnotated()) {
+                    ++lostAnnotatedPages;
                 }
             }
         }
@@ -851,7 +854,16 @@ bool TabManager::reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf) {
         }
     }
     control_->updatePageActions();
-    control_->showTransientStatusMessage("PDF reloaded after LaTeX compile", 2500);
+    if (lostAnnotatedPages == 0) {
+        control_->showTransientStatusMessage("PDF reloaded after LaTeX compile", 2500);
+    } else {
+        control_->showTransientStatusMessage(
+                "PDF reloaded after LaTeX compile. " +
+                        (lostAnnotatedPages == 1 ? std::string("1 page with notes is") :
+                                                   std::to_string(lostAnnotatedPages) + " pages with notes are") +
+                        " no longer in the PDF; the notes are kept",
+                8000);
+    }
     return true;
 }
 

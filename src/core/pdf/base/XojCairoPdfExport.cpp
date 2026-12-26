@@ -150,7 +150,9 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
         auto pgNo = p->getPdfPageNr();
         XojPdfPageSPtr popplerPage = doc->getPdfPage(pgNo);
 
-        popplerPage->renderForPrinting(cr);
+        if (popplerPage) {  // The page may be gone if the PDF has fewer pages than before
+            popplerPage->renderForPrinting(cr);
+        }
     }
 
     xoj::view::BackgroundFlags flags;

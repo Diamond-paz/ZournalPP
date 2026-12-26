@@ -67,6 +67,9 @@ auto HybridPdfExport::createPdf(fs::path const& file, const PageRangeVector& ran
         this->progressListener->setMaximumState(count);
     }
 
+    // A recompiled PDF can have fewer pages than before. Annotations on the lost pages are exported without background.
+    const size_t pdfPageCount = doc->getPdfPageCount();
+
     size_t progress = 0;
     std::vector<OutputPageInfo> overlayToBackgroundIndex;
     overlayToBackgroundIndex.reserve(count);
@@ -75,12 +78,14 @@ auto HybridPdfExport::createPdf(fs::path const& file, const PageRangeVector& ran
         for (size_t i = e.first; i <= max; i++) {
 
             PageRef p = doc->getPage(i);
-            if (p->isAnnotated() || p->getPdfPageNr() == npos) {
+            const size_t pdfPageNr = p->getPdfPageNr();
+            const bool lostPdfPage = pdfPageNr != npos && pdfPageNr >= pdfPageCount;
+            if (p->isAnnotated() || pdfPageNr == npos) {
                 // Pages with only a PDF background and no annotations will be copied directly
                 exportPage(i, false /* omit background if PDF */);
-                overlayToBackgroundIndex.push_back({true, doc->getPage(i)->getPdfPageNr()});
-            } else {
-                overlayToBackgroundIndex.push_back({false, doc->getPage(i)->getPdfPageNr()});
+                overlayToBackgroundIndex.push_back({true, lostPdfPage ? npos : pdfPageNr});
+            } else if (!lostPdfPage) {
+                overlayToBackgroundIndex.push_back({false, pdfPageNr});
             }
 
             if (this->progressListener) {
@@ -90,6 +95,11 @@ auto HybridPdfExport::createPdf(fs::path const& file, const PageRangeVector& ran
     }
 
     if (!endPdf()) {
+        return false;
+    }
+
+    if (overlayToBackgroundIndex.empty()) {
+        this->lastError = _("No pages to export!");
         return false;
     }
 
