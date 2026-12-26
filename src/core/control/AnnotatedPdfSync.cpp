@@ -241,6 +241,10 @@ AnnotatedPdfSync::~AnnotatedPdfSync() {
     if (worker_.joinable()) {
         worker_.join();
     }
+    // Last resort for changes that could not be saved and that the user was not asked about
+    for (const auto& [key, entry]: pendingXopp_) {
+        saveConflictCopy(entry.req.snapshotDoc.get(), entry.req.xoppTarget);
+    }
 }
 
 void AnnotatedPdfSync::setEventCallback(std::function<void(SyncEvent, const fs::path&)> cb) {
@@ -765,6 +769,38 @@ SaveState AnnotatedPdfSync::writePrepared(SaveHandler& saver, const fs::path& ta
     } catch (const std::exception& e) {
         return fail(e.what());
     }
+}
+
+std::optional<fs::path> AnnotatedPdfSync::saveConflictCopy(const Document* doc, const fs::path& target,
+                                                           std::string* error) {
+    GDateTime* now = g_date_time_new_now_local();
+    char* time = g_date_time_format(now, "%Y%m%d-%H%M%S");
+    const std::string suffix = std::string(".conflict-") + time;
+    g_free(time);
+    g_date_time_unref(now);
+
+    fs::path base = target;
+    base.replace_extension();
+    base += suffix;
+    fs::path copy = fs::path(base) += ".xopp";
+    std::error_code ec;
+    for (int i = 2; fs::exists(copy, ec); ++i) {
+        copy = (fs::path(base) += "-" + std::to_string(i)) += ".xopp";
+    }
+
+    try {
+        SaveHandler saver;
+        saver.prepareSave(doc, copy);
+        if (writePrepared(saver, copy, /*overwrite=*/false, error) == SaveState::SAVED) {
+            return copy;
+        }
+    } catch (const std::exception& e) {
+        g_warning("AnnotatedPdfSync: could not save a copy: %s", e.what());
+        if (error) {
+            *error = e.what();
+        }
+    }
+    return std::nullopt;
 }
 
 bool AnnotatedPdfSync::writeAnnotatedPdf(const SyncRequest& req) {

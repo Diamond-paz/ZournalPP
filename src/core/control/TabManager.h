@@ -144,6 +144,8 @@ private:
     bool checkActiveTabPdfCompileReload();
     bool reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf);
     void onSyncEvent(SyncEvent event, const fs::path& file);
+    /// Keep the active tab's unsaved changes in a new file next to the original one. Shows an error if this fails.
+    std::optional<fs::path> saveActiveTabAsCopy();
     /// Save the active PDF tab. If that is not possible, ask what to do. The callback gets false if the tab must stay.
     void settleActivePdfTab(bool allowCancel, std::function<void(bool)> callback);
     void promptDirtyTabsAndProceed(size_t startIdx, bool allowCancel, std::function<void(bool)> callback);

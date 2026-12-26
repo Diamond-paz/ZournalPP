@@ -120,6 +120,12 @@ public:
                             ProgressListener* listener = nullptr);
 
     /**
+     * Save a document next to `target` as <name>.conflict-<date>-<time>.xopp. The caller holds a lock on a live document.
+     * @return the path of the copy, or nothing if it could not be written
+     */
+    std::optional<fs::path> saveConflictCopy(const Document* doc, const fs::path& target, std::string* error = nullptr);
+
+    /**
      * Returns true while any async or direct write targeting p is queued or in-flight.
      * Writes that failed or are in conflict do not count.
      */

@@ -101,7 +101,8 @@ void TabManager::onSyncEvent(SyncEvent event, const fs::path& file) {
                 tabs_[*idx]->externalUpdatePending = true;
                 if (tabBar_ && *idx == activeIndex_) {
                     tabBar_->setExternalUpdateNotice(
-                            true, "External edits detected on disk (VS Code) — click or press F5 to reload before saving");
+                            true, "Changed on disk by another program, so your latest edits are not saved. Click or press "
+                                  "F5 to reload; your version is kept as a copy");
                 }
             }
             break;
@@ -506,30 +507,42 @@ void TabManager::settleActivePdfTab(bool allowCancel, std::function<void(bool)> 
         callback(true);
         return;
     }
+    auto* sync = control_->getAnnotatedPdfSync();
+    const fs::path xopp = tabs_[activeIndex_]->xoppTarget;
+    auto saveCopy = [this, sync, xopp]() {
+        if (!saveActiveTabAsCopy()) {
+            return false;
+        }
+        sync->discardUnsaved(xopp);
+        return true;
+    };
     if (!allowCancel) {
-        callback(false);
+        callback(saveCopy());
         return;
     }
 
-    auto* sync = control_->getAnnotatedPdfSync();
-    const fs::path xopp = tabs_[activeIndex_]->xoppTarget;
     const bool conflict = sync->getSaveState(xopp) == SaveState::CONFLICT;
     const std::string name(char_cast(xopp.filename().u8string()));
 
-    enum { RETRY = 1, DISCARD, CANCEL };
+    enum { RETRY = 1, SAVE_COPY, DISCARD, CANCEL };
     std::vector<XojMsgBox::Button> buttons;
     if (!conflict) {
         buttons.emplace_back("Try Again", RETRY);
     }
+    buttons.emplace_back("Save a Copy", SAVE_COPY);
     buttons.emplace_back(_("Discard"), DISCARD);
     buttons.emplace_back(_("Cancel"), CANCEL);
     XojMsgBox::askQuestion(
             control_->getGtkWindow(), "Your latest changes are not saved in " + name,
             conflict ? "The file was changed by another program after Zournal++ loaded it." :
                        "The file cannot be written. It may be open in another program.",
-            buttons, [this, xopp, callback = std::move(callback)](int response) mutable {
+            buttons, [this, xopp, saveCopy, callback = std::move(callback)](int response) mutable {
                 if (response == RETRY) {
                     settleActivePdfTab(true, std::move(callback));
+                    return;
+                }
+                if (response == SAVE_COPY) {
+                    callback(saveCopy());
                     return;
                 }
                 if (response == DISCARD) {
@@ -660,8 +673,27 @@ void TabManager::reopenLastClosedTab() {
     }
 }
 
+std::optional<fs::path> TabManager::saveActiveTabAsCopy() {
+    auto* sync = control_->getAnnotatedPdfSync();
+    Document* doc = control_->getDocument();
+    std::string error;
+    doc->lock_shared();
+    fs::path target = tabs_[activeIndex_]->xoppTarget;
+    if (target.empty()) {
+        target = !doc->getFilepath().empty() ? doc->getFilepath() : doc->getPdfFilepath();
+    }
+    auto copy = sync->saveConflictCopy(doc, target, &error);
+    doc->unlock_shared();
+    if (!copy) {
+        XojMsgBox::showErrorToUser(control_->getGtkWindow(),
+                                   "Could not save a copy of your changes, so nothing was reloaded or closed.\n" + error);
+    }
+    return copy;
+}
+
 void TabManager::reloadActiveTab() {
     ensureInitialTab();
+    control_->clearSelectionEndText();
     flushAllSyncs();
 
     TabSession* tab = tabs_[activeIndex_].get();
@@ -683,6 +715,19 @@ void TabManager::reloadActiveTab() {
         return;
     }
 
+    // Changes that are not on disk must survive the reload
+    std::string copyName;
+    if (isTabDirty(activeIndex_)) {
+        const auto copy = saveActiveTabAsCopy();
+        if (!copy) {
+            return;
+        }
+        copyName = char_cast(copy->filename().u8string());
+        if (tab->isPdfBacked) {
+            control_->getAnnotatedPdfSync()->discardUnsaved(tab->xoppTarget);
+        }
+    }
+
     const size_t savedPage = control_->getCurrentPageNo();
     double savedZoom = 1.0;
     bool savedFit = true;
@@ -698,18 +743,21 @@ void TabManager::reloadActiveTab() {
         savedY = gtk_adjustment_get_value(sh->getVertical());
     }
 
-    tab->externalUpdatePending = false;
-    if (tabBar_) {
-        tabBar_->setExternalUpdateNotice(false);
-    }
-
     switching_ = true;
     control_->openFileWithoutSavingTheCurrentDocument(
             reloadPath, false, static_cast<int>(savedPage),
-            [this, savedPage, savedZoom, savedFit, savedX, savedY](bool ok) {
+            [this, savedPage, savedZoom, savedFit, savedX, savedY, copyName](bool ok) {
                 switching_ = false;
+                if (!copyName.empty()) {
+                    control_->showTransientStatusMessage("Your unsaved changes are kept in " + copyName, 10000);
+                }
                 if (!ok) {
+                    refreshTabBar();
                     return;
+                }
+                tabs_[activeIndex_]->externalUpdatePending = false;
+                if (tabBar_) {
+                    tabBar_->setExternalUpdateNotice(false);
                 }
                 syncActiveTabMetadata();
                 snapshotActiveTabMtimes();
