@@ -73,14 +73,14 @@ std::optional<fs::file_time_type> safeLastWriteTime(const fs::path& p) {
 TabManager::TabManager(Control* control): control_(control) {
     externalWatchSourceId_ = g_timeout_add(300, &TabManager::onExternalWatchTick, this);
     if (auto* sync = control_->getAnnotatedPdfSync()) {
-        sync->setExternalConflictCallback([this](const fs::path&) {
-            Util::execInUiThread([this]() {
-                if (tabs_.empty()) {
+        sync->setExternalConflictCallback([this](const fs::path& xopp) {
+            Util::execInUiThread([this, xopp]() {
+                const auto idx = findTabByXoppTarget(xopp);
+                if (!idx) {
                     return;
                 }
-                TabSession* tab = tabs_[activeIndex_].get();
-                tab->externalUpdatePending = true;
-                if (tabBar_) {
+                tabs_[*idx]->externalUpdatePending = true;
+                if (tabBar_ && *idx == activeIndex_) {
                     tabBar_->setExternalUpdateNotice(
                             true, "External edits detected on disk (VS Code) — click or press F5 to reload before saving");
                 }
@@ -143,6 +143,16 @@ std::optional<size_t> TabManager::findTabByCanonicalKey(const std::string& canon
     }
     for (size_t i = 0; i < tabs_.size(); ++i) {
         if (tabs_[i]->canonicalKey == canonicalKey) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<size_t> TabManager::findTabByXoppTarget(const fs::path& xopp) const {
+    const std::string key = AnnotatedPdfSync::canonicalizePathKey(xopp);
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+        if (!key.empty() && AnnotatedPdfSync::canonicalizePathKey(tabs_[i]->xoppTarget) == key) {
             return i;
         }
     }
@@ -347,6 +357,7 @@ void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::
     const bool reuseCurrent =
             cur->isBlankPristine && liveEmpty && !control_->getUndoRedoHandler()->isChanged();
 
+    const uint64_t previousTabId = cur->id;
     if (!reuseCurrent) {
         stashActiveTab();
         auto tab = std::make_unique<TabSession>();
@@ -364,11 +375,19 @@ void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::
     dst->isBlankPristine = false;
     dst->externalUpdatePending = false;
 
+    if (auto* sync = control_->getAnnotatedPdfSync(); sync && target.loadPath != target.xoppTarget) {
+        // There is no .xopp file yet. If one appears later, it is not ours.
+        sync->recordBaseline(target.xoppTarget, std::nullopt);
+    }
+
     switching_ = true;
     control_->openFileWithoutSavingTheCurrentDocument(
             target.loadPath, false, scrollToPage,
-            [this, cb = std::move(callback), target](bool ok) mutable {
+            [this, cb = std::move(callback), target, tabId = dst->id, previousTabId](bool ok) mutable {
                 switching_ = false;
+                if (!ok) {
+                    dropFailedTab(tabId, previousTabId);
+                }
                 if (ok) {
                     if (TabSession* t = activeTab()) {
                         t->canonicalKey = target.canonicalKey;
@@ -399,6 +418,29 @@ void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::
                 }
                 cb(ok);
             });
+}
+
+void TabManager::dropFailedTab(uint64_t tabId, uint64_t previousTabId) {
+    // The live document may still be the one of the previous tab. It must not stay in a tab that saves to the file that
+    // could not be opened.
+    auto find = [this](uint64_t id) {
+        return std::find_if(tabs_.begin(), tabs_.end(), [id](const auto& t) { return t->id == id; });
+    };
+    auto it = find(tabId);
+    if (it == tabs_.end()) {
+        return;
+    }
+    if (tabId == previousTabId) {
+        auto blank = std::make_unique<TabSession>();
+        blank->id = tabId;
+        blank->title = _("Untitled");
+        *it = std::move(blank);
+        return;
+    }
+    tabs_.erase(it);
+    auto prev = find(previousTabId);
+    activeIndex_ = prev == tabs_.end() ? 0 : static_cast<size_t>(prev - tabs_.begin());
+    restoreActiveTab();
 }
 
 void TabManager::closeTab(size_t index) {
@@ -738,16 +780,13 @@ void TabManager::snapshotActiveTabMtimes() {
         return;
     }
     TabSession* tab = tabs_[activeIndex_].get();
-    tab->observedXoppMtime = safeLastWriteTime(tab->xoppTarget);
+    tab->observedXoppMtime.reset();  // The next check compares the file with the loaded revision
     Document* doc = control_->getDocument();
     doc->lock_shared();
     const fs::path pdfFp = doc->getPdfFilepath();
     doc->unlock_shared();
     tab->observedPdfMtime = safeLastWriteTime(pdfFp);
     if (auto* sync = control_->getAnnotatedPdfSync()) {
-        if (!tab->xoppTarget.empty()) {
-            sync->recordBaselineFromDisk(tab->xoppTarget);
-        }
         if (!pdfFp.empty()) {
             sync->recordBaselineFromDisk(pdfFp);
         }

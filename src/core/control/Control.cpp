@@ -1699,6 +1699,7 @@ void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
 }
 
 void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<void(bool)> callback) {
+    const auto loadedRevision = zournal::AnnotatedPdfSync::computeFileRevision(filepath);
     LoadHandler loadHandler;
     std::unique_ptr<Document> doc(loadHandler.loadDocument(filepath));
 
@@ -1714,8 +1715,9 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
         missingPdf = {loadHandler.isAttachedPdfMissing(), loadHandler.getMissingPdfFilename()};
     }
 
-    auto afterOpen = [ctrl = this, missingPdf = std::move(missingPdf), doc = std::move(doc), filepath,
-                      scrollToPage]() mutable {
+    auto afterOpen = [ctrl = this, missingPdf = std::move(missingPdf), doc = std::move(doc), filepath, scrollToPage,
+                      loadedRevision]() mutable {
+        ctrl->annotatedPdfSync->recordBaseline(filepath, loadedRevision);
         ctrl->replaceDocument(std::move(doc), scrollToPage);
 
         if (missingPdf && (missingPdf->wasPdfAttached || !missingPdf->missingFileName.empty())) {

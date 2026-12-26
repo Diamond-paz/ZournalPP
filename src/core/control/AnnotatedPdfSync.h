@@ -69,7 +69,13 @@ public:
     void setExternalConflictCallback(std::function<void(const fs::path&)> cb);
 
     /**
-     * Record the current disk state of a file as the known clean baseline (on open/reload).
+     * Record the revision of a file that was loaded (or nothing if there was no such file) as the known clean baseline.
+     * Compute the revision before loading, so that a write by another program during the load is noticed later.
+     */
+    void recordBaseline(const fs::path& p, const std::optional<FileRevision>& rev);
+
+    /**
+     * Record the current disk state of a file as the known clean baseline.
      */
     void recordBaselineFromDisk(const fs::path& p);
 
@@ -123,7 +129,12 @@ private:
         uint64_t seq = 0;
     };
 
+    enum class DiskCheck { OK, CHANGED, UNREADABLE };
+
     void workerLoop();
+    /// Check whether p can be replaced without losing content that we have never loaded
+    DiskCheck checkDisk(const fs::path& p) const;
+    void reportConflict(const fs::path& p);
     bool writeXopp(const SyncRequest& req);
     bool writeAnnotatedPdf(const SyncRequest& req);
     void recordRevision(const fs::path& p, const FileRevision& rev);

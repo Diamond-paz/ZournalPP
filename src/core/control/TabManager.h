@@ -132,6 +132,8 @@ private:
     void resetLiveDocumentToBlank();
     void dispatchPendingIdleSyncNow();
     void finalizeCloseTab(size_t index);
+    void dropFailedTab(uint64_t tabId, uint64_t previousTabId);
+    std::optional<size_t> findTabByXoppTarget(const fs::path& xopp) const;
     void snapshotActiveTabMtimes();
     bool checkActiveTabExternalChange();
     bool checkActiveTabPdfCompileReload();

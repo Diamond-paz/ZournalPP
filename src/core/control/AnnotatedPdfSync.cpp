@@ -72,6 +72,10 @@ uint64_t fnv1aHashFile(const fs::path& p, uintmax_t& outSize) {
             h *= kFnvPrime;
         }
     }
+    if (ifs.bad()) {
+        outSize = 0;
+        return 0;
+    }
     return h;
 }
 
@@ -261,18 +265,51 @@ std::optional<FileRevision> AnnotatedPdfSync::getKnownRevision(const fs::path& p
     return it->second;
 }
 
-void AnnotatedPdfSync::recordBaselineFromDisk(const fs::path& p) {
+void AnnotatedPdfSync::recordBaseline(const fs::path& p, const std::optional<FileRevision>& rev) {
     if (p.empty()) {
         return;
     }
     const std::string key = canonicalizePathKey(p);
-    auto rev = computeFileRevision(p);
     std::lock_guard<std::mutex> lock(revMutex_);
     if (rev) {
-        rev->seq = writeSeq_.load(std::memory_order_relaxed);
-        knownRevisions_[key] = *rev;
+        auto& known = knownRevisions_[key];
+        known = *rev;
+        known.seq = writeSeq_.load(std::memory_order_relaxed);
     } else {
         knownRevisions_.erase(key);
+    }
+}
+
+void AnnotatedPdfSync::recordBaselineFromDisk(const fs::path& p) { recordBaseline(p, computeFileRevision(p)); }
+
+AnnotatedPdfSync::DiskCheck AnnotatedPdfSync::checkDisk(const fs::path& p) const {
+    std::error_code ec;
+    const bool exists = fs::exists(p, ec);
+    if (ec) {
+        return DiskCheck::UNREADABLE;
+    }
+    if (!exists) {
+        return DiskCheck::OK;
+    }
+    const auto disk = computeFileRevision(p);
+    if (!disk) {
+        // An empty file has nothing to lose
+        return fs::file_size(p, ec) == 0 && !ec ? DiskCheck::OK : DiskCheck::UNREADABLE;
+    }
+    const auto known = getKnownRevision(p);
+    return known && known->size == disk->size && known->hash == disk->hash ? DiskCheck::OK : DiskCheck::CHANGED;
+}
+
+void AnnotatedPdfSync::reportConflict(const fs::path& p) {
+    g_warning("AnnotatedPdfSync: external edit detected on %s; refusing to overwrite without reload",
+              char_cast(p.u8string().c_str()));
+    std::function<void(const fs::path&)> cb;
+    {
+        std::lock_guard<std::mutex> lock(revMutex_);
+        cb = onExternalConflict_;
+    }
+    if (cb) {
+        cb(p);
     }
 }
 
@@ -564,27 +601,19 @@ bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
     };
     InFlightGuard guard(this, req.xoppTarget);
 
-    // Conflict guard: if an external writer (e.g. LaTeX Workshop PDF Reader) modified .xopp
+    // Conflict guard: if an external writer (e.g. LaTeX Workshop PDF Reader) created or modified .xopp
     // since our last load/write, do NOT silently clobber it — notify UI so user can reload (F5).
-    std::error_code ec;
-    if (fs::exists(req.xoppTarget, ec) && !ec) {
-        const auto known = getKnownRevision(req.xoppTarget);
-        if (known.has_value()) {
-            const auto diskRev = computeFileRevision(req.xoppTarget);
-            if (diskRev.has_value() && (diskRev->size != known->size || diskRev->hash != known->hash)) {
-                g_warning("AnnotatedPdfSync: external edit detected on %s; refusing to overwrite without reload",
-                          char_cast(req.xoppTarget.u8string().c_str()));
-                std::function<void(const fs::path&)> cb;
-                {
-                    std::lock_guard<std::mutex> lock(revMutex_);
-                    cb = onExternalConflict_;
-                }
-                if (cb) {
-                    cb(req.xoppTarget);
-                }
-                return false;
-            }
+    auto mayReplace = [&]() {
+        const DiskCheck check = checkDisk(req.xoppTarget);
+        if (check == DiskCheck::CHANGED) {
+            reportConflict(req.xoppTarget);
+        } else if (check == DiskCheck::UNREADABLE) {
+            g_warning("AnnotatedPdfSync: cannot read %s; not overwriting it", char_cast(req.xoppTarget.u8string().c_str()));
         }
+        return check == DiskCheck::OK;
+    };
+    if (!mayReplace()) {
+        return false;
     }
 
     fs::path tmpXopp = req.xoppTarget;
@@ -597,16 +626,15 @@ bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
             g_warning("AnnotatedPdfSync: .xopp save error: %s", saver.getErrorMessage().c_str());
             return false;
         }
+        // Remember what we wrote ourselves. Reading the file again after replacing it could pick up another program's write.
         auto tmpRev = computeFileRevision(tmpXopp);
+        if (!tmpRev || !mayReplace()) {
+            return false;
+        }
         if (atomicReplaceFile(tmpXopp, req.xoppTarget)) {
             saver.moveAttachedImages(tmpXopp, req.xoppTarget);
-            if (auto finalRev = computeFileRevision(req.xoppTarget)) {
-                finalRev->seq = req.seq;
-                recordRevision(req.xoppTarget, *finalRev);
-            } else if (tmpRev) {
-                tmpRev->seq = req.seq;
-                recordRevision(req.xoppTarget, *tmpRev);
-            }
+            tmpRev->seq = req.seq;
+            recordRevision(req.xoppTarget, *tmpRev);
             return true;
         }
         return false;
