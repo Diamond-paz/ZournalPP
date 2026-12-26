@@ -33,6 +33,7 @@ public:
      * @return false if tool was not changed successfully
      */
     bool changeTool(InputEvent const& event) override;
+    void resetTransientState();
 
 private:
     /**
@@ -54,6 +55,14 @@ private:
     bool stylus2Dragged = false;
     bool stylus2WasAlreadySelect = false;
     InputEvent stylus2PressEvent{};
+
+    // Plain Ctrl+Left Click SyncTeX reverse search state
+    bool syncTexPending = false;
+    double syncTexDownAbsX = 0.0;
+    double syncTexDownAbsY = 0.0;
+    size_t syncTexPdfPage = 0;
+    double syncTexPageX = 0.0;
+    double syncTexPageY = 0.0;
 
     void setPressedState(InputEvent const& event);
 };

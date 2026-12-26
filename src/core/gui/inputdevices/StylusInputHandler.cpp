@@ -10,6 +10,7 @@
 
 #include "control/Control.h"                     // for Control
 #include "control/StylusHotkeyManager.h"         // for StylusHotkeyManager
+#include "control/SyncTexClient.h"               // for SyncTexClient
 #include "control/ToolHandler.h"                 // for ToolHandler
 #include "control/tools/EditSelection.h"         // for EditSelection
 #include "control/settings/Settings.h"           // for Settings
@@ -23,6 +24,7 @@
 #include "gui/inputdevices/PenInputHandler.h"    // for PenInputHandler
 #include "gui/inputdevices/PositionInputData.h"  // for PositionInputData
 #include "gui/widgets/XournalWidget.h"           // for GtkXournal
+#include "model/XojPage.h"                       // for XojPage
 
 #include "InputContext.h"  // for InputContext
 #include "InputUtils.h"    // for InputUtils
@@ -40,6 +42,50 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Zournal++ Eyeglass mode / Space+Button 1/2 drag-to-zoom (Space overrides eyeglass!)
     const bool spaceHeld = xournal->view->isSpaceHeld();
     const bool eyeglassActive = xournal->view->isEyeglassModeActive() && !spaceHeld;
+
+    // Plain Ctrl + Left Click -> SyncTeX reverse search on PDF-backed pages
+    if (event.type == BUTTON_PRESS_EVENT && event.button == 1 && !spaceHeld && !eyeglassActive &&
+        !xournal->view->isSpaceBtnZoomActive() && (event.state & GDK_CONTROL_MASK) != 0 &&
+        (event.state & (GDK_SHIFT_MASK | GDK_MOD1_MASK)) == 0) {
+        bool hitSelection = false;
+        if (xournal->selection) {
+            PositionInputData selPos = this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
+            hitSelection =
+                    xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
+                    CURSOR_SELECTION_NONE;
+        }
+        if (!hitSelection) {
+            if (XojPageView* pv = getPageAtCurrentPosition(event); pv && !pv->getTextEditor()) {
+                PageRef page = pv->getPage();
+                if (page && page->getBackgroundType().isPdfPage() && page->getPdfPageNr() != npos) {
+                    PositionInputData relPos = this->getInputDataRelativeToCurrentPage(pv, event);
+                    const double zoom = xournal->view->getZoom();
+                    this->syncTexPending = true;
+                    this->syncTexDownAbsX = event.absolute.x;
+                    this->syncTexDownAbsY = event.absolute.y;
+                    this->syncTexPdfPage = page->getPdfPageNr() + 1;
+                    this->syncTexPageX = relPos.x / zoom;
+                    this->syncTexPageY = relPos.y / zoom;
+                    return true;
+                }
+            }
+        }
+    }
+    if (this->syncTexPending) {
+        if (event.type == MOTION_EVENT) {
+            if (std::hypot(event.absolute.x - this->syncTexDownAbsX, event.absolute.y - this->syncTexDownAbsY) >= 5.0) {
+                this->syncTexPending = false;
+            }
+            return true;
+        }
+        if (event.type == BUTTON_RELEASE_EVENT && event.button == 1) {
+            this->syncTexPending = false;
+            zournal::SyncTexClient::reverseSearchAsync(ctrl, this->syncTexPdfPage, this->syncTexPageX,
+                                                       this->syncTexPageY);
+            return true;
+        }
+    }
+
     const bool isZoomTriggerPress =
             event.type == BUTTON_PRESS_EVENT &&
             ((event.button == 1 && (eyeglassActive || xournal->view->isSpaceBtnZoomActive())) ||
@@ -64,7 +110,8 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     }
 
     // Zournal++ deterministic state machine for Stylus Button 2 (button 3):
-    // Zero stray dot, zero context menu / system menu, tap=Selection<->Prev, double-tap=Redo, hold/drag=temp Selection
+    // Zero stray dot, zero context menu / system menu, immediate hold-and-drag lasso,
+    // 0 ms tap=Selection<->Prev, double-tap=Redo
     if (event.button == 3 && !spaceHeld) {
         zournal::win32::recordStylusRightButtonActivity();
         bool hitExistingSelection = false;
@@ -80,6 +127,9 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
         }
         if (!hitExistingSelection && shm) {
             if (event.type == BUTTON_PRESS_EVENT) {
+                if (this->stylus2SelectActive || this->inputRunning) {
+                    this->resetTransientState();
+                }
                 this->stylus2SelectActive = true;
                 this->stylus2Dragged = false;
                 this->stylus2PressEvent = event;
@@ -90,6 +140,15 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
                     this->stylus2SelectActive = false;
                     this->dragZoomButton = event.button;
                     this->beginDragZoom(event);
+                } else if (outcome.startImmediateSelection) {
+                    this->stylus2Dragged = true;
+                    this->deviceClassPressed = true;
+                    this->modifier3 = false;
+                    this->actionStart(event);
+                    XournalppCursor* cursor = xournal->view->getCursor();
+                    cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
+                    cursor->setInvisible(false);
+                    cursor->updateCursor();
                 }
                 return true;
             }
@@ -103,6 +162,11 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
                     this->actionEnd(event);
                 }
                 shm->onButtonUp(zournal::LogicalStylusButton::BTN2);
+                XournalppCursor* cursor = xournal->view->getCursor();
+                cursor->setMouseDown(false);
+                cursor->setInvisible(false);
+                cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
+                cursor->updateCursor();
                 return true;
             }
         }
@@ -119,16 +183,14 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
             } else if (this->stylus2Dragged) {
                 this->actionMotion(event);
             }
+            XournalppCursor* cursor = xournal->view->getCursor();
+            cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
+            cursor->setInvisible(false);
+            cursor->updateCursor();
             return true;
         }
         if (event.type == LEAVE_EVENT || event.type == PROXIMITY_OUT_EVENT || event.type == GRAB_BROKEN_EVENT) {
-            if (this->stylus2Dragged) {
-                this->deviceClassPressed = false;
-                this->actionEnd(event);
-            }
-            this->stylus2SelectActive = false;
-            this->stylus2Dragged = false;
-            this->modifier3 = false;
+            this->resetTransientState();
             shm->cancelAllHolds();
             return true;
         }
@@ -224,10 +286,27 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     // Notify if pen enters/leaves widget
     if (event.type == ENTER_EVENT && !this->inputRunning) {
         this->actionEnterWindow(event);
+        XournalppCursor* cursor = xournal->view->getCursor();
+        cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
+        cursor->setInvisible(false);
+        cursor->updateCursor();
     }
     if (event.type == LEAVE_EVENT) {
         this->inputContext->getHandRecognition()->unblock();
+        if (this->stylus2SelectActive || this->dragZoomActive) {
+            this->resetTransientState();
+            if (shm) {
+                shm->cancelAllHolds();
+            }
+        }
         this->actionLeaveWindow(event);
+    }
+    if (event.type == PROXIMITY_OUT_EVENT && (this->stylus2SelectActive || this->dragZoomActive)) {
+        this->resetTransientState();
+        if (shm) {
+            shm->cancelAllHolds();
+        }
+        return true;
     }
 
     // Trigger end of action if pen tip leaves screen or mouse button is released
@@ -252,13 +331,43 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     }
 
     // If we loose our Grab on the device end the current action
-    if (event.type == GRAB_BROKEN_EVENT && this->deviceClassPressed) {
-        // TODO(fabian): We may need to update pressed state manually here
-        this->actionEnd(event);
+    if (event.type == GRAB_BROKEN_EVENT) {
+        this->resetTransientState();
+        if (shm) {
+            shm->cancelAllHolds();
+        }
         return true;
     }
 
     return false;
+}
+
+void StylusInputHandler::resetTransientState() {
+    this->syncTexPending = false;
+    if (this->dragZoomActive) {
+        this->dragZoomButton = 0;
+        this->endDragZoom();
+    }
+    const bool wasRunning = this->inputRunning || this->stylus2Dragged;
+    this->stylus2SelectActive = false;
+    this->stylus2Dragged = false;
+    this->deviceClassPressed = false;
+    this->modifier2 = false;
+    this->modifier3 = false;
+    this->eventsToIgnore = -1;
+    if (wasRunning) {
+        if (this->lastEvent) {
+            this->actionEnd(this->lastEvent);
+        }
+        this->sequenceStartPage = nullptr;
+        this->inputRunning = false;
+    }
+    if (this->inputContext && this->inputContext->getXournal() && this->inputContext->getXournal()->view) {
+        XournalppCursor* cursor = this->inputContext->getXournal()->view->getCursor();
+        cursor->setMouseDown(false);
+        cursor->setInvisible(false);
+        cursor->updateCursor();
+    }
 }
 
 void StylusInputHandler::setPressedState(InputEvent const& event) {

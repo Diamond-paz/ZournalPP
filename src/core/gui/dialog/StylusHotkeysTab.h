@@ -43,6 +43,7 @@ private:
     GtkWidget* spHoldMs_ = nullptr;
     GtkWidget* spDoubleTapMs_ = nullptr;
     GtkWidget* spDragPx_ = nullptr;
+    GtkWidget* chkDoubleTap_ = nullptr;
 
     std::array<GtkWidget*, static_cast<size_t>(StylusTrigger::COUNT)> actionCombos_{};
     bool updatingUi_ = false;

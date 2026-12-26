@@ -199,12 +199,13 @@ StylusHotkeysTab::StylusHotkeysTab(StylusHotkeyManager* manager): manager_(manag
 
     // 3. State Machine Timings
     GtkWidget* timingFrame = gtk_frame_new("Tap / Double-Tap / Hold Timings");
-    GtkWidget* timingRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
-    gtk_widget_set_margin_start(timingRow, 10);
-    gtk_widget_set_margin_end(timingRow, 10);
-    gtk_widget_set_margin_top(timingRow, 8);
-    gtk_widget_set_margin_bottom(timingRow, 8);
+    GtkWidget* timingVbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_start(timingVbox, 10);
+    gtk_widget_set_margin_end(timingVbox, 10);
+    gtk_widget_set_margin_top(timingVbox, 8);
+    gtk_widget_set_margin_bottom(timingVbox, 8);
 
+    GtkWidget* timingRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
     auto addSpin = [&](const char* lbl, int minV, int maxV, int step, GtkWidget*& sp) {
         GtkWidget* b = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         gtk_box_append(GTK_BOX(b), gtk_label_new(lbl));
@@ -215,7 +216,22 @@ StylusHotkeysTab::StylusHotkeysTab(StylusHotkeyManager* manager): manager_(manag
     addSpin("Hold (ms):", 50, 1000, 10, spHoldMs_);
     addSpin("Double-tap (ms):", 80, 600, 10, spDoubleTapMs_);
     addSpin("Drag threshold (px):", 1, 24, 1, spDragPx_);
-    gtk_container_add(GTK_CONTAINER(timingFrame), timingRow);
+    gtk_box_append(GTK_BOX(timingVbox), timingRow);
+
+    chkDoubleTap_ = gtk_check_button_new_with_label("Enable double-tap bindings (Undo / Redo)");
+    gtk_widget_set_tooltip_text(
+            chkDoubleTap_,
+            "Single taps always switch instantly with 0 ms delay. Disable this if you never want double-taps to trigger Undo/Redo.");
+    gtk_box_append(GTK_BOX(timingVbox), chkDoubleTap_);
+    g_signal_connect(chkDoubleTap_, "toggled", G_CALLBACK(+[](GtkToggleButton* tb, gpointer d) {
+                         auto* self = static_cast<StylusHotkeysTab*>(d);
+                         if (!self->updatingUi_ && self->manager_) {
+                             self->manager_->setDoubleTapEnabled(gtk_toggle_button_get_active(tb) != FALSE);
+                         }
+                     }),
+                     this);
+
+    gtk_container_add(GTK_CONTAINER(timingFrame), timingVbox);
     gtk_box_append(GTK_BOX(vbox), timingFrame);
 
     // 4. Trigger -> Action Bindings Table
@@ -310,6 +326,9 @@ void StylusHotkeysTab::loadActiveProfileIntoWidgets() {
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(spHoldMs_), manager_->getHoldMs());
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(spDoubleTapMs_), manager_->getDoubleTapMs());
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(spDragPx_), manager_->getDragPx());
+    if (chkDoubleTap_) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(chkDoubleTap_), manager_->isDoubleTapEnabled() ? TRUE : FALSE);
+    }
     for (int t = 0; t < static_cast<int>(StylusTrigger::COUNT); ++t) {
         gtk_combo_box_set_active(GTK_COMBO_BOX(actionCombos_[static_cast<size_t>(t)]),
                                  static_cast<gint>(prof.bindings[static_cast<size_t>(t)]));
@@ -362,6 +381,9 @@ void StylusHotkeysTab::save() {
     manager_->setTimings(gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(spHoldMs_)),
                          gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(spDoubleTapMs_)),
                          gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(spDragPx_)));
+    if (chkDoubleTap_) {
+        manager_->setDoubleTapEnabled(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(chkDoubleTap_)) != FALSE);
+    }
     manager_->getActiveProfileMutable().deviceMatch = gtk_entry_get_text(GTK_ENTRY(entryDeviceMatch_));
     manager_->save();
 }

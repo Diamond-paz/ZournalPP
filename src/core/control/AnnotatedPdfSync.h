@@ -80,6 +80,23 @@ public:
     bool hasExternalModification(const fs::path& p) const;
 
     /**
+     * Per-path in-flight guard for manual direct saves (SaveJob / Ctrl+S).
+     */
+    void beginDirectSave(const fs::path& p);
+    void endDirectSave(const fs::path& p, bool success);
+
+    /**
+     * Returns true while any async or direct write targeting p is queued or in-flight.
+     */
+    bool isWritePendingOrInFlight(const fs::path& p) const;
+
+    /**
+     * Returns true when disk content (size, hash) matches our last self-written or baseline
+     * revision regardless of mtime bucket or async export delay.
+     */
+    bool matchesSelfWrittenRevision(const fs::path& p) const;
+
+    /**
      * Take a fast (<0.2 ms) immutable snapshot of the live PDF-backed Document (cloning only
      * annotated pages) and enqueue an immediate .xopp write + 500 ms idle-debounced QPDF export.
      */
@@ -128,6 +145,7 @@ private:
     mutable std::mutex revMutex_;
     std::unordered_map<std::string, FileRevision> knownRevisions_;
     std::unordered_map<std::string, fs::file_time_type> selfWrittenTimes_;
+    std::unordered_map<std::string, int> inFlightCounts_;
     std::function<void(const fs::path&)> onExternalConflict_;
 };
 

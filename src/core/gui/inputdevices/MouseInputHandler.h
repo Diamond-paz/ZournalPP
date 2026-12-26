@@ -43,6 +43,7 @@ public:
      */
     bool changeTool(InputEvent const& event) override;
     void onBlock() override;
+    void resetTransientState();
 
 private:
     // see button member in https://docs.gtk.org/gdk3/struct.EventButton.html
@@ -54,4 +55,12 @@ private:
     bool rightBtnDragged = false;
     bool rightBtnWasAlreadySelect = false;
     InputEvent rightBtnPressEvent{};
+
+    // Plain Ctrl+Left Click SyncTeX reverse search state
+    bool syncTexPending = false;
+    double syncTexDownAbsX = 0.0;
+    double syncTexDownAbsY = 0.0;
+    size_t syncTexPdfPage = 0;
+    double syncTexPageX = 0.0;
+    double syncTexPageY = 0.0;
 };

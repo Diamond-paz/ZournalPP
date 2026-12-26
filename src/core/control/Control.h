@@ -303,6 +303,7 @@ public:
 
     void block(const std::string& name);
     void unblock();
+    void showTransientStatusMessage(const std::string& msg, unsigned int durationMs = 3000);
 
     void setLastAutosaveFile(fs::path newAutosaveFile);
     void deleteLastAutosaveFile();
@@ -577,6 +578,7 @@ private:
     GtkWidget* statusbar = nullptr;
     GtkLabel* lbState = nullptr;
     GtkProgressBar* pgState = nullptr;
+    guint transientStatusTimerId = 0;
     size_t maxState = 0;
     bool isBlocking;
 

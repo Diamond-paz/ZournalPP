@@ -83,7 +83,7 @@ struct LiveStylusState {
 struct StylusDownOutcome {
     bool startDragZoom = false;
     bool captured = false;
-    bool beginSelectionHoldNow = false;
+    bool startImmediateSelection = false;
 };
 
 struct StylusMotionOutcome {
@@ -121,7 +121,9 @@ public:
     int getHoldMs() const { return holdMs_; }
     int getDoubleTapMs() const { return doubleTapMs_; }
     int getDragPx() const { return dragPx_; }
+    bool isDoubleTapEnabled() const { return doubleTapEnabled_; }
     void setTimings(int holdMs, int doubleTapMs, int dragPx);
+    void setDoubleTapEnabled(bool enabled);
 
     // Profile CRUD
     const std::vector<StylusHotkeyProfile>& getProfiles() const { return profiles_; }
@@ -166,12 +168,16 @@ private:
     struct ButtonState {
         bool down = false;
         bool isSecondTap = false;
+        bool awaitingSecondTap = false;
         bool holdEngaged = false;
+        bool immediateSelectionStarted = false;
         bool selectionDragStarted = false;
         bool chordActive = false;
         double downX = 0.0;
         double downY = 0.0;
         ToolType holdPrevTool = TOOL_PEN;
+        ToolType preTapTool = TOOL_PEN;
+        ToolType preTapLastNonSelectTool = TOOL_PEN;
         StylusAction engagedHoldAction = StylusAction::NONE;
         guint holdTimerId = 0;
         guint pendingTapTimerId = 0;
@@ -180,7 +186,6 @@ private:
 
     void clearTimer(guint& id);
     void engageHold(LogicalStylusButton btn, bool fromDrag);
-    void firePendingTap(LogicalStylusButton btn);
     void restoreFromHold(ButtonState& st);
     void emitLive();
     void ensureDefaultProfileExists();
@@ -195,6 +200,7 @@ private:
     int holdMs_ = 200;
     int doubleTapMs_ = 240;
     int dragPx_ = 4;
+    bool doubleTapEnabled_ = true;
 
     std::array<ButtonState, static_cast<size_t>(LogicalStylusButton::COUNT)> btnStates_{};
     ToolType lastNonSelectTool_ = TOOL_PEN;

@@ -5,6 +5,7 @@
 #include <cairo.h>  // for cairo_create, cairo_destroy
 #include <glib.h>   // for g_warning, g_error
 
+#include "control/AnnotatedPdfSync.h"     // for AnnotatedPdfSync
 #include "control/Control.h"              // for Control
 #include "control/jobs/BlockingJob.h"     // for BlockingJob
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
@@ -128,6 +129,11 @@ auto SaveJob::save() -> bool {
         }
     }
 
+    auto* sync = this->control->getAnnotatedPdfSync();
+    if (sync) {
+        sync->beginDirectSave(target);
+    }
+
     h.saveTo(target, this->control);
 
     doc->lock();
@@ -135,7 +141,12 @@ auto SaveJob::save() -> bool {
     doc->setFilepath(target);
     doc->unlock();
 
-    if (!h.getErrorMessage().empty()) {
+    const bool saveOk = h.getErrorMessage().empty();
+    if (sync) {
+        sync->endDirectSave(target, saveOk);
+    }
+
+    if (!saveOk) {
         this->lastError = FS(_F("Save file error: {1}") % h.getErrorMessage());
         if (!control->getWindow()) {
             g_error("%s", this->lastError.c_str());

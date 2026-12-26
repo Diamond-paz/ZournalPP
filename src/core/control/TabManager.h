@@ -110,6 +110,11 @@ public:
     void syncActiveTabMetadata();
 
     /**
+     * Called by Control::resetSavedStatus() after a manual save (Ctrl+S) completes.
+     */
+    void onActiveTabSelfSaved(const fs::path& savedPath);
+
+    /**
      * Flush any background PDF annotation sync jobs before closing or quitting.
      */
     void flushAllSyncs();

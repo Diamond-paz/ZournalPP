@@ -24,6 +24,7 @@
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
+#include "gui/inputdevices/InputContext.h"              // for InputContext
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUC...
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
@@ -193,8 +194,17 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     g_signal_connect(this->window, "focus-out-event",
                      G_CALLBACK(+[](GtkWidget*, GdkEventFocus*, gpointer data) -> gboolean {
                          auto* self = static_cast<MainWindow*>(data);
-                         if (self && self->control && self->control->getStylusHotkeyManager()) {
-                             self->control->getStylusHotkeyManager()->cancelAllHolds();
+                         if (self && self->control) {
+                             if (auto* win = self->control->getWindow(); win && win->getXournal()) {
+                                 GtkWidget* xw = win->getXournal()->getWidget();
+                                 if (xw && GTK_IS_XOURNAL(xw) && GTK_XOURNAL(xw)->input) {
+                                     GTK_XOURNAL(xw)->input->resetAllTransientInputStates();
+                                 } else {
+                                     win->getXournal()->resetTransientToolStates();
+                                 }
+                             } else if (auto* shm = self->control->getStylusHotkeyManager()) {
+                                 shm->cancelAllHolds();
+                             }
                          }
                          return FALSE;
                      }),

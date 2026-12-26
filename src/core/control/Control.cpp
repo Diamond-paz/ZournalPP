@@ -2064,6 +2064,10 @@ void Control::block(const string& name) {
     if (this->isBlocking) {
         return;
     }
+    if (this->transientStatusTimerId != 0) {
+        g_source_remove(this->transientStatusTimerId);
+        this->transientStatusTimerId = 0;
+    }
 
     // Disable all gui Control, to get full control over the application
     win->setDynamicallyGeneratedSubmenuDisabled(true);
@@ -2075,6 +2079,9 @@ void Control::block(const string& name) {
     this->lbState = GTK_LABEL(this->win->get("lbState"));
     this->pgState = GTK_PROGRESS_BAR(this->win->get("pgState"));
 
+    if (this->pgState) {
+        gtk_widget_show(GTK_WIDGET(this->pgState));
+    }
     gtk_label_set_text(this->lbState, name.c_str());
     gtk_widget_show(this->statusbar);
 
@@ -2095,6 +2102,45 @@ void Control::unblock() {
     gtk_widget_hide(this->statusbar);
 
     this->isBlocking = false;
+}
+
+void Control::showTransientStatusMessage(const std::string& msg, unsigned int durationMs) {
+    if (this->isBlocking || !this->win) {
+        return;
+    }
+    if (this->transientStatusTimerId != 0) {
+        g_source_remove(this->transientStatusTimerId);
+        this->transientStatusTimerId = 0;
+    }
+    this->statusbar = this->win->get("statusbar");
+    this->lbState = GTK_LABEL(this->win->get("lbState"));
+    this->pgState = GTK_PROGRESS_BAR(this->win->get("pgState"));
+    if (!this->statusbar || !this->lbState) {
+        return;
+    }
+    if (this->pgState) {
+        gtk_widget_hide(GTK_WIDGET(this->pgState));
+    }
+    gtk_label_set_text(this->lbState, msg.c_str());
+    gtk_widget_show(this->statusbar);
+
+    this->transientStatusTimerId = g_timeout_add(
+            durationMs,
+            [](gpointer data) -> gboolean {
+                auto* self = static_cast<Control*>(data);
+                if (!self) {
+                    return G_SOURCE_REMOVE;
+                }
+                self->transientStatusTimerId = 0;
+                if (!self->isBlocking && self->statusbar) {
+                    gtk_widget_hide(self->statusbar);
+                }
+                if (self->pgState) {
+                    gtk_widget_show(GTK_WIDGET(self->pgState));
+                }
+                return G_SOURCE_REMOVE;
+            },
+            this);
 }
 
 void Control::setMaximumState(size_t max) { this->maxState = max; }
@@ -2243,6 +2289,9 @@ void Control::resetSavedStatus() {
     auto filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
+    if (this->tabManager) {
+        this->tabManager->onActiveTabSelfSaved(filepath);
+    }
     this->undoRedo->documentSaved();
     RecentManager::addRecentFileFilename(filepath);
     this->updateWindowTitle();

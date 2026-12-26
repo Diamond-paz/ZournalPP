@@ -172,6 +172,7 @@ public:
     void rememberNonSelectTool(ToolType tool);
     ToolType getLastNonSelectTool() const;
     void onExternalToolSelected(ToolType tool);
+    void resetTransientToolStates();
 
     void onSettingsChanged();
 

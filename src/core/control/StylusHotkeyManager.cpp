@@ -334,6 +334,9 @@ void StylusHotkeyManager::load() {
     if (g_key_file_has_key(kf, kGlobalGroup, "dragPx", nullptr)) {
         dragPx_ = std::clamp(g_key_file_get_integer(kf, kGlobalGroup, "dragPx", nullptr), 1, 24);
     }
+    if (g_key_file_has_key(kf, kGlobalGroup, "doubleTapEnabled", nullptr)) {
+        doubleTapEnabled_ = g_key_file_get_boolean(kf, kGlobalGroup, "doubleTapEnabled", nullptr) != FALSE;
+    }
 
     std::string activeName = "Default";
     if (gchar* an = g_key_file_get_string(kf, kGlobalGroup, "activeProfile", nullptr)) {
@@ -377,6 +380,7 @@ void StylusHotkeyManager::save() const {
     g_key_file_set_integer(kf, kGlobalGroup, "holdMs", holdMs_);
     g_key_file_set_integer(kf, kGlobalGroup, "doubleTapMs", doubleTapMs_);
     g_key_file_set_integer(kf, kGlobalGroup, "dragPx", dragPx_);
+    g_key_file_set_boolean(kf, kGlobalGroup, "doubleTapEnabled", doubleTapEnabled_ ? TRUE : FALSE);
     g_key_file_set_string(kf, kGlobalGroup, "activeProfile", getActiveProfileName().c_str());
 
     for (const auto& prof: profiles_) {
@@ -406,6 +410,16 @@ void StylusHotkeyManager::setTimings(int holdMs, int doubleTapMs, int dragPx) {
     holdMs_ = std::clamp(holdMs, 50, 1000);
     doubleTapMs_ = std::clamp(doubleTapMs, 80, 600);
     dragPx_ = std::clamp(dragPx, 1, 24);
+}
+
+void StylusHotkeyManager::setDoubleTapEnabled(bool enabled) {
+    doubleTapEnabled_ = enabled;
+    if (!enabled) {
+        for (auto& st: btnStates_) {
+            clearTimer(st.pendingTapTimerId);
+            st.awaitingSecondTap = false;
+        }
+    }
 }
 
 std::string StylusHotkeyManager::getActiveProfileName() const {
@@ -745,24 +759,25 @@ void StylusHotkeyManager::engageHold(LogicalStylusButton btn, bool fromDrag) {
     const StylusAction holdAct = getAction(holdTriggerFor(btn));
     st.engagedHoldAction = holdAct;
     recordRawEvent(st.rawButton, fromDrag ? "hold-drag" : "hold", "");
+    if (st.immediateSelectionStarted && holdAct == StylusAction::TEMP_SELECTION_HOLD) {
+        // Already switched to TOOL_SELECT_REGION and started lasso immediately on press
+        if (fromDrag) {
+            st.selectionDragStarted = true;
+        }
+        return;
+    }
     executeAction(holdAct, false);
-}
-
-void StylusHotkeyManager::firePendingTap(LogicalStylusButton btn) {
-    auto& st = btnStates_[static_cast<size_t>(btn)];
-    st.pendingTapTimerId = 0;
-    const StylusAction tapAct = getAction(tapTriggerFor(btn));
-    recordRawEvent(st.rawButton, "tap", "");
-    executeAction(tapAct, false);
 }
 
 void StylusHotkeyManager::restoreFromHold(ButtonState& st) {
     const StylusAction act = st.engagedHoldAction;
+    const bool hadImmediateSel = st.immediateSelectionStarted;
     st.engagedHoldAction = StylusAction::NONE;
     st.holdEngaged = false;
+    st.immediateSelectionStarted = false;
     st.selectionDragStarted = false;
     if (act == StylusAction::TEMP_ERASER_HOLD || act == StylusAction::TEMP_SELECTION_HOLD ||
-        act == StylusAction::HAND_HOLD) {
+        act == StylusAction::HAND_HOLD || hadImmediateSel) {
         if (control_ && control_->getToolHandler() && control_->getToolHandler()->getToolType() != st.holdPrevTool) {
             control_->selectTool(st.holdPrevTool);
         }
@@ -797,6 +812,7 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
     st.downX = x;
     st.downY = y;
     st.holdEngaged = false;
+    st.immediateSelectionStarted = false;
     st.selectionDragStarted = false;
     st.chordActive = false;
 
@@ -804,6 +820,7 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
     if (spaceHeld && (btn == LogicalStylusButton::BTN1 || btn == LogicalStylusButton::BTN2)) {
         clearTimer(st.pendingTapTimerId);
         clearTimer(st.holdTimerId);
+        st.awaitingSecondTap = false;
         st.chordActive = true;
         const StylusTrigger trig =
                 (btn == LogicalStylusButton::BTN1) ? StylusTrigger::SPACE_BTN1 : StylusTrigger::SPACE_BTN2;
@@ -817,20 +834,37 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
         return out;
     }
 
-    // Pressing again while single-tap timer is pending -> cancel tap timer, mark Double-Tap!
-    if (st.pendingTapTimerId != 0) {
+    // Second tap landed within doubleTapMs while double-tap bindings are enabled:
+    // revert the first tap's intermediate toggle and mark Double-Tap (Undo/Redo runs on release).
+    if (doubleTapEnabled_ && st.awaitingSecondTap) {
         clearTimer(st.pendingTapTimerId);
+        st.awaitingSecondTap = false;
         st.isSecondTap = true;
+        lastNonSelectTool_ = st.preTapLastNonSelectTool;
+        if (control_ && control_->getToolHandler() && control_->getToolHandler()->getToolType() != st.preTapTool) {
+            control_->selectTool(st.preTapTool);
+        }
         recordRawEvent(rawButton, "double-tap", mods);
         return out;
     }
 
-    // Fresh first press: snapshot holdPrevTool ONCE
+    // Fresh first press: snapshot holdPrevTool and lastNonSelectTool_ ONCE
     st.isSecondTap = false;
     if (control_ && control_->getToolHandler()) {
         st.holdPrevTool = control_->getToolHandler()->getToolType();
     }
+    st.preTapLastNonSelectTool = lastNonSelectTool_;
     recordRawEvent(rawButton, "down", mods);
+
+    // Button 2 immediate lasso: switch to Selection and start lasso drag right at press coordinates
+    if (btn == LogicalStylusButton::BTN2 && getAction(StylusTrigger::BTN2_HOLD) == StylusAction::TEMP_SELECTION_HOLD) {
+        if (control_ && control_->getToolHandler() &&
+            control_->getToolHandler()->getToolType() != TOOL_SELECT_REGION) {
+            control_->selectTool(TOOL_SELECT_REGION);
+        }
+        st.immediateSelectionStarted = true;
+        out.startImmediateSelection = true;
+    }
 
     auto* payload = new TimerPayload{this, btn};
     st.holdTimerId = g_timeout_add_full(
@@ -859,14 +893,14 @@ StylusMotionOutcome StylusHotkeyManager::onButtonMotion(LogicalStylusButton btn,
         engageHold(btn, true);
         if (st.engagedHoldAction == StylusAction::TEMP_SELECTION_HOLD && !st.selectionDragStarted) {
             st.selectionDragStarted = true;
-            out.startSelectionDrag = true;
+            out.startSelectionDrag = !st.immediateSelectionStarted;
         } else if (st.engagedHoldAction == StylusAction::DRAG_ZOOM) {
             out.startDragZoom = true;
         }
     } else if (st.holdEngaged && st.engagedHoldAction == StylusAction::TEMP_SELECTION_HOLD &&
                !st.selectionDragStarted && dist >= static_cast<double>(dragPx_)) {
         st.selectionDragStarted = true;
-        out.startSelectionDrag = true;
+        out.startSelectionDrag = !st.immediateSelectionStarted;
     }
     return out;
 }
@@ -886,33 +920,73 @@ StylusUpOutcome StylusHotkeyManager::onButtonUp(LogicalStylusButton btn) {
         return out;
     }
 
-    if (st.holdEngaged) {
-        out.endSelectionDrag = st.selectionDragStarted;
-        out.endDragZoom = (st.engagedHoldAction == StylusAction::DRAG_ZOOM);
-        restoreFromHold(st);
-        return out;
-    }
-
     if (st.isSecondTap) {
         st.isSecondTap = false;
-        if (btn != LogicalStylusButton::BTN3) {
+        if (doubleTapEnabled_ && btn != LogicalStylusButton::BTN3) {
             executeAction(getAction(doubleTapTriggerFor(btn)), false);
         }
         return out;
     }
 
-    // Single tap: wait doubleTapMs so a quick second press upgrades cleanly to Double-Tap
-    auto* payload = new TimerPayload{this, btn};
-    st.pendingTapTimerId = g_timeout_add_full(
-            G_PRIORITY_DEFAULT, static_cast<guint>(doubleTapMs_),
-            [](gpointer data) -> gboolean {
-                auto* p = static_cast<TimerPayload*>(data);
-                if (p && p->self) {
-                    p->self->firePendingTap(p->btn);
+    if (st.holdEngaged) {
+        out.endSelectionDrag = st.selectionDragStarted || st.immediateSelectionStarted;
+        out.endDragZoom = (st.engagedHoldAction == StylusAction::DRAG_ZOOM);
+        restoreFromHold(st);
+        return out;
+    }
+
+    // Short tap: execute immediately (0 ms wait!)
+    st.preTapTool = st.holdPrevTool;
+    const StylusAction tapAct = getAction(tapTriggerFor(btn));
+
+    if (st.immediateSelectionStarted) {
+        st.immediateSelectionStarted = false;
+        out.endSelectionDrag = true;
+        if (tapAct == StylusAction::TOGGLE_SELECTION_PREV) {
+            if (isSelectToolType(st.holdPrevTool)) {
+                if (control_) {
+                    control_->selectTool(st.preTapLastNonSelectTool);
                 }
-                return G_SOURCE_REMOVE;
-            },
-            payload, [](gpointer data) { delete static_cast<TimerPayload*>(data); });
+            } else {
+                // Keep TOOL_SELECT_REGION active (toggled ON)
+                lastNonSelectTool_ = st.holdPrevTool;
+                if (control_ && control_->getToolHandler() &&
+                    control_->getToolHandler()->getToolType() != TOOL_SELECT_REGION) {
+                    control_->selectTool(TOOL_SELECT_REGION);
+                }
+            }
+        } else {
+            if (control_ && control_->getToolHandler() &&
+                control_->getToolHandler()->getToolType() != st.holdPrevTool) {
+                control_->selectTool(st.holdPrevTool);
+            }
+            executeAction(tapAct, false);
+        }
+    } else {
+        executeAction(tapAct, false);
+    }
+
+    recordRawEvent(st.rawButton, "tap", "");
+
+    // Arm non-blocking double-tap window (only clears awaitingSecondTap on expiry; never delays tool switch)
+    if (doubleTapEnabled_ && btn != LogicalStylusButton::BTN3 &&
+        getAction(doubleTapTriggerFor(btn)) != StylusAction::NONE) {
+        clearTimer(st.pendingTapTimerId);
+        st.awaitingSecondTap = true;
+        auto* payload = new TimerPayload{this, btn};
+        st.pendingTapTimerId = g_timeout_add_full(
+                G_PRIORITY_DEFAULT, static_cast<guint>(doubleTapMs_),
+                [](gpointer data) -> gboolean {
+                    auto* p = static_cast<TimerPayload*>(data);
+                    if (p && p->self) {
+                        auto& bst = p->self->btnStates_[static_cast<size_t>(p->btn)];
+                        bst.awaitingSecondTap = false;
+                        bst.pendingTapTimerId = 0;
+                    }
+                    return G_SOURCE_REMOVE;
+                },
+                payload, [](gpointer data) { delete static_cast<TimerPayload*>(data); });
+    }
 
     return out;
 }
@@ -920,11 +994,18 @@ StylusUpOutcome StylusHotkeyManager::onButtonUp(LogicalStylusButton btn) {
 void StylusHotkeyManager::cancelAllHolds() {
     for (auto& st: btnStates_) {
         clearTimer(st.holdTimerId);
-        if (st.holdEngaged) {
+        clearTimer(st.pendingTapTimerId);
+        if (st.holdEngaged || st.immediateSelectionStarted) {
             restoreFromHold(st);
         }
         st.down = false;
         st.chordActive = false;
+        st.holdEngaged = false;
+        st.immediateSelectionStarted = false;
+        st.selectionDragStarted = false;
+        st.awaitingSecondTap = false;
+        st.isSecondTap = false;
+        st.engagedHoldAction = StylusAction::NONE;
     }
 }
 

@@ -156,6 +156,7 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
     if (this->view && this->view->getControl() && this->view->getControl()->getStylusHotkeyManager()) {
         auto* shm = this->view->getControl()->getStylusHotkeyManager();
         if (event.type == PROXIMITY_OUT_EVENT) {
+            this->resetAllTransientInputStates();
             shm->cancelAllHolds();
         } else {
             shm->recordDeviceActivity(std::string(event.deviceName), inputSource);
@@ -245,6 +246,18 @@ void InputContext::resetGeometryToolInputHandler() { this->geometryToolInputHand
 void InputContext::focusWidget() {
     if (!gtk_widget_has_focus(widget)) {
         gtk_widget_grab_focus(widget);
+    }
+}
+
+void InputContext::resetAllTransientInputStates() {
+    if (this->stylusHandler) {
+        this->stylusHandler->resetTransientState();
+    }
+    if (this->mouseHandler) {
+        this->mouseHandler->resetTransientState();
+    }
+    if (this->view) {
+        this->view->resetTransientToolStates();
     }
 }
 

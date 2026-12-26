@@ -303,6 +303,85 @@ bool AnnotatedPdfSync::hasExternalModification(const fs::path& p) const {
     return false;
 }
 
+void AnnotatedPdfSync::beginDirectSave(const fs::path& p) {
+    if (p.empty()) {
+        return;
+    }
+    const std::string key = canonicalizePathKey(p);
+    std::lock_guard<std::mutex> lock(revMutex_);
+    inFlightCounts_[key] += 1;
+}
+
+void AnnotatedPdfSync::endDirectSave(const fs::path& p, bool success) {
+    if (p.empty()) {
+        return;
+    }
+    const std::string key = canonicalizePathKey(p);
+    std::optional<FileRevision> fresh;
+    if (success) {
+        fresh = computeFileRevision(p);
+    }
+    std::lock_guard<std::mutex> lock(revMutex_);
+    if (fresh && fresh->valid) {
+        fresh->seq = writeSeq_.fetch_add(1, std::memory_order_acq_rel) + 1;
+        knownRevisions_[key] = *fresh;
+        selfWrittenTimes_[key] = fresh->mtime;
+    }
+    auto it = inFlightCounts_.find(key);
+    if (it != inFlightCounts_.end()) {
+        if (--it->second <= 0) {
+            inFlightCounts_.erase(it);
+        }
+    }
+}
+
+bool AnnotatedPdfSync::isWritePendingOrInFlight(const fs::path& p) const {
+    if (p.empty()) {
+        return false;
+    }
+    const std::string key = canonicalizePathKey(p);
+    {
+        std::lock_guard<std::mutex> lock(revMutex_);
+        auto it = inFlightCounts_.find(key);
+        if (it != inFlightCounts_.end() && it->second > 0) {
+            return true;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(const_cast<std::mutex&>(mutex_));
+        if (pendingXopp_.has_value() && canonicalizePathKey(pendingXopp_->xoppTarget) == key) {
+            return true;
+        }
+        if (pendingPdf_.has_value() && canonicalizePathKey(pendingPdf_->annotatedPdfTarget) == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AnnotatedPdfSync::matchesSelfWrittenRevision(const fs::path& p) const {
+    if (p.empty()) {
+        return false;
+    }
+    const std::string key = canonicalizePathKey(p);
+    std::optional<FileRevision> known;
+    {
+        std::lock_guard<std::mutex> lock(revMutex_);
+        auto it = knownRevisions_.find(key);
+        if (it != knownRevisions_.end() && it->second.valid) {
+            known = it->second;
+        }
+    }
+    if (!known) {
+        return false;
+    }
+    auto cur = computeFileRevision(p);
+    if (!cur) {
+        return false;
+    }
+    return cur->size == known->size && cur->hash == known->hash;
+}
+
 void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xoppTarget,
                                     const fs::path& annotatedPdfTarget) {
     if (!liveDoc || (xoppTarget.empty() && annotatedPdfTarget.empty())) {
@@ -367,24 +446,34 @@ bool AnnotatedPdfSync::isSelfWrittenTime(const fs::path& p, fs::file_time_type o
         return false;
     }
     const std::string key = canonicalizePathKey(p);
-    std::lock_guard<std::mutex> lock(revMutex_);
-    auto it = selfWrittenTimes_.find(key);
-    if (it == selfWrittenTimes_.end()) {
-        return false;
-    }
-    auto diff = observedTime >= it->second ? (observedTime - it->second) : (it->second - observedTime);
-    if (diff > std::chrono::milliseconds(150)) {
-        return false;
-    }
-    // Verify content hash so fast external writes sharing the same NTFS mtime bucket are never masked!
-    auto revIt = knownRevisions_.find(key);
-    if (revIt != knownRevisions_.end() && revIt->second.valid) {
-        auto cur = computeFileRevision(p);
-        if (cur && (cur->size != revIt->second.size || cur->hash != revIt->second.hash)) {
-            return false;
+    std::optional<FileRevision> known;
+    bool hasTime = false;
+    fs::file_time_type writtenTime{};
+    {
+        std::lock_guard<std::mutex> lock(revMutex_);
+        auto it = knownRevisions_.find(key);
+        if (it != knownRevisions_.end() && it->second.valid) {
+            known = it->second;
+        }
+        auto tit = selfWrittenTimes_.find(key);
+        if (tit != selfWrittenTimes_.end()) {
+            hasTime = true;
+            writtenTime = tit->second;
         }
     }
-    return true;
+    // Content hash match suppresses self-save prompts regardless of mtime bucket / async delay
+    if (known) {
+        auto cur = computeFileRevision(p);
+        if (cur && cur->size == known->size && cur->hash == known->hash) {
+            return true;
+        }
+        return false;
+    }
+    if (!hasTime) {
+        return false;
+    }
+    auto diff = observedTime >= writtenTime ? (observedTime - writtenTime) : (writtenTime - observedTime);
+    return diff <= std::chrono::milliseconds(150);
 }
 
 void AnnotatedPdfSync::workerLoop() {
@@ -465,6 +554,16 @@ bool AnnotatedPdfSync::writeXopp(const SyncRequest& req) {
         return true;
     }
 
+    struct InFlightGuard {
+        AnnotatedPdfSync* self;
+        fs::path path;
+        explicit InFlightGuard(AnnotatedPdfSync* s, fs::path p): self(s), path(std::move(p)) {
+            self->beginDirectSave(path);
+        }
+        ~InFlightGuard() { self->endDirectSave(path, false); }
+    };
+    InFlightGuard guard(this, req.xoppTarget);
+
     // Conflict guard: if an external writer (e.g. LaTeX Workshop PDF Reader) modified .xopp
     // since our last load/write, do NOT silently clobber it — notify UI so user can reload (F5).
     std::error_code ec;
@@ -520,6 +619,16 @@ bool AnnotatedPdfSync::writeAnnotatedPdf(const SyncRequest& req) {
     if (req.annotatedPdfTarget.empty()) {
         return true;
     }
+    struct InFlightGuard {
+        AnnotatedPdfSync* self;
+        fs::path path;
+        explicit InFlightGuard(AnnotatedPdfSync* s, fs::path p): self(s), path(std::move(p)) {
+            self->beginDirectSave(path);
+        }
+        ~InFlightGuard() { self->endDirectSave(path, false); }
+    };
+    InFlightGuard guard(this, req.annotatedPdfTarget);
+
     fs::path tmpPdf = req.annotatedPdfTarget;
     tmpPdf += ".zournal.tmp";
     try {

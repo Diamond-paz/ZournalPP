@@ -202,10 +202,20 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         }
     }
 
-    if (keyval == GDK_KEY_Escape && this->eyeglassModeActive) {
-        this->zKeyHeld = false;
-        this->setEyeglassMode(false, true);
-        return true;
+    if (keyval == GDK_KEY_Escape) {
+        const bool wasEyeglass = this->eyeglassModeActive;
+        if (this->eyeglassModeActive) {
+            this->zKeyHeld = false;
+            this->setEyeglassMode(false, true);
+        }
+        if (auto* input = GTK_XOURNAL(widget)->input) {
+            input->resetAllTransientInputStates();
+        } else {
+            this->resetTransientToolStates();
+        }
+        if (wasEyeglass) {
+            return true;
+        }
     }
 
     if (auto* geom = GTK_XOURNAL(widget)->input->getGeometryToolInputHandler(); geom && geom->keyPressed(event)) {
@@ -486,6 +496,41 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 void XournalView::notifyEraserStrokeUsed() {
     if (this->eKeyHeld) {
         this->eKeyUsedForErasing = true;
+    }
+}
+
+void XournalView::resetTransientToolStates() {
+    this->eKeyHeld = false;
+    this->eKeyUsedForErasing = false;
+    this->eKeyWasAlreadyEraser = false;
+    this->spaceBtnZoomActive = false;
+
+    if (this->spaceTempHandActive) {
+        const ToolType prevTool = this->spacePrevTool;
+        const bool prevEye = this->spacePrevEyeglass;
+        this->spaceTempHandActive = false;
+        this->spaceUsedForPanOrZoom = false;
+        this->spacePrevEyeglass = false;
+        if (control && control->getToolHandler() && control->getToolHandler()->getToolType() != prevTool) {
+            control->selectTool(prevTool);
+        }
+        this->eyeglassModeActive = prevEye;
+    }
+
+    if (this->zKeyHeld) {
+        this->zKeyHeld = false;
+        if (this->eyeglassModeActive) {
+            this->setEyeglassMode(false, true);
+        }
+    }
+
+    if (control && control->getStylusHotkeyManager()) {
+        control->getStylusHotkeyManager()->cancelAllHolds();
+    }
+    if (auto* cursor = this->getCursor()) {
+        cursor->setMouseDown(false);
+        cursor->setInvisible(false);
+        cursor->updateCursor();
     }
 }
 

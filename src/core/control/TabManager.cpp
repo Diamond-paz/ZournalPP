@@ -752,21 +752,32 @@ bool TabManager::checkActiveTabExternalChange() {
     if (switching_ || tabs_.empty()) {
         return false;
     }
+    if (pendingSyncIdleId_ != 0) {
+        return false;
+    }
     TabSession* tab = tabs_[activeIndex_].get();
     if (!tab->isPdfBacked) {
         return false;
     }
 
     auto* sync = control_->getAnnotatedPdfSync();
+    if (sync && (sync->isWritePendingOrInFlight(tab->xoppTarget) ||
+                 sync->isWritePendingOrInFlight(tab->annotatedPdfTarget))) {
+        return false;
+    }
+
     bool changed = false;
 
     if (!tab->xoppTarget.empty()) {
         auto mt = safeLastWriteTime(tab->xoppTarget);
-        if (mt && (!sync || !sync->isSelfWrittenTime(tab->xoppTarget, *mt))) {
-            if (sync && sync->hasExternalModification(tab->xoppTarget)) {
+        if (mt && (!tab->observedXoppMtime || *mt != *tab->observedXoppMtime)) {
+            if (sync && sync->matchesSelfWrittenRevision(tab->xoppTarget)) {
+                // Self-written file: advance baseline silently without prompting
+                tab->observedXoppMtime = mt;
+            } else if (!sync || sync->hasExternalModification(tab->xoppTarget)) {
                 changed = true;
-            } else if (!tab->observedXoppMtime || *mt != *tab->observedXoppMtime) {
-                changed = true;
+            } else {
+                tab->observedXoppMtime = mt;
             }
         }
     }
@@ -777,9 +788,13 @@ bool TabManager::checkActiveTabExternalChange() {
     doc->unlock_shared();
     if (!pdfFp.empty()) {
         auto mt = safeLastWriteTime(pdfFp);
-        if (mt && (!sync || !sync->isSelfWrittenTime(pdfFp, *mt))) {
-            if (tab->observedPdfMtime && *mt != *tab->observedPdfMtime) {
+        if (mt && tab->observedPdfMtime && *mt != *tab->observedPdfMtime) {
+            if (sync && sync->matchesSelfWrittenRevision(pdfFp)) {
+                tab->observedPdfMtime = mt;
+            } else if (!sync || sync->hasExternalModification(pdfFp)) {
                 changed = true;
+            } else {
+                tab->observedPdfMtime = mt;
             }
         }
     }
@@ -791,6 +806,26 @@ bool TabManager::checkActiveTabExternalChange() {
         }
     }
     return tab->externalUpdatePending;
+}
+
+void TabManager::onActiveTabSelfSaved(const fs::path& savedPath) {
+    if (tabs_.empty() || savedPath.empty()) {
+        return;
+    }
+    TabSession* tab = tabs_[activeIndex_].get();
+    const std::string savedKey = AnnotatedPdfSync::canonicalizePathKey(savedPath);
+    if (!tab->xoppTarget.empty() && AnnotatedPdfSync::canonicalizePathKey(tab->xoppTarget) == savedKey) {
+        tab->observedXoppMtime = safeLastWriteTime(tab->xoppTarget);
+        if (auto* sync = control_->getAnnotatedPdfSync()) {
+            sync->recordBaselineFromDisk(tab->xoppTarget);
+        }
+        if (tab->externalUpdatePending) {
+            tab->externalUpdatePending = false;
+            if (tabBar_) {
+                tabBar_->setExternalUpdateNotice(false);
+            }
+        }
+    }
 }
 
 void TabManager::onWindowFocused() {
