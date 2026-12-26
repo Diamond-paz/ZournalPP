@@ -7,19 +7,25 @@
 
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
+#include "control/SyncTexClient.h"
 #include "control/jobs/XournalScheduler.h"
 #include "control/settings/PageTemplateSettings.h"
 #include "control/settings/Settings.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/Layout.h"
 #include "gui/MainWindow.h"
+#include "gui/PageView.h"
 #include "gui/TabBar.h"
 #include "gui/Win32DarkTitlebar.h"
 #include "gui/XournalView.h"
+#include "gui/inputdevices/InputContext.h"
 #include "gui/scroll/ScrollHandling.h"
+#include "gui/sidebar/Sidebar.h"
+#include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
 #include "model/XojPage.h"
+#include "pdf/base/XojPdfDocument.h"
 #include "util/StringUtils.h"
 #include "util/Util.h"
 #include "util/XojMsgBox.h"
@@ -65,7 +71,7 @@ std::optional<fs::file_time_type> safeLastWriteTime(const fs::path& p) {
 }  // namespace
 
 TabManager::TabManager(Control* control): control_(control) {
-    externalWatchSourceId_ = g_timeout_add_seconds(1, &TabManager::onExternalWatchTick, this);
+    externalWatchSourceId_ = g_timeout_add(300, &TabManager::onExternalWatchTick, this);
     if (auto* sync = control_->getAnnotatedPdfSync()) {
         sync->setExternalConflictCallback([this](const fs::path&) {
             Util::execInUiThread([this]() {
@@ -748,6 +754,172 @@ void TabManager::snapshotActiveTabMtimes() {
     }
 }
 
+bool TabManager::reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf) {
+    if (switching_ || tabs_.empty() || sourcePdf.empty()) {
+        return false;
+    }
+
+    // Probe readability first so half-written LaTeX compile outputs never corrupt the live tab
+    XojPdfDocument probe;
+    GError* probeErr = nullptr;
+    const bool probeOk = probe.load(sourcePdf, "", &probeErr) && probe.getPageCount() > 0;
+    if (probeErr) {
+        g_error_free(probeErr);
+    }
+    if (!probeOk) {
+        return false;
+    }
+
+    double scrollX = 0.0;
+    double scrollY = 0.0;
+    MainWindow* win = control_->getWindow();
+    if (win && win->getXournal() && win->getXournal()->getScrollHandling()) {
+        auto* sh = win->getXournal()->getScrollHandling();
+        scrollX = gtk_adjustment_get_value(sh->getHorizontal());
+        scrollY = gtk_adjustment_get_value(sh->getVertical());
+    }
+
+    Document* liveDoc = control_->getDocument();
+    const bool attachPdf = liveDoc->isAttachPdf();
+    if (!liveDoc->readPdf(sourcePdf, /*initPages=*/false, attachPdf)) {
+        return false;
+    }
+
+    // Keep ALL in-memory .xopp strokes, layers, text, LaTeX images, and inserted non-PDF pages!
+    // Update sizes of existing PDF-backed pages and append any newly added trailing PDF pages.
+    liveDoc->lock();
+    const size_t newPdfCount = liveDoc->getPdfPageCount();
+    size_t maxExistingPdfNr = 0;
+    bool hasAnyPdfPage = false;
+    for (size_t i = 0; i < liveDoc->getPageCount(); ++i) {
+        PageRef p = liveDoc->getPage(i);
+        if (p && p->getBackgroundType().isPdfPage()) {
+            const size_t pnr = p->getPdfPageNr();
+            if (pnr != npos) {
+                hasAnyPdfPage = true;
+                if (pnr > maxExistingPdfNr) {
+                    maxExistingPdfNr = pnr;
+                }
+                if (pnr < newPdfCount) {
+                    if (auto pdfPg = liveDoc->getPdfPage(pnr)) {
+                        const double w = pdfPg->getWidth();
+                        const double h = pdfPg->getHeight();
+                        if (w > 0.0 && h > 0.0 && (p->getWidth() != w || p->getHeight() != h)) {
+                            p->setSize(w, h);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (newPdfCount > 0) {
+        const size_t startIdx = hasAnyPdfPage ? (maxExistingPdfNr + 1) : 0;
+        for (size_t pnr = startIdx; pnr < newPdfCount; ++pnr) {
+            if (auto pdfPg = liveDoc->getPdfPage(pnr)) {
+                auto newPage = std::make_shared<XojPage>(pdfPg->getWidth(), pdfPg->getHeight());
+                newPage->setBackgroundPdfPageNr(pnr);
+                liveDoc->addPage(newPage);
+            }
+        }
+    }
+    liveDoc->unlock();
+
+    TabSession* tab = tabs_[activeIndex_].get();
+    tab->observedPdfMtime = safeLastWriteTime(sourcePdf);
+    tab->pendingPdfMtime.reset();
+    tab->pendingPdfSize = 0;
+    tab->pdfReloadPending = false;
+    if (auto* sync = control_->getAnnotatedPdfSync()) {
+        sync->recordBaselineFromDisk(sourcePdf);
+    }
+
+    if (win && win->getXournal()) {
+        XournalView* xv = win->getXournal();
+        xv->recreatePdfCache();
+        xv->layoutPages();
+        for (const auto& pv: xv->getViewPages()) {
+            if (pv && pv->isVisible()) {
+                pv->rerenderPage(/*sizeChanged=*/true);
+            }
+        }
+        xv->forceUpdatePagenumbers();
+        if (auto* sb = control_->getSidebar()) {
+            sb->repaintAllPreviews();
+        }
+        if (scrollX > 0.0 || scrollY > 0.0) {
+            xv->getLayout()->scrollAbs(scrollX, scrollY);
+        }
+    }
+    control_->updatePageActions();
+    control_->showTransientStatusMessage("PDF reloaded after LaTeX compile", 2500);
+    return true;
+}
+
+bool TabManager::checkActiveTabPdfCompileReload() {
+    if (switching_ || tabs_.empty()) {
+        return false;
+    }
+    TabSession* tab = tabs_[activeIndex_].get();
+    if (!tab->isPdfBacked) {
+        return false;
+    }
+
+    Document* doc = control_->getDocument();
+    doc->lock_shared();
+    const fs::path pdfFp = doc->getPdfFilepath();
+    doc->unlock_shared();
+    if (pdfFp.empty()) {
+        return false;
+    }
+
+    const fs::path sourcePdf = SyncTexClient::resolveSourcePdfPath(pdfFp);
+    std::error_code ec;
+    if (!fs::exists(sourcePdf, ec) || ec) {
+        return false;
+    }
+    auto mt = safeLastWriteTime(sourcePdf);
+    const uintmax_t sz = fs::file_size(sourcePdf, ec);
+    if (!mt || ec || sz == 0) {
+        return false;
+    }
+
+    auto* sync = control_->getAnnotatedPdfSync();
+    if (tab->observedPdfMtime && *mt == *tab->observedPdfMtime && !tab->pdfReloadPending) {
+        return false;
+    }
+    if (sync && sync->matchesSelfWrittenRevision(sourcePdf)) {
+        tab->observedPdfMtime = mt;
+        tab->pdfReloadPending = false;
+        return false;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (!tab->pdfReloadPending || !tab->pendingPdfMtime || *tab->pendingPdfMtime != *mt ||
+        tab->pendingPdfSize != sz) {
+        tab->pdfReloadPending = true;
+        tab->pendingPdfMtime = mt;
+        tab->pendingPdfSize = sz;
+        tab->pdfSettledSince = now;
+        return false;
+    }
+
+    // Wait ~500 ms after source PDF mtime+size stabilize before probing & swapping
+    if (now - tab->pdfSettledSince < std::chrono::milliseconds(500)) {
+        return false;
+    }
+
+    // Defer reload until pen-up if a stroke is actively in progress
+    if (auto* win = control_->getWindow(); win && win->getXournal()) {
+        GtkWidget* xw = win->getXournal()->getWidget();
+        if (xw && GTK_IS_XOURNAL(xw) && GTK_XOURNAL(xw)->input &&
+            GTK_XOURNAL(xw)->input->isAnyInputRunning()) {
+            return false;
+        }
+    }
+
+    return reloadActiveTabPdfBackgroundOnly(sourcePdf);
+}
+
 bool TabManager::checkActiveTabExternalChange() {
     if (switching_ || tabs_.empty()) {
         return false;
@@ -766,8 +938,8 @@ bool TabManager::checkActiveTabExternalChange() {
         return false;
     }
 
+    // Only check external <doc>.xopp edits here (source <doc>.pdf auto-reloads via checkActiveTabPdfCompileReload)
     bool changed = false;
-
     if (!tab->xoppTarget.empty()) {
         auto mt = safeLastWriteTime(tab->xoppTarget);
         if (mt && (!tab->observedXoppMtime || *mt != *tab->observedXoppMtime)) {
@@ -782,27 +954,10 @@ bool TabManager::checkActiveTabExternalChange() {
         }
     }
 
-    Document* doc = control_->getDocument();
-    doc->lock_shared();
-    const fs::path pdfFp = doc->getPdfFilepath();
-    doc->unlock_shared();
-    if (!pdfFp.empty()) {
-        auto mt = safeLastWriteTime(pdfFp);
-        if (mt && tab->observedPdfMtime && *mt != *tab->observedPdfMtime) {
-            if (sync && sync->matchesSelfWrittenRevision(pdfFp)) {
-                tab->observedPdfMtime = mt;
-            } else if (!sync || sync->hasExternalModification(pdfFp)) {
-                changed = true;
-            } else {
-                tab->observedPdfMtime = mt;
-            }
-        }
-    }
-
     if (changed && !tab->externalUpdatePending) {
         tab->externalUpdatePending = true;
         if (tabBar_) {
-            tabBar_->setExternalUpdateNotice(true, "Updated on disk (VS Code / LaTeX) — click or press F5 to reload");
+            tabBar_->setExternalUpdateNotice(true, "Updated on disk (PDF Reader) — click or press F5 to reload");
         }
     }
     return tab->externalUpdatePending;
@@ -832,22 +987,19 @@ void TabManager::onWindowFocused() {
     if (switching_ || tabs_.empty()) {
         return;
     }
-    if (!checkActiveTabExternalChange()) {
-        return;
-    }
-    auto* win = control_->getWindow();
-    if (win && win->getXournal()) {
-        if (win->getXournal()->getSelection() != nullptr || win->getXournal()->getTextEditor() != nullptr) {
-            return;
-        }
-    }
-    reloadActiveTab();
+    // Auto-reload ONLY compiled source <doc>.pdf; external <doc>.xopp edits keep manual F5 badge!
+    checkActiveTabPdfCompileReload();
+    checkActiveTabExternalChange();
 }
 
 gboolean TabManager::onExternalWatchTick(gpointer data) {
     auto* self = static_cast<TabManager*>(data);
     if (self) {
-        self->checkActiveTabExternalChange();
+        self->checkActiveTabPdfCompileReload();
+        if (++self->watchTickCounter_ >= 3) {
+            self->watchTickCounter_ = 0;
+            self->checkActiveTabExternalChange();
+        }
     }
     return G_SOURCE_CONTINUE;
 }

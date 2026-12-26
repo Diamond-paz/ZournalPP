@@ -212,6 +212,7 @@ void bringWindowToForeground(GtkWidget* window) {
     if (IsIconic(hwnd)) {
         ShowWindow(hwnd, SW_RESTORE);
     }
+    AllowSetForegroundWindow(ASFW_ANY);
     HWND fg = GetForegroundWindow();
     DWORD fgThread = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
     DWORD curThread = GetCurrentThreadId();
@@ -224,7 +225,16 @@ void bringWindowToForeground(GtkWidget* window) {
         BringWindowToTop(hwnd);
         SetForegroundWindow(hwnd);
     }
+    // Brief topmost toggle fallback when Windows foreground-lock prevents SetForegroundWindow
+    if (GetForegroundWindow() != hwnd) {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+    }
 }
+
+void allowAnyProcessSetForeground() { AllowSetForegroundWindow(ASFW_ANY); }
 
 void installCanvasContextMenuGuard(GtkWidget* mainWindow, GtkWidget* canvasWidget) {
     if (!mainWindow || !GTK_IS_WINDOW(mainWindow)) {
@@ -284,6 +294,7 @@ void bringWindowToForeground(GtkWidget* window) {
         gtk_window_present(GTK_WINDOW(window));
     }
 }
+void allowAnyProcessSetForeground() {}
 void installCanvasContextMenuGuard(GtkWidget*, GtkWidget*) {}
 void recordStylusRightButtonActivity() {}
 }  // namespace zournal::win32

@@ -261,6 +261,11 @@ void InputContext::resetAllTransientInputStates() {
     }
 }
 
+bool InputContext::isAnyInputRunning() const {
+    return (this->stylusHandler && this->stylusHandler->isInputRunning()) ||
+           (this->mouseHandler && this->mouseHandler->isInputRunning());
+}
+
 void InputContext::blockDevice(InputContext::DeviceType deviceType) {
     if (geometryToolInputHandler) {
         geometryToolInputHandler->blockDevice(deviceType);

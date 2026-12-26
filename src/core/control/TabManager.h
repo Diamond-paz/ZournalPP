@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -52,6 +53,10 @@ struct TabSession {
     // External modification tracking (Option B Hybrid sync)
     std::optional<fs::file_time_type> observedXoppMtime;
     std::optional<fs::file_time_type> observedPdfMtime;
+    std::optional<fs::file_time_type> pendingPdfMtime;
+    uintmax_t pendingPdfSize = 0;
+    std::chrono::steady_clock::time_point pdfSettledSince{};
+    bool pdfReloadPending = false;
     bool externalUpdatePending = false;
 };
 
@@ -129,6 +134,8 @@ private:
     void finalizeCloseTab(size_t index);
     void snapshotActiveTabMtimes();
     bool checkActiveTabExternalChange();
+    bool checkActiveTabPdfCompileReload();
+    bool reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf);
     void promptDirtyNonPdfTabsAndProceed(size_t startIdx, bool allowCancel, std::function<void(bool)> callback);
     std::string computeDisplayTitle(const Document* doc, const TabSession& tab) const;
     bool isTabDirty(size_t index) const;
@@ -155,6 +162,7 @@ private:
     bool switching_ = false;
     guint externalWatchSourceId_ = 0;
     guint pendingSyncIdleId_ = 0;
+    int watchTickCounter_ = 0;
 };
 
 }  // namespace zournal

@@ -389,7 +389,7 @@ void initResourcePath(GladeSearchpath* gladePath, const gchar* relativePathAndFi
 
 void on_activate(GApplication*, XMPtr app_data) {
     if (app_data && app_data->win && app_data->win->getWindow()) {
-        gtk_window_present(GTK_WINDOW(app_data->win->getWindow()));
+        zournal::win32::bringWindowToForeground(GTK_WIDGET(app_data->win->getWindow()));
     }
 }
 
@@ -404,12 +404,19 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
     if (numFiles <= 0) {
         return;
     }
+    int scrollToPage = -1;
+    if (hint && std::string(hint).rfind("page:", 0) == 0) {
+        const int parsed = std::atoi(hint + 5);
+        if (parsed >= 1) {
+            scrollToPage = parsed - 1;
+        }
+    }
     auto* files = (GFile**)f;
     for (gint i = 0; i < numFiles; ++i) {
         const fs::path p = Util::fromGFile(files[i]);
         try {
             if (fs::exists(p)) {
-                app_data->control->openFileInTab(fs::absolute(p));
+                app_data->control->openFileInTab(fs::absolute(p), i == 0 ? scrollToPage : -1);
             } else {
                 const std::string msg = FS(_F("File {1} does not exist.") % p.u8string());
                 XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
@@ -422,7 +429,9 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
             XojMsgBox::showErrorToUser(GTK_WINDOW(app_data->win->getWindow()), msg);
         }
     }
-    gtk_window_present(GTK_WINDOW(app_data->win->getWindow()));
+    if (app_data && app_data->win && app_data->win->getWindow()) {
+        zournal::win32::bringWindowToForeground(GTK_WIDGET(app_data->win->getWindow()));
+    }
 }
 
 void on_startup(GApplication* application, XMPtr app_data) {
@@ -591,6 +600,7 @@ auto on_handle_local_options(GApplication* app, GVariantDict*, XMPtr app_data) -
 
     // Single-instance forwarding: if another Zournal instance is already running, forward files/focus to it.
     if (g_application_register(app, nullptr, nullptr) && g_application_get_is_remote(app)) {
+        zournal::win32::allowAnyProcessSetForeground();
         if (app_data->optFilename && *app_data->optFilename) {
             std::vector<GFile*> gfiles;
             for (gchar** it = app_data->optFilename; *it != nullptr; ++it) {
@@ -601,7 +611,11 @@ auto on_handle_local_options(GApplication* app, GVariantDict*, XMPtr app_data) -
                 gfiles.push_back(g_file_new_for_path(char_cast(useP.u8string().c_str())));
             }
             if (!gfiles.empty()) {
-                g_application_open(app, gfiles.data(), static_cast<gint>(gfiles.size()), "");
+                std::string hint;
+                if (app_data->openAtPageNumber > 0) {
+                    hint = "page:" + std::to_string(app_data->openAtPageNumber);
+                }
+                g_application_open(app, gfiles.data(), static_cast<gint>(gfiles.size()), hint.c_str());
                 for (GFile* f: gfiles) {
                     g_object_unref(f);
                 }

@@ -26,6 +26,7 @@ void installGlobalDarkTitlebarHook();
  * Restore and reliably bring a GTK top-level window to the foreground on Windows.
  */
 void bringWindowToForeground(GtkWidget* window);
+void allowAnyProcessSetForeground();
 
 /**
  * Subclass the main window HWND on Windows to block WM_CONTEXTMENU, stray

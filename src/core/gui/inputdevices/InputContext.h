@@ -108,6 +108,7 @@ public:
 
     void focusWidget();
     void resetAllTransientInputStates();
+    bool isAnyInputRunning() const;
     void blockDevice(DeviceType deviceType);
     void unblockDevice(DeviceType deviceType);
     bool isBlocked(DeviceType deviceType);
