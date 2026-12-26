@@ -23,9 +23,9 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/theme-switcher-comparison.svg" alt="Zournal++ Dynamic PDF Theme Comparison: Original White, Nord Light, Sepia, and Dark Modes" width="100%" />
+  <img src="docs/screenshots/zournal-theme-wave-comparison.jpg" alt="Zournal++ Dynamic PDF Theme Comparison: Original White, Dark, Sepia, and Sky Blue" width="100%" />
   <br />
-  <em>One compiled LaTeX PDF viewed live across 20 dynamic themes (including Sky Blue, Sepia, Nord, Dracula, and Catppuccin) — always exporting cleanly to white paper.</em>
+  <em>One compiled LaTeX PDF viewed live across Original White, Dark, Sepia, and Sky Blue — always exporting cleanly to white paper.</em>
 </p>
 
 ---
@@ -48,15 +48,62 @@ Zournal++ builds directly on the battle-tested native C++ / GTK3 / Cairo ink eng
 
 ## Visual Showcase
 
-> Raw screenshot captures are kept locally under `docs/screenshots/` pending manual privacy review — see **[Screenshot Capture Guide](docs/screenshots/README.md)** for the full visual checklist. Below are the tracked vector diagrams:
-
-### 1. Dynamic Theme Engine Comparison
+### 1. Workspace Layout, Multi-File Tabs & Floating Toolbox
 
 <p align="center">
-  <img src="docs/assets/theme-switcher-comparison.svg" alt="Zournal++ Dynamic Theme Switcher Comparison" width="100%" />
+  <img src="docs/screenshots/zournal-floating-toolbox.png" alt="Zournal++ Workspace with Dark Titlebar, Floating Toolbox, Multi-File Tabs, and Sepia PDF Markup" width="100%" />
 </p>
 
-### 2. Shared Live `.xopp` + Clean White `_annotated.pdf` Architecture
+### 2. 20 Dynamic PDF Themes & Drag-and-Drop Quick Slots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-white.png" alt="Original White PDF Theme" width="100%" />
+      <br /><strong>Original White</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-sepia.png" alt="Sepia PDF Theme" width="100%" />
+      <br /><strong>Sepia</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-nord-light.png" alt="Nord Light PDF Theme" width="100%" />
+      <br /><strong>Nord Light</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zournal-theme-dark.png" alt="Dark PDF Theme (Dracula / Tokyo Night)" width="100%" />
+      <br /><strong>Dark Mode (Adaptive Text &amp; Diagrams)</strong>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Theme Switcher Menu &amp; Dynamic Adaptive Ink (Light vs. OLED Dark) — Click to Expand</strong></summary>
+
+<br />
+
+<table>
+  <tr>
+    <td width="34%" align="center">
+      <img src="docs/screenshots/zournal-theme-menu.png" alt="Zournal++ Drag-and-Drop Theme Menu Popover" width="100%" />
+      <br /><em>Drag any of the 20 themes onto Quick Slots 1–5; click repeatedly with menu open to compare live.</em>
+    </td>
+    <td width="33%" align="center">
+      <img src="docs/screenshots/zournal-dynamic-ink-light.png" alt="Dynamic Black Ink on Light Graph Paper" width="100%" />
+      <br /><em>Adaptive Black ink + palette strokes on light paper.</em>
+    </td>
+    <td width="33%" align="center">
+      <img src="docs/screenshots/zournal-dynamic-ink-dark.png" alt="Dynamic Adaptive White Ink on OLED Black Theme" width="100%" />
+      <br /><em>Same strokes automatically inverted for dark themes (exports stay crisp black on white!).</em>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+### 3. Shared Live `.xopp` + Clean White `_annotated.pdf` Architecture
 
 <p align="center">
   <img src="docs/assets/shared-pdf-workflow.svg" alt="Shared PDF Annotation Workflow between VS Code LaTeX and Zournal++" width="100%" />

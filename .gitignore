@@ -67,8 +67,3 @@ Debug
 # Portable isolated user profile (never commit local config/cache)
 portable-profile/
 
-# Unreviewed local screenshots (keep README.md tracked)
-docs/screenshots/*.png
-docs/screenshots/*.jpg
-docs/screenshots/*.jpeg
-
