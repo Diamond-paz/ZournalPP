@@ -241,6 +241,7 @@ target_link_libraries(external_modules INTERFACE
         $<$<TARGET_EXISTS:cpptrace::cpptrace>:cpptrace::cpptrace>
         $<$<TARGET_EXISTS:qpdf::libqpdf>:qpdf::libqpdf>
         $<$<PLATFORM_ID:Windows>:dwmapi>
+        $<$<PLATFORM_ID:Windows>:userenv>
         ZLIB::ZLIB
         Threads::Threads
         )

@@ -15,6 +15,7 @@
 #include <glib.h>
 
 #include "control/Control.h"
+#include "control/EditorLauncher.h"
 #include "model/Document.h"
 #include "util/Util.h"
 #include "util/utf8_view.h"
@@ -25,6 +26,8 @@ namespace {
 
 constexpr const char* kWsHost = "127.0.0.1";
 constexpr guint16 kWsPort = 41937;
+constexpr gint64 kConnectTimeoutUs = 300 * 1000;
+constexpr guint kReplyTimeoutSec = 10;
 
 std::string toLowerAscii(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
@@ -151,19 +154,78 @@ bool sendAll(GOutputStream* out, const uint8_t* data, size_t len) {
     return ok && written == len;
 }
 
-bool sendSyncTexViaWebSocket(const std::string& file, int line, int column) {
-    GSocketClient* client = g_socket_client_new();
-    g_socket_client_set_timeout(client, 2);
-
-    GError* err = nullptr;
-    GSocketConnection* conn = g_socket_client_connect_to_host(client, kWsHost, kWsPort, nullptr, &err);
-    g_object_unref(client);
-    if (!conn) {
-        if (err) {
-            g_error_free(err);
-        }
-        return false;
+/**
+ * Connects to the editor extension. On this computer a listening port accepts at once, even if the editor is busy. For a
+ * closed one Windows keeps retrying for two seconds, so give up long before that.
+ */
+GSocketConnection* connectToEditor() {
+    GSocket* socket = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, nullptr);
+    if (!socket) {
+        return nullptr;
     }
+    GSocketAddress* address = g_inet_socket_address_new_from_string(kWsHost, kWsPort);
+    g_socket_set_blocking(socket, false);
+    GError* err = nullptr;
+    bool connected = g_socket_connect(socket, address, nullptr, &err);
+    if (!connected && g_error_matches(err, G_IO_ERROR, G_IO_ERROR_PENDING)) {
+        connected = g_socket_condition_timed_wait(socket, G_IO_OUT, kConnectTimeoutUs, nullptr, nullptr) &&
+                    g_socket_check_connect_result(socket, nullptr);
+    }
+    g_clear_error(&err);
+    g_object_unref(address);
+
+    GSocketConnection* conn = nullptr;
+    if (connected) {
+        g_socket_set_blocking(socket, true);
+        g_socket_set_timeout(socket, kReplyTimeoutSec);
+        conn = g_socket_connection_factory_create_connection(socket);
+    }
+    g_object_unref(socket);
+    return conn;
+}
+
+/// Reads one unfragmented text frame from the editor. Empty if there is none.
+std::string readTextFrame(GInputStream* in) {
+    auto read = [in](void* buffer, size_t size) {
+        gsize got = 0;
+        return g_input_stream_read_all(in, buffer, size, &got, nullptr, nullptr) && got == size;
+    };
+    std::array<uint8_t, 2> header{};
+    if (!read(header.data(), header.size()) || (header[0] & 0x0F) != 1) {
+        return {};
+    }
+    size_t length = header[1] & 0x7F;
+    if (length >= 126) {
+        std::array<uint8_t, 8> extended{};
+        const size_t bytes = length == 126 ? 2 : 8;
+        if (!read(extended.data(), bytes)) {
+            return {};
+        }
+        length = 0;
+        for (size_t i = 0; i < bytes; ++i) {
+            length = (length << 8) | extended[i];
+        }
+    }
+    if (length > 65536) {
+        return {};
+    }
+    std::string text(length, '\0');
+    return read(text.data(), length) ? text : std::string();
+}
+
+enum class EditorReply {
+    NOT_RUNNING,  ///< No editor with our extension is running
+    REFUSED,      ///< It cannot open the file
+    NO_ANSWER,    ///< It got the request but is busy. Starting another one would not help.
+    DONE
+};
+
+EditorReply sendSyncTexViaWebSocket(const std::string& file, int line, int column) {
+    GSocketConnection* conn = connectToEditor();
+    if (!conn) {
+        return EditorReply::NOT_RUNNING;
+    }
+    GError* err = nullptr;
 
     auto closeConn = [&]() {
         g_io_stream_close(G_IO_STREAM(conn), nullptr, nullptr);
@@ -191,7 +253,7 @@ bool sendSyncTexViaWebSocket(const std::string& file, int line, int column) {
 
     if (!sendAll(out, reinterpret_cast<const uint8_t*>(req.data()), req.size())) {
         closeConn();
-        return false;
+        return EditorReply::NOT_RUNNING;
     }
 
     // Read HTTP 101 response headers
@@ -199,14 +261,11 @@ bool sendSyncTexViaWebSocket(const std::string& file, int line, int column) {
     char ch = 0;
     while (hdr.size() < 4096) {
         gssize n = g_input_stream_read(in, &ch, 1, nullptr, &err);
-        if (err) {
-            g_error_free(err);
-            closeConn();
-            return false;
-        }
         if (n <= 0) {
+            const bool busy = g_error_matches(err, G_IO_ERROR, G_IO_ERROR_TIMED_OUT);
+            g_clear_error(&err);
             closeConn();
-            return false;
+            return busy ? EditorReply::NO_ANSWER : EditorReply::NOT_RUNNING;
         }
         hdr.push_back(ch);
         if (hdr.size() >= 4 && hdr.compare(hdr.size() - 4, 4, "\r\n\r\n") == 0) {
@@ -215,7 +274,7 @@ bool sendSyncTexViaWebSocket(const std::string& file, int line, int column) {
     }
     if (hdr.find("101") == std::string::npos) {
         closeConn();
-        return false;
+        return EditorReply::NOT_RUNNING;
     }
 
     // Build masked WebSocket text frame
@@ -252,59 +311,19 @@ bool sendSyncTexViaWebSocket(const std::string& file, int line, int column) {
 
     if (!sendAll(out, frame.data(), frame.size())) {
         closeConn();
-        return false;
+        return EditorReply::NOT_RUNNING;
     }
 
-    // Read server response frame briefly to confirm synctex_ok
-    uint8_t respHdr[2]{};
-    gsize got = 0;
-    bool ok = false;
-    if (g_input_stream_read_all(in, respHdr, 2, &got, nullptr, nullptr) && got == 2) {
-        const size_t rLen = respHdr[1] & 0x7F;
-        size_t actualLen = rLen;
-        if (rLen == 126) {
-            uint8_t ext[2]{};
-            if (g_input_stream_read_all(in, ext, 2, &got, nullptr, nullptr) && got == 2) {
-                actualLen = (static_cast<size_t>(ext[0]) << 8) | ext[1];
-            } else {
-                actualLen = 0;
-            }
-        }
-        if (actualLen > 0 && actualLen < 8192) {
-            std::string body(actualLen, '\0');
-            if (g_input_stream_read_all(in, body.data(), actualLen, &got, nullptr, nullptr) && got == actualLen) {
-                ok = body.find("\"synctex_ok\"") != std::string::npos;
-            }
-        }
-    }
+    const std::string answer = readTextFrame(in);
+    const EditorReply reply = answer.empty()                                       ? EditorReply::NO_ANSWER :
+                              answer.find("\"synctex_ok\"") != std::string::npos ? EditorReply::DONE :
+                                                                                   EditorReply::REFUSED;
 
     // Send polite close frame
     const uint8_t closeFrame[6] = {0x88, 0x80, 0x11, 0x22, 0x33, 0x44};
     sendAll(out, closeFrame, sizeof(closeFrame));
     closeConn();
-    return ok;
-}
-
-bool fallbackLaunchCodeCli(const std::string& file, int line) {
-    const std::string arg = file + ":" + std::to_string(line);
-#ifdef _WIN32
-    const char* candidates[] = {"code.cmd", "code"};
-#else
-    const char* candidates[] = {"code"};
-#endif
-    for (const char* cmd: candidates) {
-        gchar* argv[] = {const_cast<gchar*>(cmd), const_cast<gchar*>("-r"), const_cast<gchar*>("-g"),
-                         const_cast<gchar*>(arg.c_str()), nullptr};
-        GError* err = nullptr;
-        const gboolean ok = g_spawn_async(nullptr, argv, nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, &err);
-        if (ok) {
-            return true;
-        }
-        if (err) {
-            g_error_free(err);
-        }
-    }
-    return false;
+    return reply;
 }
 
 void notifyStatus(Control* control, const std::string& msg, unsigned int durationMs = 3000) {
@@ -385,8 +404,17 @@ void SyncTexClient::reverseSearchAsync(Control* control, size_t pdfPageNo1Based,
         gint exitStatus = 0;
         GError* err = nullptr;
 
-        const gboolean spawned = g_spawn_sync(nullptr, argv, nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr,
-                                              &stdoutBuf, &stderrBuf, &exitStatus, &err);
+        // The TeX distribution looks for its configuration in the user's folders as well
+        const auto env = userEnvironment();
+        std::vector<gchar*> envp;
+        if (env) {
+            for (const auto& entry: *env) {
+                envp.push_back(const_cast<gchar*>(entry.c_str()));
+            }
+            envp.push_back(nullptr);
+        }
+        const gboolean spawned = g_spawn_sync(nullptr, argv, env ? envp.data() : nullptr, G_SPAWN_SEARCH_PATH, nullptr,
+                                              nullptr, &stdoutBuf, &stderrBuf, &exitStatus, &err);
         if (!spawned) {
             const bool noEnt = err && g_error_matches(err, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
             if (err) {
@@ -418,17 +446,18 @@ void SyncTexClient::reverseSearchAsync(Control* control, size_t pdfPageNo1Based,
             return;
         }
 
-        bool delivered = sendSyncTexViaWebSocket(res.file, res.line, res.column);
-        if (!delivered) {
-            delivered = fallbackLaunchCodeCli(res.file, res.line);
-        }
-
-        const std::string baseName(char_cast(fs::path(xoj::util::utf8(res.file)).filename().u8string()));
-        if (delivered) {
-            notifyStatus(control, "SyncTeX: Jumped to " + baseName + ":" + std::to_string(res.line), 2500);
+        const fs::path sourceFile = fs::path(xoj::util::utf8(res.file));
+        const std::string position =
+                std::string(char_cast(sourceFile.filename().u8string())) + ":" + std::to_string(res.line);
+        const EditorReply reply = sendSyncTexViaWebSocket(res.file, res.line, res.column);
+        if (reply == EditorReply::DONE) {
+            notifyStatus(control, "SyncTeX: Jumped to " + position, 2500);
+        } else if (reply == EditorReply::NO_ANSWER) {
+            notifyStatus(control, "SyncTeX: The editor is busy and may take a moment to show " + position, 3500);
+        } else if (openInEditor(sourceFile, res.line, res.column)) {
+            notifyStatus(control, "SyncTeX: Opening " + position + " in your editor", 3500);
         } else {
-            notifyStatus(control, "SyncTeX: Could not focus IDE for " + baseName + ":" + std::to_string(res.line),
-                         3500);
+            notifyStatus(control, "SyncTeX: Could not start VS Code or Antigravity for " + position, 3500);
         }
     }).detach();
 }
