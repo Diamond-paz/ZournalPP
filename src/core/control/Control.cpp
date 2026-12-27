@@ -234,6 +234,7 @@ Control::~Control() {
     this->annotatedPdfSync.reset();
 
     g_source_remove(this->changeTimout);
+    cancelRememberedView();
     this->enableAutosave(false);
 
     deleteLastAutosaveFile();
@@ -2023,6 +2024,7 @@ public:
  * Load the data after processing the document...
  */
 auto Control::loadMetadataCallback(MetadataCallbackData* data) -> bool {
+    data->ctrl->rememberedViewSourceId = 0;
     ZoomControl* zoom = data->ctrl->zoom;
     if (zoom->isZoomPresentationMode()) {
         data->ctrl->setViewPresentationMode(true);
@@ -2038,13 +2040,22 @@ auto Control::loadMetadataCallback(MetadataCallbackData* data) -> bool {
     return false;
 }
 
+void Control::cancelRememberedView() {
+    if (this->rememberedViewSourceId != 0) {
+        g_source_remove(this->rememberedViewSourceId);
+        this->rememberedViewSourceId = 0;
+    }
+}
+
 void Control::loadMetadata(MetadataEntry md) {
+    cancelRememberedView();
     auto* data = new MetadataCallbackData();
     data->md = std::move(md);
     data->ctrl = this;
 
-    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, xoj::util::wrap_v<loadMetadataCallback>, data,
-                    &xoj::util::destroy_cb<MetadataCallbackData>);
+    this->rememberedViewSourceId =
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, xoj::util::wrap_v<loadMetadataCallback>, data,
+                            &xoj::util::destroy_cb<MetadataCallbackData>);
 }
 
 void Control::askToAnnotatePdf() {

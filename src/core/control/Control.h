@@ -311,6 +311,12 @@ public:
     void unblock();
     void showTransientStatusMessage(const std::string& msg, unsigned int durationMs = 3000);
 
+    /**
+     * The page and zoom remembered for a file are applied in an idle callback after it was loaded. Drops that callback,
+     * for callers that put the view where they want it themselves.
+     */
+    void cancelRememberedView();
+
     void setLastAutosaveFile(fs::path newAutosaveFile);
     void deleteLastAutosaveFile();
     void setClipboardHandlerSelection(EditSelection* selection);
@@ -585,6 +591,7 @@ private:
     GtkLabel* lbState = nullptr;
     GtkProgressBar* pgState = nullptr;
     guint transientStatusTimerId = 0;
+    guint rememberedViewSourceId = 0;
     size_t maxState = 0;
     bool isBlocking;
 

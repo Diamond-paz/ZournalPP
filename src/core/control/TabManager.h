@@ -141,6 +141,18 @@ private:
     void dropFailedTab(uint64_t tabId, uint64_t previousTabId);
     std::optional<size_t> findTabByXoppTarget(const fs::path& xopp) const;
     void snapshotActiveTabMtimes();
+
+    /// Exactly where the user is looking at in the document
+    struct ViewPosition {
+        size_t page = 0;
+        double zoom = 1.0;
+        bool zoomFit = true;
+        double scrollX = 0.0;
+        double scrollY = 0.0;
+    };
+    ViewPosition captureViewPosition() const;
+    /// Call this once the document is loaded. Nothing that is still queued for the document moves the view afterwards.
+    void restoreViewPosition(const ViewPosition& pos);
     bool checkActiveTabExternalChange();
     bool checkActiveTabPdfCompileReload();
     bool reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf);

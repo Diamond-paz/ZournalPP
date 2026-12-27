@@ -728,26 +728,12 @@ bool TabManager::reloadActiveTab() {
         }
     }
 
-    const size_t savedPage = control_->getCurrentPageNo();
-    double savedZoom = 1.0;
-    bool savedFit = true;
-    double savedX = 0.0;
-    double savedY = 0.0;
-    if (auto* zc = control_->getZoomControl()) {
-        savedZoom = zc->getZoom();
-        savedFit = zc->isZoomFitMode();
-    }
-    if (auto* win = control_->getWindow(); win && win->getXournal() && win->getXournal()->getScrollHandling()) {
-        auto* sh = win->getXournal()->getScrollHandling();
-        savedX = gtk_adjustment_get_value(sh->getHorizontal());
-        savedY = gtk_adjustment_get_value(sh->getVertical());
-    }
+    const ViewPosition position = captureViewPosition();
 
     auto reloaded = std::make_shared<bool>(false);
     switching_ = true;
     control_->openFileWithoutSavingTheCurrentDocument(
-            reloadPath, false, static_cast<int>(savedPage),
-            [this, savedPage, savedZoom, savedFit, savedX, savedY, copyName, reloaded](bool ok) {
+            reloadPath, false, static_cast<int>(position.page), [this, position, copyName, reloaded](bool ok) {
                 *reloaded = ok;
                 switching_ = false;
                 if (!copyName.empty()) {
@@ -764,26 +750,44 @@ bool TabManager::reloadActiveTab() {
                 syncActiveTabMetadata();
                 snapshotActiveTabMtimes();
                 refreshTabBar();
-                if (auto* zc = control_->getZoomControl()) {
-                    if (savedFit) {
-                        zc->updateZoomFitValue();
-                        zc->setZoomFitMode(true);
-                    } else {
-                        zc->setZoomFitMode(false);
-                        zc->setZoom(savedZoom);
-                    }
-                }
-                if (auto* w = control_->getWindow(); w && w->getXournal()) {
-                    w->getXournal()->layoutPages();
-                    if (savedX > 0.0 || savedY > 0.0) {
-                        w->getXournal()->getLayout()->scrollAbs(savedX, savedY);
-                    } else if (savedPage < control_->getDocument()->getPageCount()) {
-                        control_->getScrollHandler()->scrollToPage(savedPage);
-                    }
-                    w->getXournal()->forceUpdatePagenumbers();
-                }
+                restoreViewPosition(position);
             });
     return *reloaded;
+}
+
+TabManager::ViewPosition TabManager::captureViewPosition() const {
+    ViewPosition pos;
+    pos.page = control_->getCurrentPageNo();
+    if (auto* zc = control_->getZoomControl()) {
+        pos.zoom = zc->getZoom();
+        pos.zoomFit = zc->isZoomFitMode();
+    }
+    if (auto* win = control_->getWindow(); win && win->getXournal() && win->getXournal()->getScrollHandling()) {
+        auto* sh = win->getXournal()->getScrollHandling();
+        pos.scrollX = gtk_adjustment_get_value(sh->getHorizontal());
+        pos.scrollY = gtk_adjustment_get_value(sh->getVertical());
+    }
+    return pos;
+}
+
+void TabManager::restoreViewPosition(const ViewPosition& pos) {
+    control_->cancelRememberedView();
+    auto* win = control_->getWindow();
+    auto* zc = control_->getZoomControl();
+    if (!win || !win->getXournal() || !zc) {
+        return;
+    }
+    XournalView* xv = win->getXournal();
+    xv->stopSmoothScroll();
+    zc->setZoomFitMode(false);
+    zc->setZoom(pos.zoom);
+    xv->layoutPages();  // Sizes the scrollable area, so that the position below is not cut off
+    if (pos.zoomFit) {
+        zc->updateZoomFitValue(pos.page);
+        zc->setZoomFitMode(true);
+    }
+    xv->getLayout()->scrollAbs(pos.scrollX, pos.scrollY);
+    xv->forceUpdatePagenumbers();
 }
 
 size_t TabManager::countDirtyTabs() const {
@@ -922,14 +926,8 @@ bool TabManager::reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf) {
         return false;
     }
 
-    double scrollX = 0.0;
-    double scrollY = 0.0;
     MainWindow* win = control_->getWindow();
-    if (win && win->getXournal() && win->getXournal()->getScrollHandling()) {
-        auto* sh = win->getXournal()->getScrollHandling();
-        scrollX = gtk_adjustment_get_value(sh->getHorizontal());
-        scrollY = gtk_adjustment_get_value(sh->getVertical());
-    }
+    const ViewPosition position = captureViewPosition();
 
     Document* liveDoc = control_->getDocument();
     const bool attachPdf = liveDoc->isAttachPdf();
@@ -991,18 +989,14 @@ bool TabManager::reloadActiveTabPdfBackgroundOnly(const fs::path& sourcePdf) {
     if (win && win->getXournal()) {
         XournalView* xv = win->getXournal();
         xv->recreatePdfCache();
-        xv->layoutPages();
+        restoreViewPosition(position);
         for (const auto& pv: xv->getViewPages()) {
             if (pv && pv->isVisible()) {
                 pv->rerenderPage(/*sizeChanged=*/true);
             }
         }
-        xv->forceUpdatePagenumbers();
         if (auto* sb = control_->getSidebar()) {
             sb->repaintAllPreviews();
-        }
-        if (scrollX > 0.0 || scrollY > 0.0) {
-            xv->getLayout()->scrollAbs(scrollX, scrollY);
         }
     }
     control_->updatePageActions();
