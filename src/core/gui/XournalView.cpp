@@ -1169,8 +1169,8 @@ void XournalView::renderNewDocument() {
 }
 
 void XournalView::holdFrame() {
-    // Long enough for nearly every page, short enough not to be mistaken for the new document
-    constexpr guint MAX_HOLD_MS = 500;
+    // Only for a page that takes unusually long. A busy computer can need more than half a second for an ordinary one
+    constexpr guint MAX_HOLD_MS = 2000;
 
     if (!this->heldFrame) {
         if (!gtk_widget_get_mapped(this->widget)) {
