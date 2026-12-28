@@ -599,6 +599,9 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
             xoj_assert(hasNoViewOf(overlayViews, inputHandler.get()));
             this->inputHandler.reset();
         }
+    } else if (this->selector) {
+        this->selector->cancel();
+        this->selector.reset();
     } else if (this->laserPointer) {
         this->laserPointer->onSequenceCancelEvent();
     }

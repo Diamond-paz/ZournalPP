@@ -13,6 +13,7 @@
 #include "control/DeviceListHelper.h"                   // for InputDevice
 #include "control/StylusHotkeyManager.h"                // for StylusHotkeyManager
 #include "control/settings/Settings.h"                  // for Settings
+#include "gui/Win32DarkTitlebar.h"                      // for recordPenActivity
 #include "gui/XournalView.h"                            // for XournalView
 #include "gui/dialog/DeviceTestingArea.h"               // for DeviceTestingArea
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
@@ -152,15 +153,11 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
 
     InputEvent event = InputEvents::translateEvent(sourceEvent, this->getSettings());
 
-    // Zournal++ live device readout & proximity-out safety cancel for stylus holds
-    if (this->view && this->view->getControl() && this->view->getControl()->getStylusHotkeyManager()) {
-        auto* shm = this->view->getControl()->getStylusHotkeyManager();
-        if (event.type == PROXIMITY_OUT_EVENT) {
-            this->resetAllTransientInputStates();
-            shm->cancelAllHolds();
-        } else {
-            shm->recordDeviceActivity(std::string(event.deviceName), inputSource);
-        }
+    // Zournal++ live device readout
+    if (this->view && this->view->getControl() && this->view->getControl()->getStylusHotkeyManager() &&
+        event.type != PROXIMITY_OUT_EVENT) {
+        this->view->getControl()->getStylusHotkeyManager()->recordDeviceActivity(std::string(event.deviceName),
+                                                                                 inputSource);
     }
 
     // Add the device to the list of known devices if it is currently unknown
@@ -181,13 +178,72 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
         return false;
     }
 
+    return dispatch(event);
+}
+
+bool InputContext::redirectToButtonHolder(InputEvent& event) {
+    if (event.deviceClass != INPUT_DEVICE_PEN && event.deviceClass != INPUT_DEVICE_MOUSE) {
+        return true;
+    }
+    if (!this->buttonHolder) {
+        if (event.type == BUTTON_PRESS_EVENT && event.button == 3) {
+            this->buttonHolder = ButtonHolder{event.deviceClass, event.deviceId};
+            if (event.deviceClass == INPUT_DEVICE_MOUSE) {
+                this->stylusHandler->interruptAction(event);
+            } else {
+                this->mouseHandler->interruptAction(event);
+            }
+        }
+        return true;
+    }
+    if (event.deviceClass == this->buttonHolder->deviceClass) {
+        return true;
+    }
+    if (event.button == 3) {
+        // The same button, reported by both devices
+        if (event.type != BUTTON_RELEASE_EVENT) {
+            return false;
+        }
+    } else if (event.type != MOTION_EVENT && event.type != BUTTON_PRESS_EVENT && event.type != BUTTON_RELEASE_EVENT) {
+        return false;  // E.g. the pointer now belongs to another device
+    } else if (event.deviceClass == INPUT_DEVICE_MOUSE) {
+        return false;  // The pen reports everything itself
+    }
+    event.deviceClass = this->buttonHolder->deviceClass;
+    event.deviceId = this->buttonHolder->deviceId;
+    return true;
+}
+
+auto InputContext::dispatch(InputEvent event) -> bool {
+    const InputDeviceClass actualDeviceClass = event.deviceClass;
+    if (event.deviceClass == INPUT_DEVICE_PEN || event.deviceClass == INPUT_DEVICE_ERASER) {
+        zournal::win32::recordPenActivity();
+    }
+
+    if (this->view && event.type == PROXIMITY_OUT_EVENT) {
+        // End everything that is held, unless the pen is only too far away for a moment and its button is still down
+        if (!this->buttonHolder || this->buttonHolder->deviceClass != INPUT_DEVICE_MOUSE ||
+            !zournal::win32::isRightMouseButtonDown()) {
+            this->resetAllTransientInputStates();
+            if (auto* shm = this->view->getControl()->getStylusHotkeyManager()) {
+                shm->cancelAllHolds();
+            }
+        }
+    }
+    if (this->view && !redirectToButtonHolder(event)) {
+        return true;
+    }
+    if (event.type == GRAB_BROKEN_EVENT || (event.type == BUTTON_RELEASE_EVENT && event.button == 3)) {
+        this->buttonHolder.reset();
+    }
+
     // Never draw on a page that cannot be seen yet
     if (event.type == BUTTON_PRESS_EVENT && this->view) {
         this->view->releaseFrame();
     }
 
     // Deactivate touchscreen when a pen event occurs
-    this->handRecognition->event(event.deviceClass);
+    this->handRecognition->event(actualDeviceClass);
 
     // separate events to appropriate handlers
     // handle geometry tool
@@ -255,6 +311,7 @@ void InputContext::focusWidget() {
 }
 
 void InputContext::resetAllTransientInputStates() {
+    this->buttonHolder.reset();
     if (this->stylusHandler) {
         this->stylusHandler->resetTransientState();
     }

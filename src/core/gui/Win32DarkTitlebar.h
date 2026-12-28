@@ -31,8 +31,10 @@ void allowAnyProcessSetForeground();
 /**
  * Subclass the main window HWND on Windows to block WM_CONTEXTMENU, stray
  * WM_NCRBUTTONDOWN/UP, and DefWindowProc SC_KEYMENU/SC_MOUSEMENU system menus
- * triggered over the canvas or immediately after a stylus right-button press,
- * while preserving normal right-click behavior on menus, tab bar, and sidebars.
+ * triggered over the canvas, immediately after a stylus right-button press, or by
+ * the pen on the title bar and window frame, while preserving normal right-click
+ * behavior on menus, tab bar, and sidebars, and of a mouse on the title bar.
+ * Every window made afterwards with a system menu gets the same guard for its frame.
  */
 void installCanvasContextMenuGuard(GtkWidget* mainWindow, GtkWidget* canvasWidget);
 
@@ -41,5 +43,16 @@ void installCanvasContextMenuGuard(GtkWidget* mainWindow, GtkWidget* canvasWidge
  * delayed Win32 WM_CONTEXTMENU / WM_SYSCOMMAND follow-up messages are suppressed.
  */
 void recordStylusRightButtonActivity();
+
+/**
+ * Record that the pen is in use. A right click on a title bar comes from its button then and does not open the system
+ * menu, because drivers report that button as the right button of an ordinary mouse.
+ */
+void recordPenActivity();
+
+/**
+ * @return whether the right mouse button is down as of the message being processed
+ */
+bool isRightMouseButtonDown();
 
 }  // namespace zournal::win32

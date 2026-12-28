@@ -13,6 +13,7 @@
 #include <gtk/gtk.h>  // for gtk_adjustment_get_value
 
 #include "control/Control.h"                    // for Control
+#include "control/StylusHotkeyManager.h"        // for StylusHotkeyManager
 #include "control/ToolEnums.h"                  // for TOOL_HAND, TOOL_IMAGE
 #include "control/ToolHandler.h"                // for ToolHandler
 #include "control/jobs/XournalScheduler.h"      // for XournalScheduler
@@ -353,6 +354,155 @@ void PenInputHandler::endDragZoom() {
     // Trigger one crisp high-resolution rerender immediately upon button release!
     if (auto* sched = control->getScheduler()) {
         sched->unblockRerenderZoom();
+    }
+}
+
+void PenInputHandler::updateCursor(InputEvent const& event) {
+    XournalppCursor* cursor = this->inputContext->getView()->getCursor();
+    cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
+    cursor->setInvisible(false);
+    cursor->updateCursor();
+}
+
+void PenInputHandler::cancelAction() {
+    if (this->sequenceStartPage && this->lastEvent) {
+        this->sequenceStartPage->onSequenceCancelEvent(this->lastEvent.deviceId);
+    }
+    this->sequenceStartPage = nullptr;
+    this->deviceClassPressed = false;
+    this->inputRunning = false;
+}
+
+void PenInputHandler::interruptAction(InputEvent const& event) {
+    constexpr guint32 ACCIDENTAL_STROKE_MS = 250;
+    constexpr double ACCIDENTAL_STROKE_PX = 20.0;
+
+    if (this->inputRunning && !this->handDragging && this->inputContext->getToolHandler()->isDrawingTool() &&
+        event.timestamp - this->lastActionStartTimeStamp < ACCIDENTAL_STROKE_MS &&
+        this->sequenceStartPosition.distance(this->lastEvent.absolute) < ACCIDENTAL_STROKE_PX) {
+        cancelAction();
+    }
+    resetTransientState();
+}
+
+void PenInputHandler::beginLasso(InputEvent const& event) {
+    this->lasso = Lasso::RUNNING;
+    this->deviceClassPressed = true;
+    this->modifier3 = false;
+    this->actionStart(event);
+    updateCursor(event);
+}
+
+void PenInputHandler::endLasso(InputEvent const& event) {
+    this->lasso = Lasso::FINISHED;
+    this->deviceClassPressed = false;
+    this->actionEnd(event);
+}
+
+bool PenInputHandler::handleLassoButton(InputEvent const& event) {
+    constexpr auto BTN2 = zournal::LogicalStylusButton::BTN2;
+    XournalView* view = this->inputContext->getView();
+    auto* shm = view->getControl()->getStylusHotkeyManager();
+    if (!shm) {
+        return false;
+    }
+
+    if (event.button == 3 && !(view->isSpaceHeld() && !this->lassoButtonHeld)) {
+        switch (event.type) {
+            case BUTTON_2_PRESS_EVENT:
+            case BUTTON_3_PRESS_EVENT:
+                return true;
+            case BUTTON_PRESS_EVENT: {
+                if (this->lassoButtonHeld) {  // We have missed the last release
+                    resetTransientState();
+                    shm->cancelAllHolds();
+                }
+                interruptAction(event);
+                if (EditSelection* sel = view->getSelection()) {
+                    const PositionInputData pos = this->getInputDataRelativeToCurrentPage(sel->getView(), event);
+                    if (sel->getSelectionTypeForPos(pos.x, pos.y, view->getZoom()) != CURSOR_SELECTION_NONE) {
+                        return false;  // Move the selection
+                    }
+                }
+                this->lassoButtonHeld = true;
+                this->lasso = Lasso::NONE;
+                this->lassoPressEvent = event;
+                auto outcome = shm->onButtonDown(
+                        BTN2, event.button, event.absolute.x, event.absolute.y, /*spaceHeld=*/false,
+                        std::string(event.deviceName),
+                        event.deviceClass == INPUT_DEVICE_MOUSE ? GDK_SOURCE_MOUSE : GDK_SOURCE_PEN, "");
+                if (outcome.startDragZoom) {
+                    this->lassoButtonHeld = false;
+                    this->beginButtonDragZoom(event);
+                } else if (outcome.startImmediateSelection) {
+                    beginLasso(event);
+                }
+                return true;
+            }
+            case BUTTON_RELEASE_EVENT:
+                if (!this->lassoButtonHeld) {
+                    return false;
+                }
+                if (this->lasso == Lasso::RUNNING) {
+                    endLasso(event);
+                }
+                this->lassoButtonHeld = false;
+                this->lasso = Lasso::NONE;
+                this->modifier3 = false;
+                shm->onButtonUp(BTN2);
+                view->getCursor()->setMouseDown(false);
+                updateCursor(event);
+                return true;
+            default:
+                break;
+        }
+    }
+
+    if (!this->lassoButtonHeld) {
+        return false;
+    }
+
+    // The tip of the pen touches the surface while the button is held
+    if (event.button == 1 && shm->getAction(zournal::StylusTrigger::BTN2_HOLD) ==
+                                     zournal::StylusAction::TEMP_SELECTION_HOLD) {
+        if (event.type == BUTTON_PRESS_EVENT) {
+            this->lassoPressEvent = event;
+            if (this->lasso == Lasso::RUNNING) {
+                cancelAction();  // The way to the point where the lasso is meant to start
+            }
+            if (this->lasso != Lasso::NONE) {
+                beginLasso(event);
+            }
+        } else if (event.type == BUTTON_RELEASE_EVENT && this->lasso == Lasso::RUNNING) {
+            endLasso(event);
+            updateCursor(event);
+        }
+        return true;
+    }
+
+    switch (event.type) {
+        case MOTION_EVENT: {
+            auto outcome = shm->onButtonMotion(BTN2, event.absolute.x, event.absolute.y);
+            if (outcome.startSelectionDrag && this->lasso == Lasso::NONE) {
+                beginLasso(this->lassoPressEvent);
+            }
+            if (this->lasso != Lasso::NONE) {
+                this->actionMotion(event);
+            }
+            updateCursor(event);
+            return true;
+        }
+        case LEAVE_EVENT:
+            // Nothing to end here: the release is reported wherever the pen is, also if another device has just become the
+            // one that moves the pointer
+            return true;
+        case PROXIMITY_OUT_EVENT:
+        case GRAB_BROKEN_EVENT:
+            resetTransientState();
+            shm->cancelAllHolds();
+            return true;
+        default:
+            return false;
     }
 }
 

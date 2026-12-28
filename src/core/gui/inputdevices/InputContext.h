@@ -21,7 +21,9 @@
 #include <glib.h>     // for gulong
 #include <gtk/gtk.h>  // for GtkWidget
 
-#include "gui/widgets/XournalWidget.h"  // for GtkXournal
+#include "gui/inputdevices/DeviceId.h"     // for DeviceId
+#include "gui/inputdevices/InputEvents.h"  // for InputDeviceClass, InputEvent
+#include "gui/widgets/XournalWidget.h"     // for GtkXournal
 
 class GeometryToolInputHandler;
 class KeyboardInputHandler;
@@ -60,6 +62,12 @@ private:
 
     std::set<std::string> knownDevices;
 
+    struct ButtonHolder {
+        InputDeviceClass deviceClass;
+        DeviceId deviceId;
+    };
+    std::optional<ButtonHolder> buttonHolder;  ///< The device whose button 3 is held
+
 public:
     enum DeviceType {
         MOUSE,
@@ -81,6 +89,16 @@ private:
      * @return Whether the event was handled
      */
     bool handle(GdkEvent* event);
+
+    /// Hand the event over to the handler of the device
+    bool dispatch(InputEvent event);
+
+    /**
+     * The driver of a pen may report its second button as the right button of a mouse, while the movements come from the pen.
+     * So as long as this button is held, one device gets all events.
+     * @return false if the event has to be dropped
+     */
+    bool redirectToButtonHolder(InputEvent& event);
 
     /**
      * Print debug output

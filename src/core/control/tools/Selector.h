@@ -45,6 +45,9 @@ public:
         return viewPool;
     }
 
+    /// Remove the outline. The selector must not be used any more.
+    void cancel();
+
     auto isMultiLayerSelection() -> bool;
     /**
      * Get the selected elements and clears them (std::move)

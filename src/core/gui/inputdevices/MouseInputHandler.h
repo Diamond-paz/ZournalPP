@@ -43,18 +43,15 @@ public:
      */
     bool changeTool(InputEvent const& event) override;
     void onBlock() override;
-    void resetTransientState();
+    void resetTransientState() override;
+
+protected:
+    void beginButtonDragZoom(InputEvent const& event) override;
 
 private:
     // see button member in https://docs.gtk.org/gdk3/struct.EventButton.html
     static constexpr guint BUTTON_NONE = 0;
     guint pressedButton = BUTTON_NONE;
-
-    // Button 3 (Huion Stylus Button 2 right-click emulation) -> Selection without stray dot or context menu
-    bool rightBtnSelectActive = false;
-    bool rightBtnDragged = false;
-    bool rightBtnWasAlreadySelect = false;
-    InputEvent rightBtnPressEvent{};
 
     // Plain Ctrl+Left Click SyncTeX reverse search state
     bool syncTexPending = false;

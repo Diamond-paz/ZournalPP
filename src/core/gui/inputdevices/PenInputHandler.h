@@ -101,11 +101,48 @@ protected:
     bool dragZoomActive = false;
     double dragZoomLastRootY = 0.0;
 
+    /// Stylus Button 2, reported as button 3, is held to draw a lasso. See handleLassoButton()
+    enum class Lasso {
+        NONE,     ///< Not started
+        RUNNING,  ///< Follows the pen
+        FINISHED  ///< The tip was lifted while the button is still held
+    };
+    bool lassoButtonHeld = false;
+    Lasso lasso = Lasso::NONE;
+    InputEvent lassoPressEvent{};
+
 public:
     explicit PenInputHandler(InputContext* inputContext);
     ~PenInputHandler() override;
 
+    /**
+     * End whatever this device is doing, without a release event. Things that move are dropped where they are.
+     */
+    virtual void resetTransientState() {}
+
+    /**
+     * Another device takes over. A stroke that has only just begun is removed, because it was not meant to be one: the pen
+     * touched the surface a moment before its button was reported.
+     */
+    void interruptAction(InputEvent const& event);
+
 protected:
+    /**
+     * State machine of Stylus Button 2: a tap switches between lasso and previous tool, a double tap is another action, and
+     * while it is held the pen draws a lasso right away. It does not matter whether the tip touches the surface: a lasso
+     * begins with the button, and starts anew where the tip touches down.
+     * @return whether the event was used
+     */
+    bool handleLassoButton(InputEvent const& event);
+    void beginLasso(InputEvent const& event);
+    void endLasso(InputEvent const& event);
+
+    /// Remove what the current input has drawn so far
+    void cancelAction();
+    void updateCursor(InputEvent const& event);
+
+    virtual void beginButtonDragZoom(InputEvent const&) {}
+
     /**
      * Action for the start of an input
      * @param event The event triggering the action

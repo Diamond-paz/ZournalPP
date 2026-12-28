@@ -28,14 +28,30 @@ const wchar_t* kPropOrigWndProc = L"ZournalOrigWndProc";
 const wchar_t* kPropCanvasWidget = L"ZournalCanvasWidget";
 
 std::atomic<uint64_t> gLastStylusRightBtnTickMs{0};
+std::atomic<uint64_t> gLastPenTickMs{0};
 
-bool isRecentStylusRightButton() {
-    const uint64_t last = gLastStylusRightBtnTickMs.load(std::memory_order_acquire);
-    if (last == 0) {
-        return false;
+bool isRecent(const std::atomic<uint64_t>& tick, uint64_t maxAgeMs) {
+    const uint64_t last = tick.load(std::memory_order_acquire);
+    return last != 0 && GetTickCount64() - last < maxAgeMs;
+}
+
+bool isRecentStylusRightButton() { return isRecent(gLastStylusRightBtnTickMs, 600); }
+
+bool isPenInUse() {
+    // Set for mouse messages that Windows itself derives from a pen or a finger
+    constexpr LPARAM PEN_SIGNATURE = 0xFF515700;
+    constexpr LPARAM PEN_SIGNATURE_MASK = 0xFFFFFF00;
+    return isRecent(gLastPenTickMs, 1500) || (GetMessageExtraInfo() & PEN_SIGNATURE_MASK) == PEN_SIGNATURE;
+}
+
+void trackPen(UINT msg, WPARAM wParam) {
+    // From WM_NCPOINTERUPDATE to WM_POINTERLEAVE: also hovering above the title bar counts
+    if (msg >= WM_NCPOINTERUPDATE && msg <= WM_POINTERLEAVE) {
+        POINTER_INPUT_TYPE type = PT_POINTER;
+        if (GetPointerType(GET_POINTERID_WPARAM(wParam), &type) && type == PT_PEN) {
+            recordPenActivity();
+        }
     }
-    const uint64_t now = GetTickCount64();
-    return now >= last && (now - last) < 600;
 }
 
 bool isScreenPointOverCanvas(GtkWidget* canvas, int screenX, int screenY) {
@@ -61,7 +77,7 @@ bool isScreenPointOverCanvas(GtkWidget* canvas, int screenX, int screenY) {
     return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
 }
 
-LRESULT CALLBACK canvasMenuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+LRESULT CALLBACK menuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     auto origProc = reinterpret_cast<WNDPROC>(GetPropW(hwnd, kPropOrigWndProc));
     auto* canvas = reinterpret_cast<GtkWidget*>(GetPropW(hwnd, kPropCanvasWidget));
 
@@ -75,15 +91,17 @@ LRESULT CALLBACK canvasMenuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
+    trackPen(msg, wParam);
+
     if (msg == WM_CONTEXTMENU) {
         const int sx = GET_X_LPARAM(lParam);
         const int sy = GET_Y_LPARAM(lParam);
-        if (lParam == static_cast<LPARAM>(-1) || isRecentStylusRightButton() ||
+        if (lParam == static_cast<LPARAM>(-1) || isRecentStylusRightButton() || isPenInUse() ||
             isScreenPointOverCanvas(canvas, sx, sy)) {
             return 0;
         }
-    } else if (msg == WM_NCRBUTTONDOWN || msg == WM_NCRBUTTONUP) {
-        if (isRecentStylusRightButton()) {
+    } else if (msg == WM_NCRBUTTONDOWN || msg == WM_NCRBUTTONUP || msg == WM_NCRBUTTONDBLCLK) {
+        if (isRecentStylusRightButton() || isPenInUse()) {
             return 0;
         }
     } else if (msg == WM_SYSCOMMAND) {
@@ -91,7 +109,7 @@ LRESULT CALLBACK canvasMenuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         if (cmd == SC_KEYMENU || cmd == SC_MOUSEMENU) {
             POINT pt{};
             const bool havePt = GetCursorPos(&pt) != FALSE;
-            if (isRecentStylusRightButton() || (havePt && isScreenPointOverCanvas(canvas, pt.x, pt.y)) ||
+            if (isRecentStylusRightButton() || (cmd == SC_MOUSEMENU && isPenInUse()) || (havePt && isScreenPointOverCanvas(canvas, pt.x, pt.y)) ||
                 (cmd == SC_KEYMENU && lParam == VK_SPACE)) {
                 return 0;
             }
@@ -99,6 +117,16 @@ LRESULT CALLBACK canvasMenuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
     }
 
     return origProc ? CallWindowProcW(origProc, hwnd, msg, wParam, lParam) : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void installMenuGuard(HWND hwnd) {
+    if (GetPropW(hwnd, kPropOrigWndProc)) {
+        return;
+    }
+    auto orig = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
+    if (orig && SetPropW(hwnd, kPropOrigWndProc, reinterpret_cast<HANDLE>(orig))) {
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(menuGuardWndProc));
+    }
 }
 
 void applyDarkAttributesToHwnd(HWND hwnd) {
@@ -172,6 +200,9 @@ void applyDarkTitlebar(GtkWidget* window) {
     }
     HWND hwnd = reinterpret_cast<HWND>(GDK_WINDOW_HWND(gdkWin));
     applyDarkAttributesToHwnd(hwnd);
+    if (hwnd && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_SYSMENU)) {
+        installMenuGuard(hwnd);  // Dialogs have a system menu as well
+    }
 }
 
 void installGlobalDarkTitlebarHook() {
@@ -253,13 +284,7 @@ void installCanvasContextMenuGuard(GtkWidget* mainWindow, GtkWidget* canvasWidge
             return;
         }
         SetPropW(hwnd, kPropCanvasWidget, reinterpret_cast<HANDLE>(canvasWidget));
-        if (!GetPropW(hwnd, kPropOrigWndProc)) {
-            auto orig = reinterpret_cast<WNDPROC>(
-                    SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(canvasMenuGuardWndProc)));
-            if (orig) {
-                SetPropW(hwnd, kPropOrigWndProc, reinterpret_cast<HANDLE>(orig));
-            }
-        }
+        installMenuGuard(hwnd);
     };
 
     if (gtk_widget_get_realized(mainWindow)) {
@@ -282,6 +307,10 @@ void recordStylusRightButtonActivity() {
     gLastStylusRightBtnTickMs.store(GetTickCount64(), std::memory_order_release);
 }
 
+void recordPenActivity() { gLastPenTickMs.store(GetTickCount64(), std::memory_order_release); }
+
+bool isRightMouseButtonDown() { return GetKeyState(VK_RBUTTON) < 0; }
+
 }  // namespace zournal::win32
 
 #else
@@ -297,6 +326,8 @@ void bringWindowToForeground(GtkWidget* window) {
 void allowAnyProcessSetForeground() {}
 void installCanvasContextMenuGuard(GtkWidget*, GtkWidget*) {}
 void recordStylusRightButtonActivity() {}
+void recordPenActivity() {}
+bool isRightMouseButtonDown() { return false; }
 }  // namespace zournal::win32
 
 #endif

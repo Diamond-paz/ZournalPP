@@ -26,6 +26,10 @@ constexpr const char* kGlobalGroup = "General";
 constexpr int SECOND_PRESS_HOLD_FACTOR = 2;
 constexpr double SECOND_PRESS_DRAG_PX = 12.0;
 
+// Pressing a button moves the pen a bit. If the lasso already follows the pen, nothing is lost by waiting longer before
+// deciding that a short press was not a tap.
+constexpr double LASSO_TAP_SLOP_PX = 20.0;
+
 struct TimerPayload {
     StylusHotkeyManager* self;
     LogicalStylusButton btn;
@@ -909,6 +913,10 @@ StylusMotionOutcome StylusHotkeyManager::onButtonMotion(LogicalStylusButton btn,
     const double dist = std::hypot(x - st.downX, y - st.downY);
     if (st.isSecondTap && (dist < std::max(static_cast<double>(dragPx_), SECOND_PRESS_DRAG_PX) ||
                            getAction(holdTriggerFor(btn)) == StylusAction::NONE)) {
+        return out;
+    }
+    if (!st.holdEngaged && st.immediateSelectionStarted &&
+        dist < std::max(static_cast<double>(dragPx_), LASSO_TAP_SLOP_PX)) {
         return out;
     }
     if (!st.holdEngaged && dist >= static_cast<double>(dragPx_)) {

@@ -106,94 +106,9 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
         return true;
     }
 
-    // Zournal++ Button 3 (Huion Stylus Button 2 right-click emulation):
-    // Deterministic state machine: zero stray dot, zero context/system menu,
-    // immediate hold-and-drag lasso, 0 ms tap=Selection<->Prev, double-tap=Redo!
-    if (event.button == 3 && !spaceHeld) {
-        zournal::win32::recordStylusRightButtonActivity();
-        if (event.type == BUTTON_2_PRESS_EVENT || event.type == BUTTON_3_PRESS_EVENT) {
-            return true;
-        }
-        bool hitExistingSelection = false;
-        if (event.type == BUTTON_PRESS_EVENT && xournal->selection) {
-            PositionInputData selPos =
-                    this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
-            hitExistingSelection =
-                    xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
-                    CURSOR_SELECTION_NONE;
-        }
-        if (!hitExistingSelection && shm) {
-            if (event.type == BUTTON_PRESS_EVENT) {
-                if (this->rightBtnSelectActive || this->inputRunning) {
-                    this->resetTransientState();
-                }
-                this->rightBtnSelectActive = true;
-                this->rightBtnDragged = false;
-                this->rightBtnPressEvent = event;
-                auto outcome = shm->onButtonDown(zournal::LogicalStylusButton::BTN2, event.button,
-                                                 event.absolute.x, event.absolute.y, spaceHeld,
-                                                 std::string(event.deviceName), GDK_SOURCE_MOUSE, "");
-                if (outcome.startDragZoom) {
-                    this->rightBtnSelectActive = false;
-                    this->pressedButton = 3;
-                    this->beginDragZoom(event);
-                } else if (outcome.startImmediateSelection) {
-                    this->rightBtnDragged = true;
-                    this->pressedButton = 3;
-                    this->deviceClassPressed = true;
-                    this->modifier3 = false;
-                    this->actionStart(event);
-                    XournalppCursor* cursor = xournal->view->getCursor();
-                    cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
-                    cursor->setInvisible(false);
-                    cursor->updateCursor();
-                }
-                return true;
-            }
-            if (event.type == BUTTON_RELEASE_EVENT || event.type == GRAB_BROKEN_EVENT) {
-                const bool didDrag = this->rightBtnDragged;
-                this->rightBtnSelectActive = false;
-                this->rightBtnDragged = false;
-                this->modifier3 = false;
-                if (didDrag) {
-                    this->pressedButton = BUTTON_NONE;
-                    this->deviceClassPressed = false;
-                    this->actionEnd(event);
-                }
-                shm->onButtonUp(zournal::LogicalStylusButton::BTN2);
-                XournalppCursor* cursor = xournal->view->getCursor();
-                cursor->setMouseDown(false);
-                cursor->setInvisible(false);
-                cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
-                cursor->updateCursor();
-                return true;
-            }
-        }
-    }
-    if (this->rightBtnSelectActive && shm) {
-        if (event.type == MOTION_EVENT) {
-            auto mo = shm->onButtonMotion(zournal::LogicalStylusButton::BTN2, event.absolute.x, event.absolute.y);
-            if (mo.startSelectionDrag && !this->rightBtnDragged) {
-                this->rightBtnDragged = true;
-                this->pressedButton = 3;
-                this->deviceClassPressed = true;
-                this->modifier3 = false;
-                this->actionStart(this->rightBtnPressEvent);
-                this->actionMotion(event);
-            } else if (this->rightBtnDragged) {
-                this->actionMotion(event);
-            }
-            XournalppCursor* cursor = xournal->view->getCursor();
-            cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
-            cursor->setInvisible(false);
-            cursor->updateCursor();
-            return true;
-        }
-        if (event.type == LEAVE_EVENT || event.type == GRAB_BROKEN_EVENT) {
-            this->resetTransientState();
-            shm->cancelAllHolds();
-            return true;
-        }
+    // The drivers of many pens report the second button as the right button of a mouse
+    if (this->handleLassoButton(event)) {
+        return true;
     }
 
     // Determine the pressed states of devices and associate them to the current event
@@ -239,7 +154,7 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
         cursor->updateCursor();
     }
     if (event.type == LEAVE_EVENT) {
-        if (this->rightBtnSelectActive || this->dragZoomActive) {
+        if (this->dragZoomActive) {
             this->resetTransientState();
             if (shm) {
                 shm->cancelAllHolds();
@@ -269,15 +184,20 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     return false;
 }
 
+void MouseInputHandler::beginButtonDragZoom(InputEvent const& event) {
+    this->pressedButton = event.button;
+    this->beginDragZoom(event);
+}
+
 void MouseInputHandler::resetTransientState() {
     this->syncTexPending = false;
     if (this->dragZoomActive) {
         this->pressedButton = BUTTON_NONE;
         this->endDragZoom();
     }
-    const bool wasRunning = this->inputRunning || this->rightBtnDragged;
-    this->rightBtnSelectActive = false;
-    this->rightBtnDragged = false;
+    const bool wasRunning = this->inputRunning || this->lasso == Lasso::RUNNING;
+    this->lassoButtonHeld = false;
+    this->lasso = Lasso::NONE;
     this->pressedButton = BUTTON_NONE;
     this->deviceClassPressed = false;
     this->modifier2 = false;

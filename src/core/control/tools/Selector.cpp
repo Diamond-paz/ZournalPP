@@ -61,6 +61,10 @@ auto Selector::finalize(PageRef page, bool disableMultilayer, Document* doc) -> 
     return layerId;
 }
 
+void Selector::cancel() {
+    this->viewPool->dispatchAndClear(xoj::view::SelectorView::DELETE_VIEWS_REQUEST, this->bbox);
+}
+
 auto Selector::isMultiLayerSelection() -> bool { return this->multiLayer; }
 
 auto Selector::releaseElements() -> InsertionOrderRef { return std::move(this->selectedElements); }
