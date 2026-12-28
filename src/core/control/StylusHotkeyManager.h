@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include <glib.h>
 
 #include "control/ToolEnums.h"
+#include "gui/inputdevices/PenTablet.h"
 
 class Control;
 
@@ -125,6 +127,10 @@ public:
     void setTimings(int holdMs, int doubleTapMs, int dragPx);
     void setDoubleTapEnabled(bool enabled);
 
+    // Pressure, separately for each tablet
+    PenPressure getPenPressure(const PenTablet& tablet) const;
+    void setPenPressure(const PenTablet& tablet, const PenPressure& pressure);
+
     // Profile CRUD
     const std::vector<StylusHotkeyProfile>& getProfiles() const { return profiles_; }
     std::string getActiveProfileName() const;
@@ -202,6 +208,7 @@ private:
     int doubleTapMs_ = 240;
     int dragPx_ = 4;
     bool doubleTapEnabled_ = true;
+    std::map<std::string, PenPressure> penPressures_;  ///< By tablet id. Only those that differ from the default
 
     std::array<ButtonState, static_cast<size_t>(LogicalStylusButton::COUNT)> btnStates_{};
     ToolType lastNonSelectTool_ = TOOL_PEN;

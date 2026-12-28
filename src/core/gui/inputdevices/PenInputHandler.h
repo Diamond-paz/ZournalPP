@@ -19,6 +19,7 @@
 #include "util/Point.h"
 
 #include "AbstractInputHandler.h"  // for AbstractInputHandler
+#include "PenTablet.h"             // for PenPressure
 
 class InputContext;
 class PositionInputData;
@@ -49,6 +50,9 @@ protected:
      * Last pressure measured or inferred.
      */
     double lastPressure{0.0};
+
+    /// How the tablet in use turns pressure into line width
+    zournal::PenPressure penPressure{};
 
     /**
      * Reference to the last event actually hitting a page

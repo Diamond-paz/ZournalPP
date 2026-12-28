@@ -22,6 +22,9 @@
 #include "DeviceId.h"
 
 class Settings;
+namespace zournal {
+struct PenTablet;
+}
 
 enum InputEventType {
     UNKNOWN,
@@ -61,6 +64,7 @@ struct InputEvent final {
     guint button{0};
     GdkModifierType state{};
     gdouble pressure{Point::NO_PRESSURE};
+    const zournal::PenTablet* tablet{nullptr};  ///< Tablet of a pen, if known
 
     GdkEventSequence* sequence{};
     guint32 timestamp{0};

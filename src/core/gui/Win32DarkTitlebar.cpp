@@ -14,6 +14,8 @@
 #include <dwmapi.h>
 #include <gdk/gdkwin32.h>
 
+#include "gui/inputdevices/PenTablet.h"  // for recordPenTablet
+
 namespace zournal::win32 {
 
 namespace {
@@ -47,10 +49,13 @@ bool isPenInUse() {
 void trackPen(UINT msg, WPARAM wParam) {
     // From WM_NCPOINTERUPDATE to WM_POINTERLEAVE: also hovering above the title bar counts
     if (msg >= WM_NCPOINTERUPDATE && msg <= WM_POINTERLEAVE) {
-        POINTER_INPUT_TYPE type = PT_POINTER;
-        if (GetPointerType(GET_POINTERID_WPARAM(wParam), &type) && type == PT_PEN) {
+        POINTER_INFO info{};
+        if (GetPointerInfo(GET_POINTERID_WPARAM(wParam), &info) && info.pointerType == PT_PEN) {
             recordPenActivity();
+            recordPenTablet(info.sourceDevice, info.dwTime);
         }
+    } else if (msg == WM_DEVICECHANGE) {
+        forgetPenDevices();
     }
 }
 

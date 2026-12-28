@@ -20,6 +20,7 @@
 #include "gui/inputdevices/HandRecognition.h"           // for HandRecognition
 #include "gui/inputdevices/KeyboardInputHandler.h"      // for KeyboardInput...
 #include "gui/inputdevices/MouseInputHandler.h"         // for MouseInputHan...
+#include "gui/inputdevices/PenTablet.h"                 // for getPenTabletAt
 #include "gui/inputdevices/StylusInputHandler.h"        // for StylusInputHa...
 #include "gui/inputdevices/TouchDrawingInputHandler.h"  // for TouchDrawingI...
 #include "gui/inputdevices/TouchInputHandler.h"         // for TouchInputHan...
@@ -152,6 +153,9 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
     }
 
     InputEvent event = InputEvents::translateEvent(sourceEvent, this->getSettings());
+    if (inputSource == GDK_SOURCE_PEN || inputSource == GDK_SOURCE_ERASER) {
+        event.tablet = zournal::win32::getPenTabletAt(event.timestamp);
+    }
 
     // Zournal++ live device readout
     if (this->view && this->view->getControl() && this->view->getControl()->getStylusHotkeyManager() &&

@@ -20,6 +20,7 @@ namespace {
 
 constexpr const char* kConfigFilename = "zournal-stylus-profiles.ini";
 constexpr const char* kGlobalGroup = "General";
+constexpr const char* kTabletGroupPrefix = "Tablet:";
 
 // The second press of a double-tap becomes a hold or a drag only after a longer time or distance than a first press, so
 // that a slightly slow or shaky double-tap still counts as one
@@ -319,6 +320,7 @@ std::string StylusHotkeyManager::toolAndModeLabel(ToolType tool, DrawingType dra
 
 void StylusHotkeyManager::load() {
     profiles_.clear();
+    penPressures_.clear();
     const fs::path path = Util::getConfigFile(kConfigFilename);
     std::error_code ec;
     if (!fs::exists(path, ec) || ec) {
@@ -357,6 +359,15 @@ void StylusHotkeyManager::load() {
     gchar** groups = g_key_file_get_groups(kf, &nGroups);
     for (gsize i = 0; i < nGroups; ++i) {
         std::string gName = groups[i];
+        if (gName.rfind(kTabletGroupPrefix, 0) == 0) {
+            PenPressure pressure;
+            pressure.evenness = std::clamp(g_key_file_get_integer(kf, groups[i], "evenness", nullptr), 0, 100);
+            if (g_key_file_has_key(kf, groups[i], "thickness", nullptr)) {
+                pressure.thickness = std::clamp(g_key_file_get_integer(kf, groups[i], "thickness", nullptr), 50, 200);
+            }
+            penPressures_[gName.substr(std::string(kTabletGroupPrefix).size())] = pressure;
+            continue;
+        }
         if (gName.rfind("Profile:", 0) != 0) {
             continue;
         }
@@ -401,6 +412,12 @@ void StylusHotkeyManager::save() const {
         }
     }
 
+    for (const auto& [id, pressure]: penPressures_) {
+        const std::string group = kTabletGroupPrefix + id;
+        g_key_file_set_integer(kf, group.c_str(), "evenness", pressure.evenness);
+        g_key_file_set_integer(kf, group.c_str(), "thickness", pressure.thickness);
+    }
+
     gsize len = 0;
     gchar* data = g_key_file_to_data(kf, &len, nullptr);
     if (data) {
@@ -428,6 +445,19 @@ void StylusHotkeyManager::setDoubleTapEnabled(bool enabled) {
             clearTimer(st.pendingTapTimerId);
             st.awaitingSecondTap = false;
         }
+    }
+}
+
+PenPressure StylusHotkeyManager::getPenPressure(const PenTablet& tablet) const {
+    const auto it = penPressures_.find(tablet.id);
+    return it != penPressures_.end() ? it->second : tablet.defaultPressure;
+}
+
+void StylusHotkeyManager::setPenPressure(const PenTablet& tablet, const PenPressure& pressure) {
+    if (pressure == tablet.defaultPressure) {
+        penPressures_.erase(tablet.id);
+    } else {
+        penPressures_[tablet.id] = pressure;
     }
 }
 

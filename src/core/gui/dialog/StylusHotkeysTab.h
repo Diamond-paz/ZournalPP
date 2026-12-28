@@ -27,6 +27,9 @@ private:
     void populateProfilesCombo();
     void loadActiveProfileIntoWidgets();
     void updateLiveReadout(const LiveStylusState& st);
+    GtkWidget* createTabletFrame();
+    void showTablet(const PenTablet* tablet);
+    void storePenPressure();
     std::string promptText(const char* title, const char* prompt, const std::string& initial);
 
     StylusHotkeyManager* manager_ = nullptr;
@@ -37,6 +40,13 @@ private:
     GtkWidget* lblActiveTool_ = nullptr;
     GtkWidget* btnCapture_ = nullptr;
     GtkWidget* lblCaptureResult_ = nullptr;
+
+    const PenTablet* tablet_ = nullptr;  ///< The tablet whose settings are shown
+    GtkWidget* lblTablet_ = nullptr;
+    GtkWidget* tabletSettings_ = nullptr;
+    GtkWidget* scEvenness_ = nullptr;
+    GtkWidget* scThickness_ = nullptr;
+    guint tabletTimer_ = 0;
 
     GtkWidget* cbProfile_ = nullptr;
     GtkWidget* entryDeviceMatch_ = nullptr;

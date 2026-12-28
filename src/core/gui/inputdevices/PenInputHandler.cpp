@@ -522,6 +522,9 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     // Used for pressure inference
     this->lastPressure = 0.0;
+    auto* stylusSettings = this->inputContext->getView()->getControl()->getStylusHotkeyManager();
+    this->penPressure =
+            event.tablet && stylusSettings ? stylusSettings->getPenPressure(*event.tablet) : zournal::PenPressure{};
 
     // Flag running input
     ToolHandler* toolHandler = this->inputContext->getToolHandler();
@@ -657,6 +660,7 @@ double PenInputHandler::filterPressure(PositionInputData const& pos, XojPageView
             filteredPressure = pos.pressure;
             lastPressure = pos.pressure;  // Record in case the pressure value is omitted in the next event
         }
+        filteredPressure = this->penPressure.apply(filteredPressure);
     }
 
     Settings* settings = this->inputContext->getSettings();

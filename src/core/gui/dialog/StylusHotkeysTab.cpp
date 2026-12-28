@@ -1,6 +1,7 @@
 #include "StylusHotkeysTab.h"
 
 #include "gui/Win32DarkTitlebar.h"
+#include "gui/inputdevices/PenTablet.h"
 #include "util/gtk4_helper.h"
 
 namespace zournal {
@@ -95,6 +96,8 @@ StylusHotkeysTab::StylusHotkeysTab(StylusHotkeyManager* manager): manager_(manag
                          return FALSE;
                      }),
                      this);
+
+    gtk_box_append(GTK_BOX(vbox), createTabletFrame());
 
     // 2. Profile / Mode Selector
     GtkWidget* profFrame = gtk_frame_new("Hotkey Profile / Mode");
@@ -290,7 +293,98 @@ StylusHotkeysTab::StylusHotkeysTab(StylusHotkeyManager* manager): manager_(manag
     gtk_widget_show_all(rootScrolled_);
 }
 
+GtkWidget* StylusHotkeysTab::createTabletFrame() {
+    GtkWidget* frame = gtk_frame_new("Pen Pressure of This Tablet");
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_start(box, 10);
+    gtk_widget_set_margin_end(box, 10);
+    gtk_widget_set_margin_top(box, 8);
+    gtk_widget_set_margin_bottom(box, 8);
+
+    lblTablet_ = gtk_label_new(nullptr);
+    gtk_widget_set_halign(lblTablet_, GTK_ALIGN_START);
+    gtk_label_set_xalign(GTK_LABEL(lblTablet_), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(lblTablet_), TRUE);
+    gtk_box_append(GTK_BOX(box), lblTablet_);
+
+    tabletSettings_ = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(tabletSettings_), 6);
+    gtk_grid_set_column_spacing(GTK_GRID(tabletSettings_), 12);
+    auto addScale = [this](int row, const char* title, const char* tooltip, int min, int max, int standard) {
+        GtkWidget* label = gtk_label_new(title);
+        gtk_widget_set_halign(label, GTK_ALIGN_START);
+        GtkWidget* scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, min, max, 5);
+        gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
+        gtk_scale_add_mark(GTK_SCALE(scale), standard, GTK_POS_BOTTOM, nullptr);
+        gtk_widget_set_hexpand(scale, TRUE);
+        gtk_widget_set_tooltip_text(scale, tooltip);
+        gtk_grid_attach(GTK_GRID(tabletSettings_), label, 0, row, 1, 1);
+        gtk_grid_attach(GTK_GRID(tabletSettings_), scale, 1, row, 1, 1);
+        g_signal_connect(scale, "value-changed", G_CALLBACK(+[](GtkRange*, gpointer d) {
+                             static_cast<StylusHotkeysTab*>(d)->storePenPressure();
+                         }),
+                         this);
+        return scale;
+    };
+    scEvenness_ = addScale(0, "Evenness (%):",
+                           "How far differences in pressure are evened out. 0 % uses the pressure as the pen reports it. "
+                           "Older pens need more, because they react strongly to small changes and to how the pen is held.",
+                           0, 100, 0);
+    scThickness_ = addScale(1, "Thickness (%):", "Makes all lines of this pen thicker or thinner", 50, 200, 100);
+    GtkWidget* reset = gtk_button_new_with_label("Reset This Tablet");
+    gtk_widget_set_halign(reset, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(tabletSettings_), reset, 1, 2, 1, 1);
+    g_signal_connect(reset, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
+                         auto* self = static_cast<StylusHotkeysTab*>(d);
+                         if (self->manager_ && self->tablet_) {
+                             self->manager_->setPenPressure(*self->tablet_, self->tablet_->defaultPressure);
+                             self->showTablet(self->tablet_);
+                         }
+                     }),
+                     this);
+    gtk_box_append(GTK_BOX(box), tabletSettings_);
+    gtk_container_add(GTK_CONTAINER(frame), box);
+
+    showTablet(win32::getLastPenTablet());
+    tabletTimer_ = g_timeout_add(
+            250,
+            [](gpointer d) -> gboolean {
+                auto* self = static_cast<StylusHotkeysTab*>(d);
+                if (const PenTablet* tablet = win32::getLastPenTablet(); tablet && tablet != self->tablet_) {
+                    self->showTablet(tablet);
+                }
+                return G_SOURCE_CONTINUE;
+            },
+            this);
+    return frame;
+}
+
+void StylusHotkeysTab::showTablet(const PenTablet* tablet) {
+    tablet_ = tablet;
+    gtk_widget_set_sensitive(tabletSettings_, tablet != nullptr);
+    gtk_label_set_text(GTK_LABEL(lblTablet_),
+                       tablet ? tablet->label.c_str() : "Hold a pen over this window to change the settings of its tablet.");
+    const PenPressure pressure = tablet && manager_ ? manager_->getPenPressure(*tablet) : PenPressure{};
+    updatingUi_ = true;
+    gtk_range_set_value(GTK_RANGE(scEvenness_), pressure.evenness);
+    gtk_range_set_value(GTK_RANGE(scThickness_), pressure.thickness);
+    updatingUi_ = false;
+}
+
+void StylusHotkeysTab::storePenPressure() {
+    if (updatingUi_ || !manager_ || !tablet_) {
+        return;
+    }
+    PenPressure pressure;
+    pressure.evenness = static_cast<int>(gtk_range_get_value(GTK_RANGE(scEvenness_)));
+    pressure.thickness = static_cast<int>(gtk_range_get_value(GTK_RANGE(scThickness_)));
+    manager_->setPenPressure(*tablet_, pressure);
+}
+
 StylusHotkeysTab::~StylusHotkeysTab() {
+    if (tabletTimer_) {
+        g_source_remove(tabletTimer_);
+    }
     if (manager_) {
         manager_->setLiveListener({});
         manager_->setCaptureCallback({});
