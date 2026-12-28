@@ -193,15 +193,18 @@ auto Scheduler::jobThreadCallback(Scheduler* scheduler) -> gpointer {
                 scheduler->jobQueueCond.wait(jobLock);
                 continue;
             }
+            scheduler->runningJob = job;
         }
 
         // Run the job.
+        SDEBUG("do job: %" PRId64, (uint64_t)job);
+        job->execute();
         {
-            std::lock_guard lock{scheduler->jobRunningMutex};
-            SDEBUG("do job: %" PRId64, (uint64_t)job);
-            job->execute();
-            job->unref();
+            std::lock_guard jobLock{scheduler->jobQueueMutex};
+            scheduler->runningJob = nullptr;
         }
+        scheduler->jobDoneCond.notify_all();
+        job->unref();
 
         SDEBUG("next");
     }

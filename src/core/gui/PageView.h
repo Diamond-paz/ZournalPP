@@ -136,6 +136,11 @@ public:
     GdkRGBA getSelectionColor() override;
     bool hasBuffer() const;
 
+    /**
+     * @return whether the page can be shown as it is, i.e. it was rendered for the current zoom level
+     */
+    bool isRendered();
+
     TextEditor* getTextEditor();
 
     /**

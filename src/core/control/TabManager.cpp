@@ -182,9 +182,10 @@ void TabManager::stashActiveTab() {
     ensureInitialTab();
     TabSession* tab = tabs_[activeIndex_].get();
 
-    // Flush any debounced PDF export cleanly when leaving a PDF-backed tab
-    if (tab->isPdfBacked && tab->hasEverSyncedPdf) {
-        flushAllSyncs();
+    // The latest edits have to be queued for this tab before another document takes its place. They are written in the
+    // background: there is nothing to wait for.
+    if (pendingSyncIdleId_ != 0) {
+        dispatchPendingIdleSyncNow();
     }
 
     control_->clearSelectionEndText();
@@ -469,6 +470,7 @@ void TabManager::closeTab(size_t index) {
     }
 
     if (index != activeIndex_) {
+        saveTab(index);
         if (isTabDirty(index)) {
             switchToTab(index);
         } else {
@@ -502,7 +504,7 @@ void TabManager::closeTab(size_t index) {
 }
 
 void TabManager::settleActivePdfTab(bool allowCancel, std::function<void(bool)> callback) {
-    flushAllSyncs();
+    saveTab(activeIndex_);
     if (!hasUnsavedSync()) {
         callback(true);
         return;
@@ -604,7 +606,7 @@ void TabManager::finalizeCloseTab(size_t index) {
     }
 
     if (tabs_.size() == 1) {
-        flushAllSyncs();
+        saveTab(index);
         tabs_.clear();
         auto tab = std::make_unique<TabSession>();
         tab->id = nextTabId_++;
@@ -694,7 +696,7 @@ std::optional<fs::path> TabManager::saveActiveTabAsCopy() {
 bool TabManager::reloadActiveTab() {
     ensureInitialTab();
     control_->clearSelectionEndText();
-    flushAllSyncs();
+    saveTab(activeIndex_);
 
     TabSession* tab = tabs_[activeIndex_].get();
     fs::path reloadPath;
@@ -821,13 +823,13 @@ void TabManager::promptDirtyTabsAndProceed(size_t startIdx, bool allowCancel, st
             return;
         }
     }
-    flushAllSyncs();
+    saveAllTabs();
     callback(true);
 }
 
 void TabManager::confirmQuitWindow(bool allowCancel, std::function<void(bool)> callback) {
     ensureInitialTab();
-    flushAllSyncs();
+    saveAllTabs();
 
     bool warnMulti = true;
     if (auto* settings = control_->getSettings()) {
@@ -1244,12 +1246,27 @@ void TabManager::syncActiveTabMetadata() {
     doc->unlock_shared();
 }
 
-void TabManager::flushAllSyncs() {
+void TabManager::saveAllTabs() {
     if (pendingSyncIdleId_ != 0) {
         dispatchPendingIdleSyncNow();
     }
     if (auto* sync = control_->getAnnotatedPdfSync()) {
-        sync->flush();
+        sync->flushAllXopp();
+    }
+}
+
+void TabManager::saveTab(size_t index) {
+    if (index == activeIndex_ && pendingSyncIdleId_ != 0) {
+        dispatchPendingIdleSyncNow();
+    }
+    auto* sync = control_->getAnnotatedPdfSync();
+    if (!sync || !tabs_[index]->isPdfBacked) {
+        return;
+    }
+    if (tabs_[index]->xoppTarget.empty()) {
+        sync->flush();  // The _annotated.pdf is the only place where these edits are saved
+    } else {
+        sync->flushXopp(tabs_[index]->xoppTarget);
     }
 }
 

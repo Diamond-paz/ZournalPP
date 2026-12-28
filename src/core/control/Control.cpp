@@ -2334,9 +2334,6 @@ void Control::resetSavedStatus() {
 
 void Control::quit(bool allowCancel) {
     g_message("Quitting");
-    if (this->annotatedPdfSync) {
-        this->annotatedPdfSync->flush();
-    }
     auto afterClosed = [this, allowCancel](bool closed) {
         if (!closed) {
             g_message("Closing document failed or cancelled");
@@ -2349,6 +2346,9 @@ void Control::quit(bool allowCancel) {
                 audioController->stopRecording();
             }
 #endif
+            if (this->annotatedPdfSync) {
+                this->annotatedPdfSync->flush();
+            }
             this->scheduler->lock();
             this->scheduler->removeAllJobs();
             this->scheduler->unlock();

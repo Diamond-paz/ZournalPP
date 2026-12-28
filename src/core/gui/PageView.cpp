@@ -961,7 +961,14 @@ auto XojPageView::actionDelete() -> bool {
 void XojPageView::drawLoadingPage(cairo_t* cr) {
     static const string txtLoading = _("Loading...");
 
-    cairo_set_source_rgb(cr, 1, 1, 1);
+    // Same paper colour as the rendered page: anything else would flash up for a moment
+    if (const auto theme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme(); theme.enabled) {
+        Util::cairo_set_source_rgbi(cr, theme.bg);
+    } else if (page->getBackgroundType().isPdfPage()) {
+        cairo_set_source_rgb(cr, 1, 1, 1);
+    } else {
+        Util::cairo_set_source_rgbi(cr, page->getBackgroundColor());
+    }
     cairo_rectangle(cr, 0, 0, page->getWidth(), page->getHeight());
     cairo_fill(cr);
 
@@ -974,7 +981,9 @@ void XojPageView::drawLoadingPage(cairo_t* cr) {
                   (page->getHeight() - ex.height) / 2 - ex.y_bearing);
     cairo_text_path(cr, txtLoading.c_str());
 
-    rerenderPage();
+    if (!xournal->getControl()->getScheduler()->hasRenderJob(this)) {
+        rerenderPage();
+    }
 }
 
 bool XojPageView::displayLinkPopover(std::shared_ptr<XojPdfPage> page, double pageX, double pageY) {
@@ -1132,6 +1141,11 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
 auto XojPageView::isSelected() const -> bool { return selected; }
 
 auto XojPageView::hasBuffer() const -> bool { return this->buffer.isInitialized(); }
+
+auto XojPageView::isRendered() -> bool {
+    std::lock_guard lock(this->drawingMutex);
+    return this->hasBuffer() && this->buffer.getZoom() == xournal->getZoom();
+}
 
 auto XojPageView::getSelectionColor() -> GdkRGBA { return Util::rgb_to_GdkRGBA(settings->getSelectionColor()); }
 

@@ -29,6 +29,7 @@
 #include "model/DocumentListener.h"        // for DocumentListener
 #include "pdf/base/XojPdfPage.h"           // for XojPdfRectangle
 #include "util/Util.h"                     // for npos
+#include "util/raii/CairoWrappers.h"       // for CairoSurfaceSPtr
 
 class Control;
 class XournalppCursor;
@@ -151,6 +152,23 @@ public:
     void documentChanged(DocumentChangeType type) override;
 
 public:
+    // While the document is replaced, the last picture of the old one stays on screen until the visible pages of the new
+    // one are rendered. Otherwise empty pages flash up in between.
+
+    /// Render the visible pages of a new document first. Called when it is about to be painted, i.e. scroll position and
+    /// zoom are final.
+    void renderNewDocument();
+
+    /// @return false if there is no picture to be shown instead of the pages
+    bool paintHeldFrame(cairo_t* cr);
+
+    /// Show the pages from now on
+    void releaseFrame();
+
+    /// @return whether a held picture was released
+    bool releaseFrameIfReady();
+
+public:
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
 
@@ -185,6 +203,9 @@ private:
 
     void cleanupBufferCache();
 
+    void holdFrame();
+    std::vector<XojPageView*> getPagesOnScreen() const;
+
 private:
     /**
      * Scrollbars
@@ -206,6 +227,11 @@ private:
      * Handler for rerendering pages / repainting pages
      */
     std::unique_ptr<RepaintHandler> repaintHandler;
+
+    /// See renderNewDocument()
+    xoj::util::CairoSurfaceSPtr heldFrame;
+    guint heldFrameTimeout = 0;
+    bool isNewDocument = false;
 
     /**
      * Memory cleanup timeout

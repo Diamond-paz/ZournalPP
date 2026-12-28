@@ -181,6 +181,11 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
         return false;
     }
 
+    // Never draw on a page that cannot be seen yet
+    if (event.type == BUTTON_PRESS_EVENT && this->view) {
+        this->view->releaseFrame();
+    }
+
     // Deactivate touchscreen when a pen event occurs
     this->handRecognition->event(event.deviceClass);
 

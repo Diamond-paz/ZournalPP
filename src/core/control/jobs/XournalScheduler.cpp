@@ -18,15 +18,16 @@ XournalScheduler::XournalScheduler() { this->name = "XournalScheduler"; }
 XournalScheduler::~XournalScheduler() = default;
 
 void XournalScheduler::removeSidebar(SidebarPreviewBaseEntry* preview) {
-    // Wait for running jobs to finish: Currently running jobs may still be
-    //  using `preview`, and, as such, it is not completely removed.
-    bool waitForTaskCompletion = true;
-    removeSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH, waitForTaskCompletion);
+    removeSource(preview, JOB_TYPE_PREVIEW, JOB_PRIORITY_HIGH);
 }
 
 void XournalScheduler::removePage(XojPageView* view) { removeSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT); }
 
-void XournalScheduler::removeAllJobs() {
+void XournalScheduler::removeAllJobs() { removeJobs(/*previews=*/true); }
+
+void XournalScheduler::removeRenderJobs() { removeJobs(/*previews=*/false); }
+
+void XournalScheduler::removeJobs(bool previews) {
     std::lock_guard lock{this->jobQueueMutex};
 
     for (size_t priority = JOB_PRIORITY_URGENT; priority < JOB_N_PRIORITIES; priority++) {
@@ -39,7 +40,7 @@ void XournalScheduler::removeAllJobs() {
             // Only remove PREVIEW and RENDER jobs; we aren't
             // responsible for other types of jobs.
             JobType type = job->getType();
-            if (type == JOB_TYPE_PREVIEW || type == JOB_TYPE_RENDER) {
+            if ((previews && type == JOB_TYPE_PREVIEW) || type == JOB_TYPE_RENDER) {
                 job->deleteJob();
 
                 it = queue.erase(it);
@@ -53,35 +54,31 @@ void XournalScheduler::removeAllJobs() {
     }
 }
 
-void XournalScheduler::finishTask() { std::lock_guard lock{this->jobRunningMutex}; }
+void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority) {
+    std::unique_lock lock{this->jobQueueMutex};
+    std::deque<Job*>& queue = *this->jobQueue[priority];
 
-void XournalScheduler::removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask) {
-    {
-        std::lock_guard lock{this->jobQueueMutex};
-        std::deque<Job*>& queue = *this->jobQueue[priority];
+    auto it = queue.begin();
 
-        auto it = queue.begin();
+    while (it != queue.end()) {
+        Job* job = *it;
 
-        while (it != queue.end()) {
-            Job* job = *it;
+        if (job->getType() == type && job->getSource() == source) {
+            it = queue.erase(it);
 
-            if (job->getType() == type && job->getSource() == source) {
-                it = queue.erase(it);
-
-                job->deleteJob();
-                job->unref();
-                job = nullptr;
-            } else {
-                ++it;
-            }
+            job->deleteJob();
+            job->unref();
+            job = nullptr;
+        } else {
+            ++it;
         }
     }
 
-    // wait until the last job is done
-    // we can be sure we don't access "source"
-    if (awaitFinishTask) {
-        finishTask();
-    }
+    // The source may be deleted next, so wait if it is in use. Jobs for other sources do not matter: waiting for them
+    // once per page or thumbnail would block the window for as long as it takes to render pages.
+    this->jobDoneCond.wait(lock, [&]() {
+        return !this->runningJob || this->runningJob->getType() != type || this->runningJob->getSource() != source;
+    });
 }
 
 auto XournalScheduler::existsSource(void* source, JobType type, JobPriority priority) -> bool {
@@ -96,6 +93,17 @@ auto XournalScheduler::existsSource(void* source, JobType type, JobPriority prio
     }
 
     return exists;
+}
+
+bool XournalScheduler::hasRenderJob(XojPageView* view) {
+    {
+        std::lock_guard lock{this->jobQueueMutex};
+        if (this->runningJob && this->runningJob->getType() == JOB_TYPE_RENDER &&
+            this->runningJob->getSource() == view) {
+            return true;
+        }
+    }
+    return existsSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT);
 }
 
 void XournalScheduler::addRepaintSidebar(SidebarPreviewBaseEntry* preview) {

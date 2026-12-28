@@ -119,10 +119,11 @@ protected:
     std::mutex schedulerMutex{};
 
     /**
-     * This is need to be sure there is no job running if we delete a page.
-     * If a job is, we may access deleted memory.
+     * The job being executed, if any. Needed to be sure that no job uses a page that we are about to delete.
+     * Protected by jobQueueMutex.
      */
-    std::mutex jobRunningMutex{};
+    Job* runningJob = nullptr;
+    std::condition_variable jobDoneCond{};
 
     /**
      * Jobs of each priority. New jobs

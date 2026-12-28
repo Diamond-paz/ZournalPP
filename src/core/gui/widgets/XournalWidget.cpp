@@ -226,6 +226,10 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
     g_return_if_fail(widget != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(widget));
 
+    if (GTK_XOURNAL(widget)->view->releaseFrameIfReady()) {
+        return;  // Everything is repainted
+    }
+
     if (x2 < 0 || y2 < 0) {
         return;  // outside visible area
     }
@@ -256,6 +260,15 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
     }
 #endif
 
+    XournalView* view = GTK_XOURNAL(widget)->view;
+    view->renderNewDocument();
+    if (!view->paintHeldFrame(cr)) {
+        gtk_xournal_paint_pages(widget, cr);
+    }
+    return true;
+}
+
+void gtk_xournal_paint_pages(GtkWidget* widget, cairo_t* cr) {
     GtkXournal* xournal = GTK_XOURNAL(widget);
 
     double x1 = NAN, x2 = NAN, y1 = NAN, y2 = NAN;
@@ -303,8 +316,6 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
     // Note: Zournal bakes PDF/page theme recoloring directly into each cached page buffer
     // inside DocumentView::drawPage() for 0ms per-frame panning/zooming cost and clean
     // surround/border/selection/stroke color separation.
-
-    return true;
 }
 
 static void gtk_xournal_dispose(GObject* object) {

@@ -28,7 +28,7 @@ public:
 public:
     /**
      * Remove source, e.g. if a page is removed they don't need to repaint.
-     * Blocks until all jobs that could be using the source have finished.
+     * Blocks while a job that uses the source is running.
      */
     void removeSidebar(SidebarPreviewBaseEntry* preview);
     void removePage(XojPageView* view);
@@ -38,19 +38,26 @@ public:
      */
     void removeAllJobs();
 
+    /**
+     * Removes all RenderJob%s scheduled to be run
+     */
+    void removeRenderJobs();
+
     void addRepaintSidebar(SidebarPreviewBaseEntry* preview);
     void addRerenderPage(XojPageView* view);
 
     /**
-     * Blocks until all currently running Job%s have been executed
+     * @return whether a RenderJob for this page is running or scheduled to be run
      */
-    void finishTask();
+    bool hasRenderJob(XojPageView* view);
 
 private:
+    void removeJobs(bool previews);
+
     /**
      * Remove source, e.g. if a page is removed they don't need to repaint
      */
-    void removeSource(void* source, JobType type, JobPriority priority, bool awaitFinishTask = true);
+    void removeSource(void* source, JobType type, JobPriority priority);
 
     bool existsSource(void* source, JobType type, JobPriority priority);
 

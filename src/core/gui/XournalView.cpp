@@ -6,6 +6,7 @@
 #include <memory>     // for unique_ptr, make_unique
 #include <optional>   // for optional
 #include <unordered_set>
+#include <utility>  // for exchange
 
 #include <gdk/gdk.h>         // for GdkEventKey, GDK_SHIF...
 #include <gdk/gdkkeysyms.h>  // for GDK_KEY_Page_Down
@@ -40,6 +41,7 @@
 #include "undo/DeleteUndoAction.h"               // for DeleteUndoAction
 #include "undo/UndoRedoHandler.h"                // for UndoRedoHandler
 #include "util/Assert.h"                         // for xoj_assert
+#include "util/Color.h"                          // for cairo_set_source_rgbi
 #include "util/Point.h"                          // for Point
 #include "util/Rectangle.h"                      // for Rectangle
 #include "util/Util.h"                           // for npos
@@ -110,6 +112,9 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
 XournalView::~XournalView() {
     stopSmoothScroll();
     g_source_remove(this->cleanupTimeout);
+    if (this->heldFrameTimeout) {
+        g_source_remove(this->heldFrameTimeout);
+    }
 
     gtk_widget_destroy(this->widget);
     this->widget = nullptr;
@@ -1093,6 +1098,15 @@ void XournalView::documentChanged(DocumentChangeType type) {
     }
 
     XournalScheduler* scheduler = this->control->getScheduler();
+
+    if (type == DOCUMENT_CHANGE_CLEARED) {
+        // Always followed by DOCUMENT_CHANGE_COMPLETE. The document still has its old pages: no need to render them again.
+        scheduler->removeAllJobs();
+        clearSelection();
+        holdFrame();
+        return;
+    }
+
     scheduler->lock();
     scheduler->removeAllJobs();
 
@@ -1112,10 +1126,124 @@ void XournalView::documentChanged(DocumentChangeType type) {
 
     doc->unlock_shared();
 
+    // The caller is going to restore zoom and scroll position, so it is too early to render anything
+    scheduler->blockRerenderZoom();
+    this->isNewDocument = true;
+
     layoutPages();
     scrollTo(0);
 
     scheduler->unlock();
+
+    gtk_widget_queue_draw(this->widget);
+}
+
+auto XournalView::getPagesOnScreen() const -> std::vector<XojPageView*> {
+    std::vector<XojPageView*> pages;
+    const auto area = getLayout()->getVisibleRect();
+    for (const auto& p: this->viewPages) {
+        if (area.intersects(p->getRect())) {
+            pages.push_back(p.get());
+        }
+    }
+    return pages;
+}
+
+void XournalView::renderNewDocument() {
+    if (!std::exchange(this->isNewDocument, false)) {
+        return;
+    }
+    XournalScheduler* scheduler = this->control->getScheduler();
+    scheduler->removeRenderJobs();
+    for (auto* p: getPagesOnScreen()) {
+        p->rerenderPage();
+    }
+    const auto& [pagesLower, pagesUpper] = preloadPageBounds(this->currentPage, this->viewPages.size());
+    for (size_t i = pagesLower; i < pagesUpper; i++) {
+        if (!this->viewPages[i]->hasBuffer()) {
+            this->viewPages[i]->rerenderPage();
+        }
+    }
+    scheduler->unblockRerenderZoom();
+}
+
+void XournalView::holdFrame() {
+    // Long enough for nearly every page, short enough not to be mistaken for the new document
+    constexpr guint MAX_HOLD_MS = 500;
+
+    if (!this->heldFrame) {
+        if (!gtk_widget_get_mapped(this->widget)) {
+            return;
+        }
+        const auto pages = getPagesOnScreen();
+        if (pages.empty() || !std::all_of(pages.begin(), pages.end(), [](auto* p) { return p->isRendered(); })) {
+            return;
+        }
+        const auto area = getLayout()->getVisibleRect();
+        this->heldFrame.reset(gdk_window_create_similar_surface(gtk_widget_get_window(this->widget),
+                                                                CAIRO_CONTENT_COLOR, ceil_cast<int>(area.width),
+                                                                ceil_cast<int>(area.height)),
+                              xoj::util::adopt);
+        xoj::util::CairoSPtr cr(cairo_create(this->heldFrame.get()), xoj::util::adopt);
+        cairo_translate(cr.get(), -area.x, -area.y);
+        gtk_xournal_paint_pages(this->widget, cr.get());
+    }
+
+    if (this->heldFrameTimeout) {
+        g_source_remove(this->heldFrameTimeout);
+    }
+    this->heldFrameTimeout = g_timeout_add(MAX_HOLD_MS, xoj::util::wrap_for_once_v<+[](XournalView* self) {
+                                               self->heldFrameTimeout = 0;
+                                               self->releaseFrame();
+                                           }>,
+                                           this);
+}
+
+auto XournalView::paintHeldFrame(cairo_t* cr) -> bool {
+    if (!this->heldFrame) {
+        return false;
+    }
+    const auto area = getLayout()->getVisibleRect();
+    Util::cairo_set_source_rgbi(cr, this->control->getSettings()->getBackgroundColor());
+    cairo_paint(cr);
+    cairo_set_source_surface(cr, this->heldFrame.get(), area.x, area.y);
+    cairo_paint(cr);
+
+    // Only a part of the window may be painted this time, so everything changes with the next frame
+    releaseFrameIfReady();
+    return true;
+}
+
+void XournalView::releaseFrame() {
+    if (!this->heldFrame) {
+        return;
+    }
+    this->heldFrame.reset();
+    if (this->heldFrameTimeout) {
+        g_source_remove(this->heldFrameTimeout);
+        this->heldFrameTimeout = 0;
+    }
+    gtk_widget_queue_draw(this->widget);
+}
+
+auto XournalView::releaseFrameIfReady() -> bool {
+    if (!this->heldFrame || this->isNewDocument) {
+        return false;
+    }
+    bool ready = true;
+    for (auto* p: getPagesOnScreen()) {
+        if (!p->isRendered()) {
+            ready = false;
+            // E.g. the zoom level has changed in the meantime
+            if (!this->control->getScheduler()->hasRenderJob(p)) {
+                p->rerenderPage();
+            }
+        }
+    }
+    if (ready) {
+        releaseFrame();
+    }
+    return ready;
 }
 
 auto XournalView::cut() -> bool {

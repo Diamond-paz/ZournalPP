@@ -81,6 +81,9 @@ Layout* gtk_xournal_get_layout(GtkWidget* widget);
 
 void gtk_xournal_scroll_relative(GtkWidget* widget, double x, double y);
 
+/// Paint the pages as they are now, without the picture that may be held while a document is being replaced
+void gtk_xournal_paint_pages(GtkWidget* widget, cairo_t* cr);
+
 void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2);
 
 xoj::util::Rectangle<double>* gtk_xournal_get_visible_area(GtkWidget* widget, const XojPageView* p);

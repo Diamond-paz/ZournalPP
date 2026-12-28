@@ -9,8 +9,8 @@
  *  - Before replacing <base>.xopp, checks disk against the last known self-written or
  *    loaded revision hash so external edits from LaTeX Workshop PDF Reader are never
  *    silently overwritten.
- *  - Debounces the heavier QPDF <base>_annotated.pdf export (~500 ms idle, flushed
- *    synchronously on tab switch / close / quit).
+ *  - Debounces the heavier QPDF <base>_annotated.pdf export (~500 ms idle) and runs it on its own thread,
+ *    so that nobody waits for it before quitting.
  */
 
 #pragma once
@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -149,6 +150,13 @@ public:
     bool flush();
 
     /**
+     * Wait until the queued changes of one .xopp file, or of all of them, have been tried once more. Does not wait for
+     * _annotated.pdf exports, which can take seconds.
+     */
+    void flushXopp(const fs::path& xoppTarget);
+    void flushAllXopp();
+
+    /**
      * Returns true if the given path was just written by this AnnotatedPdfSync instance
      * (prevents external-change watchers from re-reloading our own writes).
      */
@@ -170,13 +178,22 @@ private:
         std::chrono::steady_clock::time_point retryAt{};
         int failures = 0;
         uint64_t triedInFlush = 0;
+        uint64_t wantedByFlush = 0;  ///< To be tried at once if larger than triedInFlush
         bool conflict = false;
         bool exportWhenSaved = false;
     };
 
+    struct PendingPdf {
+        SyncRequest req;
+        std::chrono::steady_clock::time_point dueAt{};
+    };
+
     enum class DiskCheck { OK, CHANGED, UNREADABLE };
 
-    void workerLoop();
+    void xoppLoop();
+    void pdfLoop();
+    /// Ask for one more try of the entries concerned (all if the key is empty) and wait for it
+    void waitForXopp(std::unique_lock<std::mutex>& lock, const std::string& key);
     void beginWrite(const fs::path& p);
     void endWrite(const fs::path& p);
     /// Check whether p can be replaced without losing content that we have never loaded
@@ -193,16 +210,17 @@ private:
     std::condition_variable cv_;
     std::condition_variable doneCv_;
     std::map<std::string, PendingXopp> pendingXopp_;  ///< by canonical path
-    std::optional<SyncRequest> pendingPdf_;
-    std::chrono::steady_clock::time_point pdfDueAt_{};
-    bool flushRequested_ = false;
+    std::map<std::string, PendingPdf> pendingPdf_;    ///< by canonical path of the _annotated.pdf
     uint64_t flushCount_ = 0;
-    bool inFlight_ = false;
+    std::string xoppInFlight_;    ///< Canonical path of the .xopp file being written, if any
+    std::string exportInFlight_;  ///< Canonical path of the .xopp file whose _annotated.pdf is being written, if any
+    bool exporting_ = false;
     bool stop_ = false;
     std::atomic<uint64_t> writeSeq_{0};
-    std::thread worker_;
-    std::mutex writeMutex_;  ///< Held while writing a .xopp file
-    bool exportFailed_ = false;
+    std::thread xoppThread_;
+    std::thread pdfThread_;
+    std::mutex writeMutex_;                ///< Held while writing a .xopp file
+    std::set<std::string> failedExports_;  ///< Only used by pdfThread_
 
     mutable std::mutex revMutex_;
     std::unordered_map<std::string, FileRevision> knownRevisions_;

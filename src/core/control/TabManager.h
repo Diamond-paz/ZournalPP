@@ -126,9 +126,10 @@ public:
     bool hasUnsavedSync() const;
 
     /**
-     * Flush any background PDF annotation sync jobs before closing or quitting.
+     * Wait until the latest edits of all tabs are in their .xopp files, or could not be written. Exports of
+     * _annotated.pdf continue in the background.
      */
-    void flushAllSyncs();
+    void saveAllTabs();
 
     void refreshTabBar();
 
@@ -137,6 +138,8 @@ private:
     void restoreActiveTab();
     void resetLiveDocumentToBlank();
     void dispatchPendingIdleSyncNow();
+    /// Like saveAllTabs(), for one tab
+    void saveTab(size_t index);
     void finalizeCloseTab(size_t index);
     void dropFailedTab(uint64_t tabId, uint64_t previousTabId);
     std::optional<size_t> findTabByXoppTarget(const fs::path& xopp) const;

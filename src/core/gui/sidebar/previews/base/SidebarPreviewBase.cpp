@@ -93,7 +93,9 @@ auto SidebarPreviewBase::hasData() -> bool { return true; }
 auto SidebarPreviewBase::getWidget() -> GtkWidget* { return this->mainBox.get(); }
 
 void SidebarPreviewBase::documentChanged(DocumentChangeType type) {
-    if (type == DOCUMENT_CHANGE_COMPLETE || type == DOCUMENT_CHANGE_CLEARED) {
+    // Not on DOCUMENT_CHANGE_CLEARED: that is always followed by DOCUMENT_CHANGE_COMPLETE, and the document still has its old
+    // pages by then
+    if (type == DOCUMENT_CHANGE_COMPLETE) {
         this->cache.reset();
 
         Document* doc = control->getDocument();
