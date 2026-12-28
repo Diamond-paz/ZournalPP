@@ -39,6 +39,7 @@
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
+#include "util/StartupTrace.h"               // for mark
 #include "util/Util.h"                       // for execInUiThread
 #include "util/VersionInfo.h"                // for getVersionInfo
 #include "util/XojMsgBox.h"                  // for XojMsgBox
@@ -435,6 +436,7 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
 }
 
 void on_startup(GApplication* application, XMPtr app_data) {
+    zournal::startup::mark("GTK and single instance check");
     XournalMain::initLocalisation();
     ensure_input_model_compatibility();
     zournal::win32::installGlobalDarkTitlebarHook();
@@ -457,6 +459,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
         }
     }
 
+    zournal::startup::mark("hooks, resources and window icon");
     app_data->control = std::make_unique<Control>(application, app_data->gladePath.get(), app_data->disableAudio);
 
     auto& globalLatexTemplatePath = app_data->control->getSettings()->latexSettings.globalTemplatePath;
@@ -466,10 +469,14 @@ void on_startup(GApplication* application, XMPtr app_data) {
         app_data->control->getSettings()->save();
     }
 
+    zournal::startup::mark("settings, theme and tools");
     app_data->win = std::make_unique<MainWindow>(app_data->gladePath.get(), app_data->control.get(),
                                                  GTK_APPLICATION(application));
+    zournal::startup::mark("main window");
     app_data->control->initWindow(app_data->win.get());
+    zournal::startup::mark("actions, sidebar and search");
     app_data->win->populate(app_data->gladePath.get());
+    zournal::startup::mark("toolbars and menus");
 
     if (migrateResult.status != MigrateStatus::NotNeeded) {
         Util::execInUiThread(
@@ -480,6 +487,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
     // Do we want stuff in gtk_application_set_app_menu?
 
     app_data->win->show(nullptr);
+    zournal::startup::mark("window shown");
 
     std::vector<fs::path> startupFiles;
     if (app_data->optFilename) {
@@ -512,6 +520,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
 
     auto finishStartup = [ctrl = app_data->control.get(), app = GTK_APPLICATION(application),
                           extraFiles = std::move(startupFiles)](bool) mutable {
+        zournal::startup::mark("document opened");
         ctrl->getScheduler()->start();
 
         checkForEmergencySave(ctrl);

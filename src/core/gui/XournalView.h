@@ -162,6 +162,9 @@ public:
     /// @return false if there is no picture to be shown instead of the pages
     bool paintHeldFrame(cairo_t* cr);
 
+    /// For measuring the program start: notes when the window and the document are painted for the first time
+    void traceFirstPictures();
+
     /// Show the pages from now on
     void releaseFrame();
 
@@ -232,6 +235,7 @@ private:
     xoj::util::CairoSurfaceSPtr heldFrame;
     guint heldFrameTimeout = 0;
     bool isNewDocument = false;
+    int tracedPictures = 0;
 
     /**
      * Memory cleanup timeout

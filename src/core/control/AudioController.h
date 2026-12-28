@@ -18,12 +18,8 @@
 #include <memory>   // for make_unique, unique_ptr
 #include <vector>   // for vector
 
-#include <portaudiocpp/PortAudioCpp.hxx>  // for AutoSystem
-
 #include "filesystem.h"  // for path
 
-class AudioPlayer;
-class AudioRecorder;
 class Control;
 class DeviceInfo;
 class Settings;
@@ -36,9 +32,9 @@ public:
 
     bool startRecording();
     bool stopRecording();
-    bool isRecording();
+    bool isRecording() const;
 
-    bool isPlaying();
+    bool isPlaying() const;
     bool startPlayback(fs::path const& file, unsigned int timestamp);
     void pausePlayback();
     void continuePlayback();
@@ -49,20 +45,24 @@ public:
     fs::path const& getAudioFilename() const;
     fs::path getAudioFolder() const;
     size_t getStartTime() const;
-    std::vector<DeviceInfo> getOutputDevices() const;
-    std::vector<DeviceInfo> getInputDevices() const;
+    std::vector<DeviceInfo> getOutputDevices();
+    std::vector<DeviceInfo> getInputDevices();
 
 private:
     Settings& settings;
     Control& control;
 
+    struct Backend;
+
     /**
-     * RAII initializer don't move below the portaudio::System::instance() calls in
-     * AudioRecorder and AudioPlayer
-     * */
-    portaudio::AutoSystem autoSys;
-    std::unique_ptr<AudioRecorder> audioRecorder;
-    std::unique_ptr<AudioPlayer> audioPlayer;
+     * The recorder and the player. They are created when they are needed for the first time, because PortAudio then
+     * asks every sound device of the computer for its capabilities, which takes a noticeable part of a second.
+     *
+     * @return nullptr if PortAudio cannot be used
+     */
+    Backend* getBackend();
+
+    std::unique_ptr<Backend> backend;
 
     fs::path audioFilename;
     size_t timestamp = 0;

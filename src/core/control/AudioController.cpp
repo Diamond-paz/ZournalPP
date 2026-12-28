@@ -1,11 +1,13 @@
 #include "AudioController.h"
 
-#include <array>   // for array
-#include <cstdio>  // for snprintf
-#include <ctime>   // for tm, localtime, time
-#include <string>  // for string, allocator
+#include <array>      // for array
+#include <cstdio>     // for snprintf
+#include <ctime>      // for tm, localtime, time
+#include <exception>  // for exception
+#include <string>     // for string, allocator
 
-#include <glib.h>  // for g_get_monotonic_time
+#include <glib.h>                         // for g_get_monotonic_time, g_warning
+#include <portaudiocpp/PortAudioCpp.hxx>  // for AutoSystem
 
 #include "audio/AudioPlayer.h"                   // for AudioPlayer
 #include "audio/AudioRecorder.h"                 // for AudioRecorder
@@ -22,18 +24,41 @@
 using std::string;
 using std::vector;
 
+struct AudioController::Backend {
+    Backend(Control& control, Settings& settings): recorder(settings), player(control, settings) {}
+
+    /**
+     * RAII initializer don't move below the portaudio::System::instance() calls in
+     * AudioRecorder and AudioPlayer
+     * */
+    portaudio::AutoSystem autoSys;
+    AudioRecorder recorder;
+    AudioPlayer player;
+};
+
 AudioController::AudioController(Settings* settings, Control* control):
-        settings(*settings),
-        control(*control),
-        audioRecorder(std::make_unique<AudioRecorder>(*settings)),
-        audioPlayer(std::make_unique<AudioPlayer>(*control, *settings)) {}
+        settings(*settings), control(*control) {}
 
 AudioController::~AudioController() = default;
 
+auto AudioController::getBackend() -> Backend* {
+    if (!this->backend) {
+        try {
+            this->backend = std::make_unique<Backend>(this->control, this->settings);
+        } catch (const std::exception& e) {
+            g_warning("Audio is not available: %s", e.what());
+        }
+    }
+    return this->backend.get();
+}
 
 auto AudioController::startRecording() -> bool {
     if (!this->isRecording()) {
         if (getAudioFolder().empty()) {
+            return false;
+        }
+        auto* audio = getBackend();
+        if (!audio) {
             return false;
         }
 
@@ -52,7 +77,7 @@ auto AudioController::startRecording() -> bool {
 
         g_message("Start recording");
 
-        bool isRecording = this->audioRecorder->start(getAudioFolder() / data);
+        bool isRecording = audio->recorder.start(getAudioFolder() / data);
 
         if (!isRecording) {
             audioFilename = "";
@@ -65,24 +90,28 @@ auto AudioController::startRecording() -> bool {
 }
 
 auto AudioController::stopRecording() -> bool {
-    if (this->audioRecorder->isRecording()) {
+    if (isRecording()) {
         audioFilename = "";
         this->timestamp = 0;
 
         g_message("Stop recording");
 
-        this->audioRecorder->stop();
+        this->backend->recorder.stop();
     }
     return true;
 }
 
-auto AudioController::isRecording() -> bool { return this->audioRecorder->isRecording(); }
+auto AudioController::isRecording() const -> bool { return this->backend && this->backend->recorder.isRecording(); }
 
-auto AudioController::isPlaying() -> bool { return this->audioPlayer->isPlaying(); }
+auto AudioController::isPlaying() const -> bool { return this->backend && this->backend->player.isPlaying(); }
 
 auto AudioController::startPlayback(fs::path const& file, unsigned int timestamp) -> bool {
-    this->audioPlayer->stop();
-    bool status = this->audioPlayer->start(file, timestamp);
+    auto* audio = getBackend();
+    if (!audio) {
+        return false;
+    }
+    audio->player.stop();
+    bool status = audio->player.start(file, timestamp);
     if (status) {
         auto* actionDB = this->control.getActionDatabase();
         actionDB->enableAction(Action::AUDIO_PAUSE_PLAYBACK, true);
@@ -96,20 +125,36 @@ auto AudioController::startPlayback(fs::path const& file, unsigned int timestamp
 void AudioController::pausePlayback() {
     this->control.getActionDatabase()->setActionState(Action::AUDIO_PAUSE_PLAYBACK, true);
 
-    this->audioPlayer->pause();
+    if (this->backend) {
+        this->backend->player.pause();
+    }
 }
 
-void AudioController::seekForwards() { this->audioPlayer->seek(as_signed(this->settings.getDefaultSeekTime())); }
+void AudioController::seekForwards() {
+    if (this->backend) {
+        this->backend->player.seek(as_signed(this->settings.getDefaultSeekTime()));
+    }
+}
 
-void AudioController::seekBackwards() { this->audioPlayer->seek(-1 * as_signed(this->settings.getDefaultSeekTime())); }
+void AudioController::seekBackwards() {
+    if (this->backend) {
+        this->backend->player.seek(-1 * as_signed(this->settings.getDefaultSeekTime()));
+    }
+}
 
 void AudioController::continuePlayback() {
     this->control.getActionDatabase()->setActionState(Action::AUDIO_PAUSE_PLAYBACK, false);
 
-    this->audioPlayer->play();
+    if (this->backend) {
+        this->backend->player.play();
+    }
 }
 
-void AudioController::stopPlayback() { this->audioPlayer->stop(); }
+void AudioController::stopPlayback() {
+    if (this->backend) {
+        this->backend->player.stop();
+    }
+}
 
 auto AudioController::getAudioFilename() const -> fs::path const& { return this->audioFilename; }
 
@@ -127,6 +172,12 @@ auto AudioController::getAudioFolder() const -> fs::path {
 
 auto AudioController::getStartTime() const -> size_t { return this->timestamp; }
 
-auto AudioController::getOutputDevices() const -> vector<DeviceInfo> { return this->audioPlayer->getOutputDevices(); }
+auto AudioController::getOutputDevices() -> vector<DeviceInfo> {
+    auto* audio = getBackend();
+    return audio ? audio->player.getOutputDevices() : vector<DeviceInfo>();
+}
 
-auto AudioController::getInputDevices() const -> vector<DeviceInfo> { return this->audioRecorder->getInputDevices(); }
+auto AudioController::getInputDevices() -> vector<DeviceInfo> {
+    auto* audio = getBackend();
+    return audio ? audio->recorder.getInputDevices() : vector<DeviceInfo>();
+}

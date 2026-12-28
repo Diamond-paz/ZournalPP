@@ -11,6 +11,7 @@
 
 #include "control/CrashHandler.h"  // for installCrashHandlers
 #include "control/XournalMain.h"   // for run
+#include "util/StartupTrace.h"     // for mark
 
 #ifdef __APPLE__
 #include "osx/setup-env.h"
@@ -19,6 +20,7 @@
 #ifdef _WIN32
 #include <cstdlib>
 #include <filesystem>
+#include <thread>  // for jthread
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -87,12 +89,15 @@ void setupZournalPortableIdentityAndProfile() {
 #endif
 
 auto main(int argc, char* argv[]) -> int {
+    zournal::startup::mark("libraries loaded");
 #ifdef _WIN32
     setupZournalPortableIdentityAndProfile();
 
     // Attach to the console here. Otherwise, gspawn-win32-helper will create annoying console popups,
     // e.g. in the LaTeX tool after every change in the formula
-    attachConsole();
+    // This needs a helper process and waits for it, so it does not hold up the program start.
+    std::jthread consoleThread(attachConsole);
+    zournal::startup::mark("profile");
 #endif
 
     // init crash handler

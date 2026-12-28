@@ -51,6 +51,12 @@ done
 echo "Copying GTK / GLib / Poppler / GtkSourceView / Fontconfig / QPDF runtime assets..."
 cp -r "$prefix/share/icons" "$setup_dir/share/"
 cp -r "$prefix/share/glib-2.0" "$setup_dir/share/"
+# GTK opens every cursor file of the Adwaita theme during the program start and then replaces those below by the cursors
+# of Windows (see default_cursors in gdk/win32/gdkcursor-win32.c), so they only cost time.
+for cursor in col-resize crosshair default e-resize ew-resize help n-resize ne-resize nesw-resize not-allowed ns-resize \
+              nw-resize nwse-resize pointer progress row-resize s-resize se-resize sw-resize text w-resize wait; do
+    rm -f "$setup_dir/share/icons/Adwaita/cursors/$cursor".{cur,ani}
+done
 [ -d "$prefix/share/poppler" ] && cp -r "$prefix/share/poppler" "$setup_dir/share/"
 [ -d "$prefix/share/gtksourceview-4" ] && cp -r "$prefix/share/gtksourceview-4" "$setup_dir/share/"
 if [ -d "$prefix/etc/fonts" ]; then

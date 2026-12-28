@@ -264,6 +264,7 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
     view->renderNewDocument();
     if (!view->paintHeldFrame(cr)) {
         gtk_xournal_paint_pages(widget, cr);
+        view->traceFirstPictures();
     }
     return true;
 }

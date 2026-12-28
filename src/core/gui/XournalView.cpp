@@ -44,6 +44,7 @@
 #include "util/Color.h"                          // for cairo_set_source_rgbi
 #include "util/Point.h"                          // for Point
 #include "util/Rectangle.h"                      // for Rectangle
+#include "util/StartupTrace.h"                   // for mark
 #include "util/Util.h"                           // for npos
 #include "util/glib_casts.h"                     // for wrap_v
 #include "util/gtk4_helper.h"                    // for gtk_scrolled_window_set_child
@@ -1197,6 +1198,20 @@ void XournalView::holdFrame() {
                                                self->releaseFrame();
                                            }>,
                                            this);
+}
+
+void XournalView::traceFirstPictures() {
+    if (this->tracedPictures == 0) {
+        zournal::startup::mark("first picture");
+        this->tracedPictures = 1;
+    }
+    if (this->tracedPictures == 1) {
+        const auto pages = getPagesOnScreen();
+        if (!pages.empty() && std::all_of(pages.begin(), pages.end(), [](auto* p) { return p->isRendered(); })) {
+            zournal::startup::mark("document visible");
+            this->tracedPictures = 2;
+        }
+    }
 }
 
 auto XournalView::paintHeldFrame(cairo_t* cr) -> bool {
