@@ -349,7 +349,8 @@ public:
 
     /// The four ink colors of the toolbar, as they are stored in documents
     const zournal::themes::InkSlotColors& getInkSlotColors() const;
-    void setInkSlotColor(size_t slot, Color color);
+    /// Give the slot another color: this one in the visible theme, and what suits the others in those
+    void chooseInkSlotColor(size_t slot, Color shown);
     void resetInkSlotColor(size_t slot);
     /// Give the active tool the next one of the four colors
     void cycleInkSlots();
@@ -478,6 +479,9 @@ protected:
     void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
 private:
+    /// @param color For documents
+    void setInkSlotColor(size_t slot, Color color);
+
     /**
      * @brief Creates the specified geometric tool if it's not on the current page yet. Deletes it if it already exists.
      * @return true if a geometric tool was created

@@ -15,6 +15,7 @@
 #include "util/Color.h"
 #include "util/Recolor.h"
 
+#include "CustomInks.h"
 #include "InkSlots.h"
 
 class Settings;
@@ -51,6 +52,7 @@ struct ScreenRenderTheme {
     Color bg = Colors::white;
     Color fg = Colors::black;
     InkSlotColors inks = DEFAULT_INK_SLOT_COLORS;
+    CustomInkLooks customInks;  ///< What it makes of the colors that the user has chosen for the slots
     Recolor recolor{};
 
     /// The color to draw with for a color of the document

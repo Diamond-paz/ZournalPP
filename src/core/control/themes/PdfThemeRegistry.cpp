@@ -25,6 +25,17 @@ Color ScreenRenderTheme::adaptInkColor(Color c, bool highlighter) const {
         return c;
     }
 
+    if (customInks) {
+        const uint32_t document = uint32_t(c) & 0xFFFFFFU;
+        for (const auto& look: *customInks) {
+            if (look.document == document) {
+                Color out = highlighter ? look.highlighter : look.pen;
+                out.alpha = c.alpha;
+                return out;
+            }
+        }
+    }
+
     const int r = static_cast<int>(c.red);
     const int g = static_cast<int>(c.green);
     const int b = static_cast<int>(c.blue);
@@ -358,6 +369,7 @@ ScreenRenderTheme PdfThemeRegistry::makeScreenTheme(const PdfThemeDefinition& de
     if (const auto* original = findBuiltIn(def.id)) {
         st.hasOwnYellow = original->yellow != def.yellow;
     }
+    st.customInks = getCustomInkLooks(def, !def.isDark && !st.hasOwnYellow);
     // Note: Xournal++ Recolor(light, dark) maps white -> light (1st param) and black -> dark (2nd param).
     st.recolor = Recolor(toColorU8(def.bg), toColorU8(def.fg));
     return st;

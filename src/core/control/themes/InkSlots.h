@@ -6,6 +6,8 @@
  * A document always stores the color of the slot, never what a theme makes of it. ScreenRenderTheme::adaptInkColor()
  * replaces it by the color of the theme each time something is drawn. Old and new strokes therefore always match, and
  * the document does not change however often the theme does.
+ *
+ * The user may choose other colors for the slots. CustomInks.h makes them change with the theme, too.
  */
 
 #pragma once

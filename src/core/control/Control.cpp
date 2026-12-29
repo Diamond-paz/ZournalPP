@@ -192,6 +192,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
             this->settings->customSettingsChanged();
         }
         this->inkSlotColors = zournal::themes::loadInkSlotColors(this->settings);
+        zournal::themes::loadCustomInks(this->settings, this->inkSlotColors);
         this->loadThemeColors(zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId));
     }
     this->loadPaletteFromSettings();
@@ -2223,9 +2224,17 @@ void Control::showColorChooserDialog() {
 
 const zournal::themes::InkSlotColors& Control::getInkSlotColors() const { return this->inkSlotColors; }
 
+void Control::chooseInkSlotColor(size_t slot, Color shown) {
+    const auto& theme = zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId);
+    const Color color =
+            zournal::themes::addCustomInk(this->settings, static_cast<zournal::themes::InkSlot>(slot), shown, theme);
+    // The visible theme has to know the new color before anything is drawn with it
+    zournal::themes::PdfThemeRegistry::setActiveScreenTheme(zournal::themes::PdfThemeRegistry::makeScreenTheme(theme));
+    setInkSlotColor(slot, color);
+}
+
 void Control::setInkSlotColor(size_t slot, Color color) {
     const Color old = this->inkSlotColors.at(slot);
-    color.alpha = 0xff;
     if (color == old) {
         return;
     }
@@ -2289,7 +2298,7 @@ void Control::showInkSlotDialog(size_t slot) {
             zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(this->inkSlotColors.at(slot));
     showColorDialog(
             FS(_F("Customize {1}") % zournal::themes::getInkSlotName(slot)), shown,
-            [this, slot](Color c) { setInkSlotColor(slot, c); }, [this, slot] { resetInkSlotColor(slot); });
+            [this, slot](Color c) { chooseInkSlotColor(slot, c); }, [this, slot] { resetInkSlotColor(slot); });
 }
 
 void Control::showThemeColorDialog(const std::string& themeId, zournal::themes::ThemeColor which,
