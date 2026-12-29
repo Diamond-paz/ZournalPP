@@ -38,9 +38,16 @@ struct PdfThemeDefinition {
     Color yellow = DEFAULT_INK_SLOT_COLORS[INK_YELLOW];
 };
 
+/// The colors of a theme that can be edited
+enum class ThemeColor { PAGE, INK, RED, BLUE, YELLOW, WINDOW, BORDER, SELECTION, COUNT };
+
+const char* getThemeColorName(ThemeColor which);
+Color getThemeColor(const PdfThemeDefinition& theme, ThemeColor which);
+
 struct ScreenRenderTheme {
     bool enabled = false;
     bool isDark = false;
+    bool hasOwnYellow = false;  ///< The user has chosen the yellow, so it is good enough for the highlighter
     Color bg = Colors::white;
     Color fg = Colors::black;
     InkSlotColors inks = DEFAULT_INK_SLOT_COLORS;
@@ -65,11 +72,20 @@ public:
     static const PdfThemeDefinition& findById(const std::string& id);
     static ScreenRenderTheme makeScreenTheme(const PdfThemeDefinition& def);
 
+    // The colors that the user has changed, in the settings element "zournalThemeColors". Original White cannot be
+    // changed. These functions belong to the UI thread, like the references that allThemes() and findById() return.
+    static void loadCustomColors(Settings* settings);
+    static void setCustomColor(Settings* settings, const std::string& themeId, ThemeColor which, Color color);
+    static void restoreColor(Settings* settings, const std::string& themeId, ThemeColor which);
+    static void restoreColors(Settings* settings, const std::string& themeId);
+    static bool hasCustomColors(const std::string& themeId);
+
     // Thread-safe active screen render theme (used by RenderJob, PreviewJob, StrokeView, BaseStrokeToolView)
     static void setActiveScreenTheme(const ScreenRenderTheme& theme);
     static ScreenRenderTheme getActiveScreenTheme();
 
     // Persistence helpers in Settings custom element "zournalThemes"
+    static std::array<std::string, kCustomSlotCount> defaultQuickSlots();
     static std::array<std::string, kCustomSlotCount> loadQuickSlots(Settings* settings);
     static void saveQuickSlots(Settings* settings, const std::array<std::string, kCustomSlotCount>& slots);
 };

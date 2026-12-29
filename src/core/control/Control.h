@@ -432,6 +432,15 @@ public:
     std::string getActivePdfThemeId() const;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> getQuickPdfThemeSlots() const;
     void setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId);
+    void restoreQuickPdfThemeSlots();
+
+    /// Change a color of a theme. A theme that is in use changes at once.
+    void setThemeColor(const std::string& themeId, zournal::themes::ThemeColor which, Color color);
+    /// Restore one color of a theme, or all of them
+    void restoreThemeColors(const std::string& themeId,
+                            std::optional<zournal::themes::ThemeColor> which = std::nullopt);
+    void showThemeColorDialog(const std::string& themeId, zournal::themes::ThemeColor which,
+                              std::function<void()> closed = {});
     void swapQuickPdfThemeSlots(size_t slotA, size_t slotB);
 
     // Zournal++ Draw Shape auto-revert after finishing a one-shot shape
@@ -650,7 +659,12 @@ private:
     std::string activePdfThemeId;
     unsigned int themeChoiceCount = 0;
     zournal::themes::InkSlotColors inkSlotColors = zournal::themes::DEFAULT_INK_SLOT_COLORS;
-    bool inkSlotDialogOpen = false;
+    /// Let the user choose a color, or go back to the default one
+    void showColorDialog(const std::string& title, Color current, std::function<void(Color)> choose,
+                         std::function<void()> restore, std::function<void()> closed = {});
+    void themeColorsChanged(const std::string& themeId);
+
+    bool colorDialogOpen = false;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> quickPdfThemeSlots = {
             "catppuccin-latte", "firefox-sepia", "dracula", "catppuccin-mocha", "bw-inverted"};
 

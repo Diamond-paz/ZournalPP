@@ -5,6 +5,7 @@
 #include <mutex>
 
 #include "control/settings/Settings.h"
+#include "util/i18n.h"
 
 namespace zournal::themes {
 
@@ -34,7 +35,7 @@ Color ScreenRenderTheme::adaptInkColor(Color c, bool highlighter) const {
     // The four ink slots -> colors of the theme (preserves alpha)
     if (const auto slot = findInkSlot(c)) {
         Color out = inks[*slot];
-        if (highlighter && !isDark && *slot == INK_YELLOW) {
+        if (highlighter && !isDark && !hasOwnYellow && *slot == INK_YELLOW) {
             // A yellow that is readable as a pen on light paper is too dark to mark text
             out = DEFAULT_INK_SLOT_COLORS[INK_YELLOW];
         }
@@ -71,7 +72,8 @@ double ScreenRenderTheme::highlighterAlpha(double baseAlpha) const {
     return baseAlpha;
 }
 
-const std::vector<PdfThemeDefinition>& PdfThemeRegistry::allThemes() {
+namespace {
+const std::vector<PdfThemeDefinition>& builtInThemes() {
     static const std::vector<PdfThemeDefinition> kThemes = {
             // Fixed Slot 0 + core themes (subtle LaTeX Workshop PDF Reader-matching dark-tinted surroundBg)
             // Page and ink; window, accent and selection; red, blue and yellow ink
@@ -141,6 +143,172 @@ const std::vector<PdfThemeDefinition>& PdfThemeRegistry::allThemes() {
     return kThemes;
 }
 
+constexpr const char* COLORS_ELEMENT = "zournalThemeColors";
+constexpr const char* FIXED_THEME = "original-white";
+
+/// The themes with the changes of the user
+std::vector<PdfThemeDefinition>& themes() {
+    static std::vector<PdfThemeDefinition> list = builtInThemes();
+    return list;
+}
+
+Color& colorOf(PdfThemeDefinition& theme, ThemeColor which) {
+    switch (which) {
+        case ThemeColor::INK:
+            return theme.fg;
+        case ThemeColor::RED:
+            return theme.red;
+        case ThemeColor::BLUE:
+            return theme.blue;
+        case ThemeColor::YELLOW:
+            return theme.yellow;
+        case ThemeColor::WINDOW:
+            return theme.surroundBg;
+        case ThemeColor::BORDER:
+            return theme.borderColor;
+        case ThemeColor::SELECTION:
+            return theme.selectionColor;
+        default:
+            return theme.bg;
+    }
+}
+
+const char* attributeName(ThemeColor which) {
+    switch (which) {
+        case ThemeColor::INK:
+            return "ink";
+        case ThemeColor::RED:
+            return "red";
+        case ThemeColor::BLUE:
+            return "blue";
+        case ThemeColor::YELLOW:
+            return "yellow";
+        case ThemeColor::WINDOW:
+            return "window";
+        case ThemeColor::BORDER:
+            return "border";
+        case ThemeColor::SELECTION:
+            return "selection";
+        default:
+            return "page";
+    }
+}
+
+const PdfThemeDefinition* findBuiltIn(const std::string& id) {
+    const auto& list = builtInThemes();
+    auto it = std::find_if(list.begin(), list.end(), [&](const auto& t) { return t.id == id; });
+    return it != list.end() ? &*it : nullptr;
+}
+
+/// Build the theme again from its original and the changes in the settings
+void updateTheme(Settings* settings, const std::string& id) {
+    const auto* original = findBuiltIn(id);
+    if (!original) {
+        return;
+    }
+    PdfThemeDefinition theme = *original;
+    auto& all = settings->getCustomElement(COLORS_ELEMENT).children();
+    if (auto it = all.find(id); it != all.end() && id != FIXED_THEME) {
+        for (int i = 0; i < static_cast<int>(ThemeColor::COUNT); ++i) {
+            const auto which = static_cast<ThemeColor>(i);
+            if (int hex = 0; it->second.getInt(attributeName(which), hex)) {
+                colorOf(theme, which) = rgb(static_cast<uint32_t>(hex) & 0xFFFFFFU);
+            }
+        }
+        if (theme.bg != original->bg) {
+            theme.isDark = 0.2126 * theme.bg.red + 0.7152 * theme.bg.green + 0.0722 * theme.bg.blue < 128;
+        }
+    }
+    for (auto& t: themes()) {
+        if (t.id == id) {
+            t = theme;
+        }
+    }
+}
+}  // namespace
+
+const char* getThemeColorName(ThemeColor which) {
+    switch (which) {
+        case ThemeColor::INK:
+            return _("Text and black ink");
+        case ThemeColor::RED:
+            return _("Red ink");
+        case ThemeColor::BLUE:
+            return _("Blue ink");
+        case ThemeColor::YELLOW:
+            return _("Yellow ink");
+        case ThemeColor::WINDOW:
+            return _("Window behind the pages");
+        case ThemeColor::BORDER:
+            return _("Border of the page");
+        case ThemeColor::SELECTION:
+            return _("Selection");
+        default:
+            return _("Page");
+    }
+}
+
+Color getThemeColor(const PdfThemeDefinition& theme, ThemeColor which) {
+    return colorOf(const_cast<PdfThemeDefinition&>(theme), which);
+}
+
+const std::vector<PdfThemeDefinition>& PdfThemeRegistry::allThemes() { return themes(); }
+
+void PdfThemeRegistry::loadCustomColors(Settings* settings) {
+    for (const auto& t: builtInThemes()) {
+        updateTheme(settings, t.id);
+    }
+}
+
+void PdfThemeRegistry::setCustomColor(Settings* settings, const std::string& themeId, ThemeColor which, Color color) {
+    const auto* original = findBuiltIn(themeId);
+    if (!original || themeId == FIXED_THEME) {
+        return;
+    }
+    if (getThemeColor(*original, which) == color) {
+        restoreColor(settings, themeId, which);
+        return;
+    }
+    settings->getCustomElement(COLORS_ELEMENT)
+            .child(themeId)
+            .setIntHex(attributeName(which), static_cast<int>(uint32_t(color) & 0xFFFFFFU));
+    settings->customSettingsChanged();
+    updateTheme(settings, themeId);
+}
+
+void PdfThemeRegistry::restoreColor(Settings* settings, const std::string& themeId, ThemeColor which) {
+    auto& all = settings->getCustomElement(COLORS_ELEMENT).children();
+    if (auto it = all.find(themeId); it != all.end()) {
+        it->second.attributes().erase(attributeName(which));
+        if (it->second.attributes().empty()) {
+            all.erase(it);
+        }
+        settings->customSettingsChanged();
+        updateTheme(settings, themeId);
+    }
+}
+
+void PdfThemeRegistry::restoreColors(Settings* settings, const std::string& themeId) {
+    if (settings->getCustomElement(COLORS_ELEMENT).children().erase(themeId) > 0) {
+        settings->customSettingsChanged();
+        updateTheme(settings, themeId);
+    }
+}
+
+bool PdfThemeRegistry::hasCustomColors(const std::string& themeId) {
+    const auto* original = findBuiltIn(themeId);
+    if (!original) {
+        return false;
+    }
+    const auto& theme = findById(themeId);
+    for (int i = 0; i < static_cast<int>(ThemeColor::COUNT); ++i) {
+        if (getThemeColor(theme, static_cast<ThemeColor>(i)) != getThemeColor(*original, static_cast<ThemeColor>(i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 const PdfThemeDefinition& PdfThemeRegistry::findById(const std::string& id) {
     const auto& list = allThemes();
     for (const auto& t: list) {
@@ -158,6 +326,9 @@ ScreenRenderTheme PdfThemeRegistry::makeScreenTheme(const PdfThemeDefinition& de
     st.bg = def.bg;
     st.fg = def.fg;
     st.inks = {def.fg, def.red, def.blue, def.yellow};
+    if (const auto* original = findBuiltIn(def.id)) {
+        st.hasOwnYellow = original->yellow != def.yellow;
+    }
     // Note: Xournal++ Recolor(light, dark) maps white -> light (1st param) and black -> dark (2nd param).
     st.recolor = Recolor(toColorU8(def.bg), toColorU8(def.fg));
     return st;
@@ -177,11 +348,13 @@ namespace {
 constexpr int kSlotsVersion = 2;
 }
 
+std::array<std::string, PdfThemeRegistry::kCustomSlotCount> PdfThemeRegistry::defaultQuickSlots() {
+    // Ordered lightest -> darkest (Slot 0 is fixed Original White)
+    return {"catppuccin-latte", "firefox-sepia", "dracula", "catppuccin-mocha", "bw-inverted"};
+}
+
 std::array<std::string, PdfThemeRegistry::kCustomSlotCount> PdfThemeRegistry::loadQuickSlots(Settings* settings) {
-    // Default slots ordered lightest -> darkest (Slot 0 is fixed Original White)
-    std::array<std::string, kCustomSlotCount> slots = {
-            "catppuccin-latte", "firefox-sepia", "dracula", "catppuccin-mocha", "bw-inverted",
-    };
+    auto slots = defaultQuickSlots();
     if (!settings) {
         return slots;
     }

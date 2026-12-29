@@ -138,6 +138,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
     auto name = Util::getConfigFile(SETTINGS_XML_FILE);
     this->settings = new Settings(std::move(name));
     this->settings->load();
+    zournal::themes::PdfThemeRegistry::loadCustomColors(this->settings);
     this->quickPdfThemeSlots = zournal::themes::PdfThemeRegistry::loadQuickSlots(this->settings);
     this->activePdfThemeId = this->quickPdfThemeSlots[zournal::themes::PdfThemeRegistry::kStartupSlot];
     {
@@ -2248,33 +2249,53 @@ void Control::cycleInkSlots() {
 }
 
 void Control::showInkSlotDialog(size_t slot) {
-    if (this->inkSlotDialogOpen) {
-        return;
-    }
-    this->inkSlotDialogOpen = true;
-    constexpr int RESPONSE_RESTORE = 1;
-    const std::string title = FS(_F("Customize {1}") % zournal::themes::getInkSlotName(slot));
-    auto* dlg = gtk_color_chooser_dialog_new(title.c_str(), GTK_WINDOW(this->win->getWindow()));
-    gtk_dialog_add_button(GTK_DIALOG(dlg), _("Restore Default"), RESPONSE_RESTORE);
     // Start with the color that is visible now. The theme may show another one than the document has.
     const Color shown =
             zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(this->inkSlotColors.at(slot));
-    const GdkRGBA c = Util::argb_to_GdkRGBA(shown);
+    showColorDialog(
+            FS(_F("Customize {1}") % zournal::themes::getInkSlotName(slot)), shown,
+            [this, slot](Color c) { setInkSlotColor(slot, c); }, [this, slot] { resetInkSlotColor(slot); });
+}
+
+void Control::showThemeColorDialog(const std::string& themeId, zournal::themes::ThemeColor which,
+                                   std::function<void()> closed) {
+    const auto& theme = zournal::themes::PdfThemeRegistry::findById(themeId);
+    showColorDialog(
+            theme.name + ": " + zournal::themes::getThemeColorName(which),
+            zournal::themes::getThemeColor(theme, which),
+            [this, themeId, which](Color c) { setThemeColor(themeId, which, c); },
+            [this, themeId, which] { restoreThemeColors(themeId, which); }, std::move(closed));
+}
+
+void Control::showColorDialog(const std::string& title, Color current, std::function<void(Color)> choose,
+                              std::function<void()> restore, std::function<void()> closed) {
+    if (this->colorDialogOpen) {
+        return;
+    }
+    this->colorDialogOpen = true;
+    constexpr int RESPONSE_RESTORE = 1;
+    auto* dlg = gtk_color_chooser_dialog_new(title.c_str(), GTK_WINDOW(this->win->getWindow()));
+    gtk_dialog_add_button(GTK_DIALOG(dlg), _("Restore Default"), RESPONSE_RESTORE);
+    const GdkRGBA c = Util::argb_to_GdkRGBA(current);
     gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(dlg), &c);
     gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(dlg), false);
 
     auto popup = xoj::popup::PopupWindowWrapper<XojMsgBox>(
             GTK_DIALOG(dlg),
-            [this, dlg, slot, shown](int response) {
-                this->inkSlotDialogOpen = false;
+            [this, dlg, current, choose = std::move(choose), restore = std::move(restore),
+             closed = std::move(closed)](int response) {
+                this->colorDialogOpen = false;
                 if (response == RESPONSE_RESTORE) {
-                    resetInkSlotColor(slot);
+                    restore();
                 } else if (response == GTK_RESPONSE_OK) {
                     GdkRGBA c;
                     gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(dlg), &c);
-                    if (const Color chosen = Util::GdkRGBA_to_rgb(c); chosen != shown) {
-                        setInkSlotColor(slot, chosen);
+                    if (const Color chosen = Util::GdkRGBA_to_rgb(c); chosen != current) {
+                        choose(chosen);
                     }
+                }
+                if (closed) {
+                    closed();
                 }
             },
             XojMsgBox::IMMEDIATE);  // We need IMMEDIATE so accessing GTK_COLOR_CHOOSER(dlg) is not UB
@@ -3102,6 +3123,35 @@ void Control::setQuickPdfThemeSlot(size_t slotIndex, const std::string& themeId)
     this->quickPdfThemeSlots[slotIndex] = zournal::themes::PdfThemeRegistry::findById(themeId).id;
     zournal::themes::PdfThemeRegistry::saveQuickSlots(this->settings, this->quickPdfThemeSlots);
     Util::execInUiThread([ctrl = this]() { ThemeSwitcherItem::refreshAllWidgets(ctrl); });
+}
+
+void Control::restoreQuickPdfThemeSlots() {
+    this->quickPdfThemeSlots = zournal::themes::PdfThemeRegistry::defaultQuickSlots();
+    zournal::themes::PdfThemeRegistry::saveQuickSlots(this->settings, this->quickPdfThemeSlots);
+    ThemeSwitcherItem::refreshAllWidgets(this);
+}
+
+void Control::setThemeColor(const std::string& themeId, zournal::themes::ThemeColor which, Color color) {
+    zournal::themes::PdfThemeRegistry::setCustomColor(this->settings, themeId, which, color);
+    themeColorsChanged(themeId);
+}
+
+void Control::restoreThemeColors(const std::string& themeId, std::optional<zournal::themes::ThemeColor> which) {
+    using zournal::themes::PdfThemeRegistry;
+    if (which) {
+        PdfThemeRegistry::restoreColor(this->settings, themeId, *which);
+    } else {
+        PdfThemeRegistry::restoreColors(this->settings, themeId);
+    }
+    themeColorsChanged(themeId);
+}
+
+void Control::themeColorsChanged(const std::string& themeId) {
+    if (themeId == this->activePdfThemeId) {
+        applyPdfTheme(themeId, false);
+    } else {
+        ThemeSwitcherItem::refreshAllWidgets(this);
+    }
 }
 
 void Control::swapQuickPdfThemeSlots(size_t slotA, size_t slotB) {
