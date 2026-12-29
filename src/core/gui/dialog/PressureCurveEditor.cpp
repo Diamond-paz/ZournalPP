@@ -10,9 +10,11 @@
 namespace zournal {
 
 namespace {
-constexpr int WIDTH = 360;
-constexpr int HEIGHT = 250;
-constexpr double MARGIN = 14;
+constexpr int WIDTH = 400;
+constexpr int HEIGHT = 300;
+constexpr double MARGIN = 14;         ///< To the right and at the top
+constexpr double MARGIN_LEFT = 62;    ///< With the numbers and the title of the axis
+constexpr double MARGIN_BOTTOM = 40;  ///< The same
 constexpr double GRAB_DISTANCE = 26;
 constexpr double PI = 3.14159265358979323846;
 }  // namespace
@@ -21,9 +23,9 @@ PressureCurveEditor::PressureCurveEditor(std::function<void(const PressureCurve&
         changed_(std::move(changed)) {
     box_.reset(gtk_box_new(GTK_ORIENTATION_VERTICAL, 4), xoj::util::refsink);
 
-    GtkWidget* hint = gtk_label_new("Drag the points: pen pressure to the right, line width upwards (the dashed line is the "
-                                    "brush size). Raise the left points to make light strokes thicker. Press with the pen "
-                                    "on the diagram to see its pressure.");
+    GtkWidget* hint = gtk_label_new("Drag the three points: the pressure of the pen to the right, the width of the line "
+                                    "upwards. 100 % is the size of the brush. Raise the point in the middle to make light "
+                                    "strokes thicker. Press with the pen on the diagram to see its pressure.");
     gtk_label_set_line_wrap(GTK_LABEL(hint), TRUE);
     gtk_label_set_xalign(GTK_LABEL(hint), 0);
     gtk_label_set_max_width_chars(GTK_LABEL(hint), 50);
@@ -37,6 +39,17 @@ PressureCurveEditor::PressureCurveEditor(std::function<void(const PressureCurve&
     gtk_widget_add_events(area_, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
                                          GDK_LEAVE_NOTIFY_MASK | GDK_KEY_PRESS_MASK);
     gtk_box_append(GTK_BOX(box_.get()), area_);
+
+    cbWide_ = gtk_check_button_new_with_label(
+            ("Allow lines thicker than the brush, up to " + std::to_string(MAX_PRESSURE_CURVE_WIDTH) + " %").c_str());
+    gtk_widget_set_name(cbWide_, "zournal-pressure-wide");
+    gtk_widget_set_tooltip_text(cbWide_, "Makes room for it at the top of the diagram. Without it, a line is never wider than "
+                                         "the size of the brush.");
+    gtk_box_append(GTK_BOX(box_.get()), cbWide_);
+    g_signal_connect(cbWide_, "toggled", G_CALLBACK(+[](GtkToggleButton* btn, gpointer d) {
+                         static_cast<PressureCurveEditor*>(d)->showWideLines(gtk_toggle_button_get_active(btn));
+                     }),
+                     this);
 
     values_ = gtk_label_new(nullptr);
     gtk_label_set_xalign(GTK_LABEL(values_), 0);
@@ -60,12 +73,36 @@ PressureCurveEditor::PressureCurveEditor(std::function<void(const PressureCurve&
     showValues();
 }
 
-PressureCurveEditor::~PressureCurveEditor() { g_signal_handlers_disconnect_by_data(area_, this); }
+PressureCurveEditor::~PressureCurveEditor() {
+    g_signal_handlers_disconnect_by_data(area_, this);
+    g_signal_handlers_disconnect_by_data(cbWide_, this);
+}
 
 void PressureCurveEditor::setCurve(const PressureCurve& curve) {
     curve_ = curve;
     dragging_ = false;
+    wide_ = std::any_of(curve.begin(), curve.end(), [](const auto& p) { return p.line > BRUSH_PRESSURE_CURVE_WIDTH; });
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(cbWide_), wide_);
     showValues();
+}
+
+int PressureCurveEditor::getTop() const { return wide_ ? MAX_PRESSURE_CURVE_WIDTH : BRUSH_PRESSURE_CURVE_WIDTH; }
+
+void PressureCurveEditor::showWideLines(bool wide) {
+    if (wide == wide_) {
+        return;  // The button follows a curve that was set
+    }
+    wide_ = wide;
+    PressureCurve curve = curve_;
+    for (auto& point: curve) {
+        point.line = std::min(point.line, getTop());
+    }
+    const bool lowered = curve != curve_;
+    curve_ = curve;
+    showValues();
+    if (lowered) {
+        changed_(curve_);
+    }
 }
 
 void PressureCurveEditor::showValues() {
@@ -78,15 +115,17 @@ void PressureCurveEditor::showValues() {
     gtk_widget_queue_draw(area_);
 }
 
-double PressureCurveEditor::toX(double pen) const { return MARGIN + pen / 100.0 * (WIDTH - 2 * MARGIN); }
+double PressureCurveEditor::toX(double pen) const {
+    return MARGIN_LEFT + pen / 100.0 * (WIDTH - MARGIN_LEFT - MARGIN);
+}
 
 double PressureCurveEditor::toY(double line) const {
-    return HEIGHT - MARGIN - line / MAX_PRESSURE_CURVE_WIDTH * (HEIGHT - 2 * MARGIN);
+    return HEIGHT - MARGIN_BOTTOM - line / getTop() * (HEIGHT - MARGIN_BOTTOM - MARGIN);
 }
 
 void PressureCurveEditor::movePoint(size_t index, int pen, int line) {
     PressureCurve curve = curve_;
-    curve[index] = {pen, line};
+    curve[index] = {pen, std::min(line, getTop())};
     if (index == 0) {
         curve[index].pen = 0;
     } else if (index == curve.size() - 1) {
@@ -140,9 +179,8 @@ bool PressureCurveEditor::onPointer(GdkEvent* event) {
         }
         case GDK_MOTION_NOTIFY:
             if (dragging_) {
-                movePoint(selected_, static_cast<int>(std::lround((x - MARGIN) / (WIDTH - 2 * MARGIN) * 100)),
-                          static_cast<int>(std::lround((HEIGHT - MARGIN - y) / (HEIGHT - 2 * MARGIN) *
-                                                       MAX_PRESSURE_CURVE_WIDTH)));
+                movePoint(selected_, static_cast<int>(std::lround((x - toX(0)) / (toX(100) - toX(0)) * 100)),
+                          static_cast<int>(std::lround((toY(0) - y) / (toY(0) - toY(100)) * 100)));
             }
             return true;
         case GDK_BUTTON_RELEASE:
@@ -184,23 +222,54 @@ void PressureCurveEditor::draw(cairo_t* cr) const {
         cairo_stroke(cr);
     };
 
+    auto text = [&](const std::string& s, double x, double y, double alignX, bool upwards = false) {
+        cairo_text_extents_t extents;
+        cairo_text_extents(cr, s.c_str(), &extents);
+        cairo_save(cr);
+        cairo_translate(cr, x, y);
+        if (upwards) {
+            cairo_rotate(cr, -PI / 2);
+        }
+        cairo_move_to(cr, -alignX * extents.width - extents.x_bearing, 0);
+        cairo_show_text(cr, s.c_str());
+        cairo_restore(cr);
+        cairo_new_path(cr);  // The end of the text would be the start of the next line
+    };
+
+    const int top = getTop();
     color(0.05);
-    cairo_rectangle(cr, toX(0), toY(MAX_PRESSURE_CURVE_WIDTH), toX(100) - toX(0), toY(0) - toY(MAX_PRESSURE_CURVE_WIDTH));
+    cairo_rectangle(cr, toX(0), toY(top), toX(100) - toX(0), toY(0) - toY(top));
     cairo_fill(cr);
     cairo_set_line_width(cr, 1);
     color(0.18);
-    for (int i = 0; i <= 4; ++i) {
-        line(toX(25 * i), toY(0), toX(25 * i), toY(MAX_PRESSURE_CURVE_WIDTH));
+    for (int p = 0; p <= 100; p += 25) {
+        line(toX(p), toY(0), toX(p), toY(top));
     }
-    for (int w = 0; w <= MAX_PRESSURE_CURVE_WIDTH; w += 25) {
+    for (int w = 0; w <= top; w += 25) {
         line(toX(0), toY(w), toX(100), toY(w));
     }
-    // The size of the brush
-    const double dashes[] = {6, 4};
-    cairo_set_dash(cr, dashes, 2, 0);
-    color(0.6);
-    line(toX(0), toY(100), toX(100), toY(100));
-    cairo_set_dash(cr, nullptr, 0, 0);
+
+    cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr, 11);
+    color(0.75);
+    for (int p = 0; p <= 100; p += 50) {
+        text(std::to_string(p) + " %", toX(p), toY(0) + 15, p == 100 ? 1 : .5);
+    }
+    for (int w = 0; w <= top; w += 50) {
+        text(std::to_string(w) + " %", toX(0) - 6, toY(w) + 4, 1);
+    }
+    color(0.9);
+    text("Pen pressure", toX(50), HEIGHT - 6, .5);
+    text("Line width (100 % = brush size)", 13, toY(top / 2.0), .5, true);
+
+    if (wide_) {
+        // The size of the brush
+        const double dashes[] = {6, 4};
+        cairo_set_dash(cr, dashes, 2, 0);
+        color(0.6);
+        line(toX(0), toY(BRUSH_PRESSURE_CURVE_WIDTH), toX(100), toY(BRUSH_PRESSURE_CURVE_WIDTH));
+        cairo_set_dash(cr, nullptr, 0, 0);
+    }
 
     cairo_set_source_rgb(cr, 0.21, 0.52, 0.89);
     cairo_set_line_width(cr, 2.5);

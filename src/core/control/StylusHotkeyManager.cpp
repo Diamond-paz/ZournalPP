@@ -378,12 +378,11 @@ void StylusHotkeyManager::load() {
             }
             gsize nValues = 0;
             if (gint* values = g_key_file_get_integer_list(kf, groups[i], "curve", &nValues, nullptr)) {
-                if (nValues == 2 * pressure.curve.size()) {
-                    for (size_t p = 0; p < pressure.curve.size(); ++p) {
-                        pressure.curve[p] = {values[2 * p], values[2 * p + 1]};
-                    }
-                    pressure.curve = cleanPressureCurve(pressure.curve);
+                std::vector<PressurePoint> points;
+                for (gsize p = 0; p + 1 < nValues && points.size() < 5; p += 2) {
+                    points.push_back({values[p], values[p + 1]});
                 }
+                pressure.curve = simplifyPressureCurve(points);  // Earlier versions had five points
                 g_free(values);
             }
             penPressures_[gName.substr(std::string(kTabletGroupPrefix).size())] = pressure;

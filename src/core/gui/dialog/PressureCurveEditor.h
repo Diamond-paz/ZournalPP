@@ -1,7 +1,10 @@
 /*
  * Zournal++ (Xournal++ fork)
  *
- * Shows a pressure curve with five points that can be dragged
+ * Shows a pressure curve with three points that can be dragged
+ *
+ * The diagram ends at the size of the brush, which is where the standard curve ends. Lines may also become thicker than the
+ * brush, up to MAX_PRESSURE_CURVE_WIDTH. Few people need that, so the diagram only has room for it on request.
  *
  * @license GNU GPLv2 or later
  */
@@ -38,13 +41,19 @@ private:
     void movePoint(size_t index, int pen, int line);
     void showValues();
 
-    /// Position of a value in the drawing area, and back
+    /// The diagram goes up to the size of the brush, or beyond it
+    void showWideLines(bool wide);
+    int getTop() const;
+
+    /// Position of a value in the drawing area
     double toX(double pen) const;
     double toY(double line) const;
 
     xoj::util::WidgetSPtr box_;
     GtkWidget* area_ = nullptr;
     GtkWidget* values_ = nullptr;
+    GtkWidget* cbWide_ = nullptr;
+    bool wide_ = false;
     PressureCurve curve_ = STRAIGHT_PRESSURE_CURVE;
     std::function<void(const PressureCurve&)> changed_;
     size_t selected_ = 1;

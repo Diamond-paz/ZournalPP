@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <deque>
 #include <map>
@@ -57,20 +58,24 @@ std::string findNumber(const std::string& path, const std::string& name) {
 
 }  // namespace
 
-double evaluatePressureCurve(const PressureCurve& curve, double pressure) {
-    constexpr size_t N = std::tuple_size_v<PressureCurve>;
+namespace {
+
+/// @param curve 2 to MAX_POINTS points
+double evaluateCurve(std::span<const PressurePoint> curve, double pressure) {
+    constexpr size_t MAX_POINTS = 5;
+    const size_t N = std::min(curve.size(), MAX_POINTS);
     const double x = std::clamp(pressure, 0.0, 1.0) * 100;
 
     // Cubic between the points, with slopes that keep it between their values (Fritsch and Carlson)
-    std::array<double, N - 1> width{};
-    std::array<double, N - 1> slope{};
+    std::array<double, MAX_POINTS - 1> width{};
+    std::array<double, MAX_POINTS - 1> slope{};
     for (size_t i = 0; i + 1 < N; ++i) {
         width[i] = std::max(1, curve[i + 1].pen - curve[i].pen);
         slope[i] = (curve[i + 1].line - curve[i].line) / width[i];
     }
-    std::array<double, N> tangent{};
-    tangent.front() = slope.front();
-    tangent.back() = slope.back();
+    std::array<double, MAX_POINTS> tangent{};
+    tangent[0] = slope[0];
+    tangent[N - 1] = slope[N - 2];
     for (size_t i = 1; i + 1 < N; ++i) {
         if (slope[i - 1] * slope[i] > 0) {
             const double a = 2 * width[i] + width[i - 1];
@@ -88,6 +93,33 @@ double evaluatePressureCurve(const PressureCurve& curve, double pressure) {
     return ((1 + 2 * t) * u * u * curve[i].line + t * u * u * width[i] * tangent[i] +
             t * t * (3 - 2 * t) * curve[i + 1].line - t * t * u * width[i] * tangent[i + 1]) /
            100;
+}
+
+}  // namespace
+
+double evaluatePressureCurve(const PressureCurve& curve, double pressure) { return evaluateCurve(curve, pressure); }
+
+PressureCurve simplifyPressureCurve(std::span<const PressurePoint> points) {
+    if (points.size() < std::tuple_size_v<PressureCurve>) {
+        return STRAIGHT_PRESSURE_CURVE;
+    }
+    // Keep the ends, and of the points in between the one that changes the curve least
+    PressureCurve best = STRAIGHT_PRESSURE_CURVE;
+    double bestError = -1;
+    for (size_t middle = 1; middle + 1 < points.size(); ++middle) {
+        const PressureCurve curve = cleanPressureCurve({points.front(), points[middle], points.back()});
+        double error = 0;
+        for (int pen = 0; pen <= 100; pen += 5) {
+            error = std::max(error, std::abs(evaluateCurve(curve, pen / 100.0) - evaluateCurve(points, pen / 100.0)));
+        }
+        // Of two that are equally good, the one in the middle
+        if (bestError < 0 || error < bestError - 1e-6 ||
+            (error < bestError + 1e-6 && std::abs(curve[1].pen - 50) < std::abs(best[1].pen - 50))) {
+            best = curve;
+            bestError = error;
+        }
+    }
+    return best;
 }
 
 PressureCurve cleanPressureCurve(PressureCurve curve) {

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <array>
+#include <span>
 #include <string>
 
 #include <glib.h>  // for guint32
@@ -23,8 +24,11 @@ struct PressurePoint {
 };
 
 /// From the lightest to the strongest pressure. The first point belongs to 0 %, the last one to 100 %.
-using PressureCurve = std::array<PressurePoint, 5>;
-constexpr PressureCurve STRAIGHT_PRESSURE_CURVE = {{{0, 0}, {25, 25}, {50, 50}, {75, 75}, {100, 100}}};
+using PressureCurve = std::array<PressurePoint, 3>;
+constexpr PressureCurve STRAIGHT_PRESSURE_CURVE = {{{0, 0}, {50, 50}, {100, 100}}};
+/// The line width that is the size of the brush. This is as wide as a line gets without a curve, at full pressure.
+constexpr int BRUSH_PRESSURE_CURVE_WIDTH = 100;
+/// A curve may go beyond the size of the brush: the pressure is a factor for the line width, and it may be above 1
 constexpr int MAX_PRESSURE_CURVE_WIDTH = 150;
 constexpr int MIN_PRESSURE_CURVE_STEP = 2;  ///< Between two points
 
@@ -32,6 +36,8 @@ constexpr int MIN_PRESSURE_CURVE_STEP = 2;  ///< Between two points
 double evaluatePressureCurve(const PressureCurve& curve, double pressure);
 /// Bring points into order and into their limits, e.g. those of a file that was edited
 PressureCurve cleanPressureCurve(PressureCurve curve);
+/// The curve that comes closest to one with more points. Earlier versions had five.
+PressureCurve simplifyPressureCurve(std::span<const PressurePoint> points);
 
 /**
  * How the pressure of a pen becomes line width. The default leaves it as it is.
