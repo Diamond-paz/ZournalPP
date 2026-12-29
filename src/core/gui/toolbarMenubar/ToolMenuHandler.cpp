@@ -182,7 +182,8 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                         break;
                     }
                 }
-                if (!found) {
+                // SELECT_DRAW was a tool of its own for a short time and is SELECT_REGION now
+                if (!found && name != "SELECT_DRAW") {
                     g_warning("Toolbar item \"%s\" not found!", name.c_str());
                 }
             }
@@ -446,8 +447,6 @@ void ToolMenuHandler::initToolItems() {
     emplaceCustomItemTgl("RULER", Cat::TOOLS, Action::TOOL_DRAW_LINE, "draw-line", _("Draw Line"));
     emplaceCustomItemTgl("DRAW_SPLINE", Cat::TOOLS, Action::TOOL_DRAW_SPLINE, "draw-spline", _("Draw Spline"));
 
-    emplaceCustomItemWithTarget("SELECT_DRAW", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_DRAW, "select-draw",
-                                _("Draw Select"));
     emplaceCustomItemWithTarget("SELECT_REGION", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_REGION,
                                 "select-lasso", _("Select Region"));
     emplaceCustomItemWithTarget("SELECT_RECTANGLE", Cat::SELECTION, Action::SELECT_TOOL, TOOL_SELECT_RECT,

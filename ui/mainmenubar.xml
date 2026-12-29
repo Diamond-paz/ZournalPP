@@ -604,11 +604,6 @@
    </section>
    <section>
     <item>
-     <attribute name="label" translatable="yes">Draw Select</attribute>
-     <attribute name="action">win.select-tool</attribute>
-     <attribute name="target" type="t">25</attribute> <!-- TOOL_SELECT_DRAW -->
-    </item>
-    <item>
      <attribute name="label" translatable="yes">Select Rectangle</attribute>
      <attribute name="action">win.select-tool</attribute>
      <attribute name="target" type="t">6</attribute> <!-- TOOL_SELECT_RECT -->

@@ -91,9 +91,6 @@ void ToolHandler::initTools() {
     tools[TOOL_SELECT_OBJECT - TOOL_PEN] =
             std::make_unique<Tool>("selectObject", TOOL_SELECT_OBJECT, Colors::black, std::nullopt);
 
-    tools[TOOL_SELECT_DRAW - TOOL_PEN] =
-            std::make_unique<Tool>("selectDraw", TOOL_SELECT_DRAW, Colors::black, std::nullopt);
-
     tools[TOOL_VERTICAL_SPACE - TOOL_PEN] =
             std::make_unique<Tool>("verticalSpace", TOOL_VERTICAL_SPACE, Colors::black, std::nullopt);
 

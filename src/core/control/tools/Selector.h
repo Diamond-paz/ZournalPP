@@ -106,7 +106,7 @@ public:
 };
 
 /**
- * Draw Select: a dotted line around the elements. The selection is complete when the pointer is released, or as soon as the
+ * Select Region: a dotted line around the elements. The selection is complete when the pointer is released, or as soon as the
  * line comes back to its start.
  */
 class DrawSelector: public LassoSelector {

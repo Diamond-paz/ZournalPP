@@ -339,13 +339,9 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
                         "the selection has already been created by a stylus button press while the stylus was "
                         "hovering!");
             }
-        } else if (h->getToolType() == TOOL_SELECT_REGION || h->getToolType() == TOOL_SELECT_DRAW) {
+        } else if (h->getToolType() == TOOL_SELECT_REGION) {
             if (!selector) {
-                if (h->getToolType() == TOOL_SELECT_DRAW) {
-                    this->selector = std::make_unique<DrawSelector>(x, y, zoom);
-                } else {
-                    this->selector = std::make_unique<LassoSelector>(x, y);
-                }
+                this->selector = std::make_unique<DrawSelector>(x, y, zoom);
                 this->overlayViews.emplace_back(std::make_unique<xoj::view::SelectorView>(
                         this->selector.get(), this, this->settings->getSelectionColor()));
             } else {

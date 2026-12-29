@@ -11,7 +11,6 @@ static std::vector<ComboToolButton::Entry> makeEntries(IconNameHelper& icons, bo
     using Entry = ComboToolButton::Entry;
     std::vector<Entry> res = {Entry(_("Select Rectangle"), icons.iconName("select-rect"), TOOL_SELECT_RECT),
                               Entry(_("Select Region"), icons.iconName("select-lasso"), TOOL_SELECT_REGION),
-                              Entry(_("Draw Select"), icons.iconName("select-draw"), TOOL_SELECT_DRAW),
                               Entry(_("Select Multi-Layer Rectangle"), icons.iconName("select-multilayer-rect"),
                                     TOOL_SELECT_MULTILAYER_RECT),
                               Entry(_("Select Multi-Layer Region"), icons.iconName("select-multilayer-lasso"),

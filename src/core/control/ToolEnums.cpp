@@ -25,12 +25,11 @@ auto drawingTypeFromString(const std::string& type) -> DrawingType {
 
 auto isSelectToolType(ToolType type) -> bool {
     return type == TOOL_SELECT_RECT || type == TOOL_SELECT_REGION || type == TOOL_SELECT_MULTILAYER_RECT ||
-           type == TOOL_SELECT_MULTILAYER_REGION || type == TOOL_SELECT_OBJECT || type == TOOL_SELECT_DRAW;
+           type == TOOL_SELECT_MULTILAYER_REGION || type == TOOL_SELECT_OBJECT;
 }
 
 auto isSelectToolTypeSingleLayer(ToolType type) -> bool {
-    return type == TOOL_SELECT_RECT || type == TOOL_SELECT_REGION || type == TOOL_SELECT_OBJECT ||
-           type == TOOL_SELECT_DRAW;
+    return type == TOOL_SELECT_RECT || type == TOOL_SELECT_REGION || type == TOOL_SELECT_OBJECT;
 }
 
 auto requiresClearedSelection(ToolType type) -> bool {
@@ -52,6 +51,10 @@ auto toolTypeFromString(const std::string& type) -> ToolType {
     // recognize previous spelling of Ellipse, V1.1.0+dev (Jan 2021) and earlier
     if (type == "drawCircle") {
         return TOOL_DRAW_ELLIPSE;
+    }
+    // was a tool of its own for a short time, Dec 2026
+    if (type == "selectDraw") {
+        return TOOL_SELECT_REGION;
     }
     return TOOL_NONE;
 }
@@ -132,7 +135,6 @@ static constexpr auto makeToolCaps() {
     caps[TOOL_SELECT_PDF_TEXT_RECT - TOOL_PEN] = TOOL_CAP_COLOR;
     caps[TOOL_LASER_POINTER_PEN - TOOL_PEN] = TOOL_CAP_COLOR | TOOL_CAP_SIZE;
     caps[TOOL_LASER_POINTER_HIGHLIGHTER - TOOL_PEN] = TOOL_CAP_COLOR | TOOL_CAP_SIZE;
-    caps[TOOL_SELECT_DRAW - TOOL_PEN] = TOOL_CAP_NONE;
 
     return caps;
 }

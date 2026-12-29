@@ -144,7 +144,7 @@ const char* StylusHotkeyManager::actionLabel(StylusAction a) {
         case StylusAction::TEMP_ERASER_HOLD:
             return "Temporary Eraser (Hold)";
         case StylusAction::TEMP_SELECTION_HOLD:
-            return "Draw Select (Hold)";
+            return "Select Region (Hold)";
         case StylusAction::HAND_HOLD:
             return "Hand / Pan (Hold)";
         case StylusAction::HAND_TOGGLE:
@@ -262,10 +262,7 @@ std::string StylusHotkeyManager::toolAndModeLabel(ToolType tool, DrawingType dra
             base = "Hand";
             break;
         case TOOL_SELECT_REGION:
-            base = "Lasso Select";
-            break;
-        case TOOL_SELECT_DRAW:
-            base = "Draw Select";
+            base = "Select Region";
             break;
         case TOOL_SELECT_RECT:
             base = "Rect Select";
@@ -766,8 +763,8 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
             }
             break;
         case StylusAction::TEMP_SELECTION_HOLD:
-            if (!isRelease && cur != TOOL_SELECT_DRAW) {
-                selectTemporarily(TOOL_SELECT_DRAW);
+            if (!isRelease && cur != TOOL_SELECT_REGION) {
+                selectTemporarily(TOOL_SELECT_REGION);
             }
             break;
         case StylusAction::HAND_HOLD:
@@ -857,7 +854,7 @@ void StylusHotkeyManager::engageHold(LogicalStylusButton btn, bool fromDrag) {
     st.engagedHoldAction = holdAct;
     recordRawEvent(st.rawButton, fromDrag ? "hold-drag" : "hold", "");
     if (st.immediateSelectionStarted && holdAct == StylusAction::TEMP_SELECTION_HOLD) {
-        // Already switched to TOOL_SELECT_DRAW and started lasso immediately on press
+        // Already switched to TOOL_SELECT_REGION and started lasso immediately on press
         if (fromDrag) {
             st.selectionDragStarted = true;
         }
@@ -987,8 +984,8 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
 
     // Button 2 immediate lasso: switch to Selection and start lasso drag right at press coordinates
     if (btn == LogicalStylusButton::BTN2 && getAction(StylusTrigger::BTN2_HOLD) == StylusAction::TEMP_SELECTION_HOLD) {
-        if (control_ && control_->getToolHandler() && control_->getToolHandler()->getToolType() != TOOL_SELECT_DRAW) {
-            selectTemporarily(TOOL_SELECT_DRAW);
+        if (control_ && control_->getToolHandler() && control_->getToolHandler()->getToolType() != TOOL_SELECT_REGION) {
+            selectTemporarily(TOOL_SELECT_REGION);
         }
         st.immediateSelectionStarted = true;
         out.startImmediateSelection = true;
