@@ -8,8 +8,8 @@ This document tracks upcoming polish and deferred enhancements for **Zournal++**
 
 - [ ] **`.xopp` file-association icon:** Decide whether `.xopp` files on Windows should display the new **Zournal++** icon or keep the classic Xournal++ icon.
 - [ ] **Dynamically sized Eraser tool:** Add live dynamic eraser sizing (e.g., pressure-adaptive or drag-resizable eraser radius).
-- [ ] **PDF content selection & copy tool:** Add a dedicated PDF text/region selection & copy tool (distinct from stroke Lasso Select) so underlying PDF formulas or figures can be copied and pasted onto inserted blank/graph pages.
-- [ ] **Full dynamic color remapping across themes:** Dynamically remap every stroke and palette color (beyond adaptive black/white ink) to harmonize cleanly with the active PDF theme.
+- [ ] **PDF content selection & copy tool:** Copy a region of the PDF itself (formulas, figures, text) and paste it onto an inserted page. This is separate from selecting strokes. Copying plain text works already with the **Select PDF Text** tools; what is missing is the region as an image or vector graphic.
+- [ ] **Expandable color sidebar with full theme remapping:** Let the sidebar expand to more colors than the four core slots (black, red, blue, yellow) and remap all of them, and the strokes drawn with them, with the active theme. The four core slots follow the theme already.
 
 ---
 
