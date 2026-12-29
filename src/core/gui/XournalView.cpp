@@ -24,6 +24,7 @@
 #include "control/tools/CursorSelectionType.h"   // for CURSOR_SELECTION_NONE
 #include "control/tools/EditSelection.h"         // for EditSelection
 #include "control/zoom/ZoomControl.h"            // for ZoomControl
+#include "gui/FloatingToolbox.h"
 #include "gui/MainWindow.h"                      // for MainWindow
 #include "gui/PdfFloatingToolbox.h"              // for PdfFloatingToolbox
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
@@ -227,17 +228,28 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
     }
 
     if (keyval == GDK_KEY_Escape) {
-        const bool wasEyeglass = this->eyeglassModeActive;
+        // Whatever is going on ends first. If there is nothing, the window leaves the full screen.
+        auto* input = GTK_XOURNAL(widget)->input;
+        bool used = this->eyeglassModeActive || this->spaceTempHandActive || this->eKeyHeld || input->isBusy();
         if (this->eyeglassModeActive) {
             this->zKeyHeld = false;
             this->setEyeglassMode(false, true);
         }
-        if (auto* input = GTK_XOURNAL(widget)->input) {
-            input->resetAllTransientInputStates();
-        } else {
-            this->resetTransientToolStates();
+        input->resetAllTransientInputStates();
+
+        auto* window = control->getWindow();
+        if (auto* pdfToolbox = window->getPdfToolbox(); pdfToolbox->hasSelection() || !pdfToolbox->isHidden()) {
+            pdfToolbox->userCancelSelection();
+            for (auto&& page: this->viewPages) {
+                page->repaintPage();
+            }
+            used = true;
         }
-        if (wasEyeglass) {
+        if (auto* toolbox = window->getFloatingToolbox(); toolbox->isVisible()) {
+            toolbox->hide();
+            used = true;
+        }
+        if (used) {
             return true;
         }
     }

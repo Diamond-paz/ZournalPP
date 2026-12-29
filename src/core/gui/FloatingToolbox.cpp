@@ -115,6 +115,11 @@ void FloatingToolbox::hide() {
     gtk_widget_hide(this->floatingToolbox);
 }
 
+bool FloatingToolbox::isVisible() const {
+    // Until it is used for the first time, the frame counts as shown but is empty
+    return gtk_widget_is_visible(this->mainWindow->get("floatingvbox"));
+}
+
 
 void FloatingToolbox::flagRecalculateSizeRequired() { this->floatingToolboxState = recalcSize; }
 

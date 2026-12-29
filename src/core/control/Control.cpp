@@ -2258,6 +2258,19 @@ void Control::cycleToolSize() {
     this->actionDB->fireChangeActionState(Action::TOOL_SIZE, next);
 }
 
+bool Control::leaveFullscreen() {
+    if (this->fullViewActive) {
+        this->actionDB->fireChangeActionState(Action::FULL_VIEW, false);
+    } else if (settings->isPresentationMode()) {
+        this->actionDB->fireChangeActionState(Action::PRESENTATION_MODE, false);
+    } else if (settings->isFullscreen()) {
+        this->actionDB->fireChangeActionState(Action::FULLSCREEN, false);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 void Control::showInkSlotDialog(size_t slot) {
     // Start with the color that is visible now. The theme may show another one than the document has.
     const Color shown =

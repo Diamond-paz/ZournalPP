@@ -353,6 +353,8 @@ public:
     void cycleInkSlots();
     /// Give the active tool the next brush size. Each tool has its own.
     void cycleToolSize();
+    /// Leave Full View, presentation mode or the full screen. @return whether one of them was active
+    bool leaveFullscreen();
     /// Let the user choose another color for the slot, or restore the default
     void showInkSlotDialog(size_t slot);
 

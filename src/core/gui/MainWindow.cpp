@@ -816,6 +816,21 @@ bool MainWindow::handleUnusedKey(guint keyval, GdkEvent* event) {
     GtkWidget* focused = gtk_window_get_focus(GTK_WINDOW(this->window));
     GtkWidget* grab = gtk_grab_get_current();
 
+    if (keyval == GDK_KEY_Escape) {
+        if (grab) {
+            if (GTK_IS_POPOVER(grab)) {
+                gtk_popover_popdown(GTK_POPOVER(grab));
+                return true;
+            }
+            return false;
+        }
+        if (focused && gtk_widget_is_ancestor(focused, this->sidebarWidget.get())) {
+            this->xournal->requestFocus();
+            return true;
+        }
+        return this->control->leaveFullscreen();
+    }
+
     // The same keys as on the page, e.g. after a click on a page preview. The page itself has already seen them.
     if (!grab && focused != this->xournal->getWidget() && isToolKey(keyval)) {
         return this->xournal->onKeyPressEvent(KeyEvent{keyval, static_cast<GdkModifierType>(0), event});

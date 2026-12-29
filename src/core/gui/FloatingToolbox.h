@@ -46,6 +46,7 @@ public:
     void showForConfiguration();
 
     void hide();
+    bool isVisible() const;
 
     /**
      * flagRecalculateSizeRequired(): trigger recalc size on next getOverlayPosition. Used when new toolbars loaded.
