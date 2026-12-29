@@ -307,9 +307,28 @@ GtkWidget* StylusHotkeysTab::createTabletFrame() {
     gtk_label_set_line_wrap(GTK_LABEL(lblTablet_), TRUE);
     gtk_box_append(GTK_BOX(box), lblTablet_);
 
-    tabletSettings_ = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(tabletSettings_), 6);
-    gtk_grid_set_column_spacing(GTK_GRID(tabletSettings_), 12);
+    tabletSettings_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+
+    // The order of PenPressure::Mode
+    cbPressureMode_ = gtk_combo_box_text_new();
+    gtk_widget_set_name(cbPressureMode_, "zournal-pressure-mode");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(cbPressureMode_), "Simple (Thickness & Evenness)");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(cbPressureMode_), "Custom Curve");
+    gtk_widget_set_tooltip_text(cbPressureMode_, "Each tablet has its own mode. The values of both modes are kept.");
+    g_signal_connect(cbPressureMode_, "changed", G_CALLBACK(+[](GtkComboBox* cb, gpointer d) {
+                         auto* self = static_cast<StylusHotkeysTab*>(d);
+                         self->showPressureMode(static_cast<PenPressure::Mode>(gtk_combo_box_get_active(cb)));
+                         self->storePenPressure();
+                     }),
+                     this);
+    GtkWidget* modeRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_box_append(GTK_BOX(modeRow), gtk_label_new("Mode:"));
+    gtk_box_append(GTK_BOX(modeRow), cbPressureMode_);
+    gtk_box_append(GTK_BOX(tabletSettings_), modeRow);
+
+    simplePressure_ = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(simplePressure_), 6);
+    gtk_grid_set_column_spacing(GTK_GRID(simplePressure_), 12);
     auto addScale = [this](int row, const char* title, const char* tooltip, int min, int max, int standard) {
         GtkWidget* label = gtk_label_new(title);
         gtk_widget_set_halign(label, GTK_ALIGN_START);
@@ -318,8 +337,8 @@ GtkWidget* StylusHotkeysTab::createTabletFrame() {
         gtk_scale_add_mark(GTK_SCALE(scale), standard, GTK_POS_BOTTOM, nullptr);
         gtk_widget_set_hexpand(scale, TRUE);
         gtk_widget_set_tooltip_text(scale, tooltip);
-        gtk_grid_attach(GTK_GRID(tabletSettings_), label, 0, row, 1, 1);
-        gtk_grid_attach(GTK_GRID(tabletSettings_), scale, 1, row, 1, 1);
+        gtk_grid_attach(GTK_GRID(simplePressure_), label, 0, row, 1, 1);
+        gtk_grid_attach(GTK_GRID(simplePressure_), scale, 1, row, 1, 1);
         g_signal_connect(scale, "value-changed", G_CALLBACK(+[](GtkRange*, gpointer d) {
                              static_cast<StylusHotkeysTab*>(d)->storePenPressure();
                          }),
@@ -331,13 +350,33 @@ GtkWidget* StylusHotkeysTab::createTabletFrame() {
                            "Older pens need more, because they react strongly to small changes and to how the pen is held.",
                            0, 100, 0);
     scThickness_ = addScale(1, "Thickness (%):", "Makes all lines of this pen thicker or thinner", 50, 200, 100);
+    gtk_box_append(GTK_BOX(tabletSettings_), simplePressure_);
+
+    curveEditor_ = std::make_unique<PressureCurveEditor>([this](const PressureCurve&) { storePenPressure(); });
+    gtk_box_append(GTK_BOX(tabletSettings_), curveEditor_->getWidget());
+
+    // Only one of the two is visible
+    for (GtkWidget* w: {simplePressure_, curveEditor_->getWidget()}) {
+        gtk_widget_show_all(w);
+        gtk_widget_set_no_show_all(w, TRUE);
+    }
+
     GtkWidget* reset = gtk_button_new_with_label("Reset This Tablet");
+    gtk_widget_set_tooltip_text(reset, "Restore the standard values of the selected mode. Those of the other mode stay.");
     gtk_widget_set_halign(reset, GTK_ALIGN_START);
-    gtk_grid_attach(GTK_GRID(tabletSettings_), reset, 1, 2, 1, 1);
+    gtk_box_append(GTK_BOX(tabletSettings_), reset);
     g_signal_connect(reset, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
                          auto* self = static_cast<StylusHotkeysTab*>(d);
                          if (self->manager_ && self->tablet_) {
-                             self->manager_->setPenPressure(*self->tablet_, self->tablet_->defaultPressure);
+                             PenPressure pressure = self->manager_->getPenPressure(*self->tablet_);
+                             const PenPressure& standard = self->tablet_->defaultPressure;
+                             if (pressure.mode == PenPressure::Mode::CURVE) {
+                                 pressure.curve = standard.curve;
+                             } else {
+                                 pressure.evenness = standard.evenness;
+                                 pressure.thickness = standard.thickness;
+                             }
+                             self->manager_->setPenPressure(*self->tablet_, pressure);
                              self->showTablet(self->tablet_);
                          }
                      }),
@@ -368,7 +407,15 @@ void StylusHotkeysTab::showTablet(const PenTablet* tablet) {
     updatingUi_ = true;
     gtk_range_set_value(GTK_RANGE(scEvenness_), pressure.evenness);
     gtk_range_set_value(GTK_RANGE(scThickness_), pressure.thickness);
+    curveEditor_->setCurve(pressure.curve);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(cbPressureMode_), static_cast<int>(pressure.mode));
     updatingUi_ = false;
+    showPressureMode(pressure.mode);
+}
+
+void StylusHotkeysTab::showPressureMode(PenPressure::Mode mode) {
+    gtk_widget_set_visible(simplePressure_, mode == PenPressure::Mode::SIMPLE);
+    gtk_widget_set_visible(curveEditor_->getWidget(), mode == PenPressure::Mode::CURVE);
 }
 
 void StylusHotkeysTab::storePenPressure() {
@@ -376,6 +423,8 @@ void StylusHotkeysTab::storePenPressure() {
         return;
     }
     PenPressure pressure;
+    pressure.mode = static_cast<PenPressure::Mode>(gtk_combo_box_get_active(GTK_COMBO_BOX(cbPressureMode_)));
+    pressure.curve = curveEditor_->getCurve();
     pressure.evenness = static_cast<int>(gtk_range_get_value(GTK_RANGE(scEvenness_)));
     pressure.thickness = static_cast<int>(gtk_range_get_value(GTK_RANGE(scThickness_)));
     manager_->setPenPressure(*tablet_, pressure);

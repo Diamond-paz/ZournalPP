@@ -8,10 +8,14 @@
 #pragma once
 
 #include <array>
+#include <memory>
+#include <string>
 
 #include <gtk/gtk.h>
 
 #include "control/StylusHotkeyManager.h"
+
+#include "PressureCurveEditor.h"
 
 namespace zournal {
 
@@ -29,6 +33,7 @@ private:
     void updateLiveReadout(const LiveStylusState& st);
     GtkWidget* createTabletFrame();
     void showTablet(const PenTablet* tablet);
+    void showPressureMode(PenPressure::Mode mode);
     void storePenPressure();
     std::string promptText(const char* title, const char* prompt, const std::string& initial);
 
@@ -44,6 +49,9 @@ private:
     const PenTablet* tablet_ = nullptr;  ///< The tablet whose settings are shown
     GtkWidget* lblTablet_ = nullptr;
     GtkWidget* tabletSettings_ = nullptr;
+    GtkWidget* cbPressureMode_ = nullptr;
+    GtkWidget* simplePressure_ = nullptr;
+    std::unique_ptr<PressureCurveEditor> curveEditor_;
     GtkWidget* scEvenness_ = nullptr;
     GtkWidget* scThickness_ = nullptr;
     guint tabletTimer_ = 0;

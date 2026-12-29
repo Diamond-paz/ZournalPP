@@ -57,8 +57,56 @@ std::string findNumber(const std::string& path, const std::string& name) {
 
 }  // namespace
 
+double evaluatePressureCurve(const PressureCurve& curve, double pressure) {
+    constexpr size_t N = std::tuple_size_v<PressureCurve>;
+    const double x = std::clamp(pressure, 0.0, 1.0) * 100;
+
+    // Cubic between the points, with slopes that keep it between their values (Fritsch and Carlson)
+    std::array<double, N - 1> width{};
+    std::array<double, N - 1> slope{};
+    for (size_t i = 0; i + 1 < N; ++i) {
+        width[i] = std::max(1, curve[i + 1].pen - curve[i].pen);
+        slope[i] = (curve[i + 1].line - curve[i].line) / width[i];
+    }
+    std::array<double, N> tangent{};
+    tangent.front() = slope.front();
+    tangent.back() = slope.back();
+    for (size_t i = 1; i + 1 < N; ++i) {
+        if (slope[i - 1] * slope[i] > 0) {
+            const double a = 2 * width[i] + width[i - 1];
+            const double b = width[i] + 2 * width[i - 1];
+            tangent[i] = (a + b) / (a / slope[i - 1] + b / slope[i]);
+        }
+    }
+
+    size_t i = 0;
+    while (i + 2 < N && x >= curve[i + 1].pen) {
+        ++i;
+    }
+    const double t = std::clamp((x - curve[i].pen) / width[i], 0.0, 1.0);
+    const double u = 1 - t;
+    return ((1 + 2 * t) * u * u * curve[i].line + t * u * u * width[i] * tangent[i] +
+            t * t * (3 - 2 * t) * curve[i + 1].line - t * t * u * width[i] * tangent[i + 1]) /
+           100;
+}
+
+PressureCurve cleanPressureCurve(PressureCurve curve) {
+    constexpr int LAST = static_cast<int>(std::tuple_size_v<PressureCurve>) - 1;
+    for (int i = 0; i <= LAST; ++i) {
+        auto& point = curve[static_cast<size_t>(i)];
+        const int min = i == 0 ? 0 : curve[static_cast<size_t>(i - 1)].pen + MIN_PRESSURE_CURVE_STEP;
+        const int max = i == 0 ? 0 : 100 - (LAST - i) * MIN_PRESSURE_CURVE_STEP;
+        point.pen = i == LAST ? 100 : std::clamp(point.pen, min, max);
+        point.line = std::clamp(point.line, 0, MAX_PRESSURE_CURVE_WIDTH);
+    }
+    return curve;
+}
+
 double PenPressure::apply(double pressure) const {
-    if (*this == PenPressure{} || pressure <= 0) {
+    if (mode == Mode::CURVE) {
+        return pressure < 0 ? pressure : evaluatePressureCurve(curve, pressure);  // Negative: there is no pressure
+    }
+    if ((evenness == 0 && thickness == 100) || pressure <= 0) {
         return pressure;
     }
     return (pressure + (evenPressure(pressure) - pressure) * evenness / 100.0) * thickness / 100.0;

@@ -375,6 +375,20 @@ void StylusHotkeyManager::load() {
             if (g_key_file_has_key(kf, groups[i], "thickness", nullptr)) {
                 pressure.thickness = std::clamp(g_key_file_get_integer(kf, groups[i], "thickness", nullptr), 50, 200);
             }
+            if (gchar* mode = g_key_file_get_string(kf, groups[i], "mode", nullptr)) {
+                pressure.mode = std::string(mode) == "curve" ? PenPressure::Mode::CURVE : PenPressure::Mode::SIMPLE;
+                g_free(mode);
+            }
+            gsize nValues = 0;
+            if (gint* values = g_key_file_get_integer_list(kf, groups[i], "curve", &nValues, nullptr)) {
+                if (nValues == 2 * pressure.curve.size()) {
+                    for (size_t p = 0; p < pressure.curve.size(); ++p) {
+                        pressure.curve[p] = {values[2 * p], values[2 * p + 1]};
+                    }
+                    pressure.curve = cleanPressureCurve(pressure.curve);
+                }
+                g_free(values);
+            }
             penPressures_[gName.substr(std::string(kTabletGroupPrefix).size())] = pressure;
             continue;
         }
@@ -427,6 +441,13 @@ void StylusHotkeyManager::save() const {
         const std::string group = kTabletGroupPrefix + id;
         g_key_file_set_integer(kf, group.c_str(), "evenness", pressure.evenness);
         g_key_file_set_integer(kf, group.c_str(), "thickness", pressure.thickness);
+        g_key_file_set_string(kf, group.c_str(), "mode", pressure.mode == PenPressure::Mode::CURVE ? "curve" : "simple");
+        std::vector<gint> values;  // Pen pressure and line width of each point
+        for (const auto& point: pressure.curve) {
+            values.push_back(point.pen);
+            values.push_back(point.line);
+        }
+        g_key_file_set_integer_list(kf, group.c_str(), "curve", values.data(), values.size());
     }
 
     gsize len = 0;

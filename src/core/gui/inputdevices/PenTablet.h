@@ -8,18 +8,42 @@
 
 #pragma once
 
+#include <array>
 #include <string>
 
 #include <glib.h>  // for guint32
 
 namespace zournal {
 
+/// A pressure of the pen, and the line width it gives in relation to the brush. Both in %
+struct PressurePoint {
+    int pen = 0;
+    int line = 0;
+    bool operator==(const PressurePoint&) const = default;
+};
+
+/// From the lightest to the strongest pressure. The first point belongs to 0 %, the last one to 100 %.
+using PressureCurve = std::array<PressurePoint, 5>;
+constexpr PressureCurve STRAIGHT_PRESSURE_CURVE = {{{0, 0}, {25, 25}, {50, 50}, {75, 75}, {100, 100}}};
+constexpr int MAX_PRESSURE_CURVE_WIDTH = 150;
+constexpr int MIN_PRESSURE_CURVE_STEP = 2;  ///< Between two points
+
+/// A smooth curve through all points that does not go beyond them. Pressure and result are 1 for 100 %.
+double evaluatePressureCurve(const PressureCurve& curve, double pressure);
+/// Bring points into order and into their limits, e.g. those of a file that was edited
+PressureCurve cleanPressureCurve(PressureCurve curve);
+
 /**
  * How the pressure of a pen becomes line width. The default leaves it as it is.
  */
 struct PenPressure {
-    int evenness = 0;     ///< 0 to 100 %: how far differences in pressure are evened out
-    int thickness = 100;  ///< in %
+    /// Only the values of one mode are applied. Those of the other are kept for the next time it is chosen.
+    enum class Mode { SIMPLE, CURVE };
+
+    Mode mode = Mode::SIMPLE;
+    int evenness = 0;     ///< Simple: 0 to 100 %, how far differences in pressure are evened out
+    int thickness = 100;  ///< Simple: in %
+    PressureCurve curve = STRAIGHT_PRESSURE_CURVE;
 
     double apply(double pressure) const;
     bool operator==(const PenPressure&) const = default;
