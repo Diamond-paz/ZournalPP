@@ -9,11 +9,13 @@
  * Forward search (Alt+Enter in the IDE -> the place in the open PDF). The IDE extension
  * writes one line to a named pipe of the user:
  *   synctex-forward<TAB><line, from 1><TAB><column, from 1><TAB><path of the .tex file><LF>
+ * and gets one back: shown<LF>, or not-open<LF> if no open tab has a PDF made from that file.
  */
 
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -55,8 +57,10 @@ public:
      * Show the place that belongs to a position in the source, in the open tab whose PDF was made from it (the active tab
      * first). Does nothing if there is no such tab. The window is neither raised nor focused: the user goes on typing in
      * the editor.
+     *
+     * @param done Gets false if there is no such tab. Called once, from any thread.
      */
-    static void forwardSearchAsync(Control* control, SourcePosition position);
+    static void forwardSearchAsync(Control* control, SourcePosition position, std::function<void(bool)> done = {});
 
     /// Listen for requests of the editor until the program ends. Only on Windows.
     static void listenForEditor(Control* control);

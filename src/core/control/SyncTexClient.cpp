@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstring>
 #include <locale>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -529,7 +531,10 @@ std::optional<SyncTexClient::SourcePosition> SyncTexClient::parseForwardRequest(
     return pos;
 }
 
-void SyncTexClient::forwardSearchAsync(Control* control, SourcePosition position) {
+void SyncTexClient::forwardSearchAsync(Control* control, SourcePosition position, std::function<void(bool)> done) {
+    if (!done) {
+        done = [](bool) {};
+    }
     std::vector<TabManager::PdfTab> tabs = control->getTabManager()->getPdfTabs();
     for (auto& tab: tabs) {
         tab.pdf = resolveSourcePdfPath(tab.pdf);
@@ -537,6 +542,7 @@ void SyncTexClient::forwardSearchAsync(Control* control, SourcePosition position
     tabs.erase(std::remove_if(tabs.begin(), tabs.end(), [](const auto& tab) { return !hasSyncTexData(tab.pdf); }),
                tabs.end());
     if (tabs.empty()) {
+        done(false);
         return;
     }
 
@@ -544,7 +550,7 @@ void SyncTexClient::forwardSearchAsync(Control* control, SourcePosition position
     static std::atomic<unsigned int> newestSearch = 0;
     const unsigned int search = ++newestSearch;
 
-    std::thread([control, search, position = std::move(position), tabs = std::move(tabs)]() {
+    std::thread([control, search, position = std::move(position), tabs = std::move(tabs), done = std::move(done)]() {
         const std::string source =
                 std::to_string(position.line) + ":" + std::to_string(position.column) + ":" + position.file;
         for (const auto& tab: tabs) {
@@ -557,6 +563,7 @@ void SyncTexClient::forwardSearchAsync(Control* control, SourcePosition position
             }
             const std::string name(char_cast(fs::path(xoj::util::utf8(position.file)).filename().u8string()));
             const std::string line = name + ":" + std::to_string(position.line);
+            done(true);
             Util::execInUiThread([control, search, place = *place, id = tab.id, line]() {
                 auto* win = control->getWindow();
                 if (search != newestSearch || !win || !win->getXournal()) {
@@ -583,6 +590,7 @@ void SyncTexClient::forwardSearchAsync(Control* control, SourcePosition position
             });
             return;
         }
+        done(false);
     }).detach();
 }
 
@@ -591,12 +599,14 @@ void SyncTexClient::listenForEditor(Control* control, std::wstring pipeName) {
     std::thread([control, pipeName = std::move(pipeName)]() {
         constexpr size_t kMaxMessage = 65536;
         constexpr ULONGLONG kMessageTimeoutMs = 1000;
+        constexpr ULONGLONG kSearchTimeoutMs = 2500;
+        constexpr ULONGLONG kAnswerTimeoutMs = 500;
 
         HANDLE pipe = INVALID_HANDLE_VALUE;
         // It fails while another Zournal++ listens. Take over once that one is closed.
-        while ((pipe = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        while ((pipe = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
                                         PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1,
-                                        0, 4096, 0, nullptr)) == INVALID_HANDLE_VALUE) {
+                                        4096, 4096, 0, nullptr)) == INVALID_HANDLE_VALUE) {
             Sleep(5000);
         }
         while (true) {
@@ -626,15 +636,30 @@ void SyncTexClient::listenForEditor(Control* control, std::wstring pipeName) {
                 }
                 message.append(buffer.data(), got);
             }
-            DisconnectNamedPipe(pipe);
-            if (message.find('\n') == std::string::npos) {
-                continue;
-            }
-            if (auto position = parseForwardRequest(message)) {
-                Util::execInUiThread([control, position = std::move(*position)]() {
-                    forwardSearchAsync(control, position);
+            auto position = message.find('\n') == std::string::npos ? std::nullopt : parseForwardRequest(message);
+            if (position) {
+                // The search may still run when nobody waits for it any more
+                auto answered = std::make_shared<std::atomic<const char*>>(nullptr);
+                Util::execInUiThread([control, position = std::move(*position), answered]() {
+                    forwardSearchAsync(control, position,
+                                       [answered](bool found) { *answered = found ? "shown\n" : "not-open\n"; });
                 });
+                const ULONGLONG searchEnd = GetTickCount64() + kSearchTimeoutMs;
+                while (!*answered && GetTickCount64() < searchEnd) {
+                    Sleep(5);
+                }
+                if (const char* text = *answered) {
+                    const std::string answer = text;
+                    DWORD written = 0;
+                    WriteFile(pipe, answer.data(), static_cast<DWORD>(answer.size()), &written, nullptr);
+                    // Disconnecting discards what the editor has not read yet. It closes its side after that.
+                    const ULONGLONG end = GetTickCount64() + kAnswerTimeoutMs;
+                    while (PeekNamedPipe(pipe, nullptr, 0, nullptr, nullptr, nullptr) && GetTickCount64() < end) {
+                        Sleep(5);
+                    }
+                }
             }
+            DisconnectNamedPipe(pipe);
         }
     }).detach();
 }
