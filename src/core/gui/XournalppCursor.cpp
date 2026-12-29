@@ -14,6 +14,7 @@
 #include "control/ToolHandler.h"             // for ToolHandler
 #include "control/settings/Settings.h"       // for Settings
 #include "control/settings/SettingsEnums.h"  // for STYLUS_CURSOR_BIG, STYLU...
+#include "control/themes/PdfThemeRegistry.h" // for PdfThemeRegistry
 #include "control/zoom/ZoomControl.h"        // for ZoomControl
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "util/Color.h"                      // for argb_to_GdkRGBA, rgb_to_...
@@ -345,7 +346,7 @@ auto XournalppCursor::getResizeCursor(double deltaAngle) -> GdkCursor* {
     if (this->mirror) {
         deltaAngle = -deltaAngle;
     }
-    gulong flavour = static_cast<gulong>(RESIZE_CURSOR_HASH_PRECISION * fmod(angle + deltaAngle, 180.0));
+    auto flavour = static_cast<uint64_t>(RESIZE_CURSOR_HASH_PRECISION * fmod(angle + deltaAngle, 180.0));
     if (CRSR_RESIZE == this->currentCursor && flavour == this->currentCursorFlavour) {
         return nullptr;
     }
@@ -388,7 +389,7 @@ auto XournalppCursor::getEraserCursor() -> GdkCursor* {
 
     // Eraser's size follow a quadratic increment, so the cursor will do the same
     double cursorSize = control->getToolHandler()->getThickness() * 2.0 * control->getZoomControl()->getZoom();
-    gulong flavour = static_cast<gulong>(64 * cursorSize);
+    auto flavour = static_cast<uint64_t>(64 * cursorSize);
 
     if (CRSR_ERASER == this->currentCursor && flavour == this->currentCursorFlavour) {
         return nullptr;  // cursor already set
@@ -440,10 +441,10 @@ auto XournalppCursor::getPenCursor() -> GdkCursor* {
 }
 
 auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
-    auto irgb = control->getToolHandler()->getColor();
-    if (const auto& params = control->getSettings()->getRecolorParameters(); params.recolorizeMainView) {
-        irgb = params.recolor.convertColor(irgb);
-    }
+    // The same color that a stroke gets
+    const bool highlighter = alpha != 1.0;
+    const Color irgb = zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(
+            control->getToolHandler()->getColor(), highlighter);
     auto drgb = Util::rgb_to_GdkRGBA(irgb);
     auto cursorType = control->getSettings()->getStylusCursorType();
     auto cursor = (cursorType == STYLUS_CURSOR_NONE) ? CRSR_BLANK_CURSOR : CRSR_PENORHIGHLIGHTER;
@@ -453,9 +454,9 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     int width = height;
 
     // create a hash of variables so we notice if one changes despite being the same cursor type:
-    gulong flavour = (cursorType == STYLUS_CURSOR_DOT ? 1U : 0U) | (cursorType == STYLUS_CURSOR_BIG ? 2U : 0U) |
-                     (bright ? 4U : 0U) | static_cast<gulong>(64 * alpha) << 3U |
-                     static_cast<gulong>(cursorSize) << 10U | static_cast<gulong>(uint32_t(irgb)) << 15U;
+    const uint64_t flavour = (cursorType == STYLUS_CURSOR_DOT ? 1U : 0U) | (cursorType == STYLUS_CURSOR_BIG ? 2U : 0U) |
+                             (bright ? 4U : 0U) | (highlighter ? 8U : 0U) |
+                             static_cast<uint64_t>(16 * cursorSize) << 4U | static_cast<uint64_t>(uint32_t(irgb)) << 32U;
 
     if ((cursor == this->currentCursor) && (flavour == this->currentCursorFlavour)) {
         return nullptr;
@@ -518,6 +519,14 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
         gdk_cairo_set_source_rgba(cr, &drgbCopy);
         cairo_arc(cr, centerX, centerY, cursorSize / 2., 0, 2. * M_PI);
         cairo_fill(cr);
+        if (highlighter && cursorSize > 4) {
+            // The color alone is hard to see on paper of a similar brightness
+            drgbCopy.alpha = 1;
+            gdk_cairo_set_source_rgba(cr, &drgbCopy);
+            cairo_set_line_width(cr, 1);
+            cairo_arc(cr, centerX, centerY, cursorSize / 2. - 1, 0, 2. * M_PI);
+            cairo_stroke(cr);
+        }
     }
 
     cairo_destroy(cr);
@@ -582,8 +591,7 @@ auto XournalppCursor::createCustomDrawDirCursor(int size, bool shift, bool ctrl)
     bool bright = control->getSettings()->isHighlightPosition();
 
     guint newCursorID = CRSR_DRAWDIRNONE + (shift ? 1 : 0) + (ctrl ? 2 : 0);
-    gulong flavour =
-            (big ? 1 : 0) | (bright ? 2 : 0) | static_cast<gulong>(size) << 2;  // hash of variables for comparison only
+    const uint64_t flavour = (big ? 1U : 0U) | (bright ? 2U : 0U) | static_cast<uint64_t>(size) << 2U;  // hash of variables for comparison only
 
     if (newCursorID == this->currentCursor && flavour == this->currentCursorFlavour) {
         return nullptr;
