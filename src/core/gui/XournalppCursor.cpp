@@ -115,6 +115,19 @@ constexpr auto DELTA_ANGLE_ARROW_HEAD = M_PI / 6.0;
 constexpr auto LENGTH_ARROW_HEAD = 0.7;
 constexpr auto RESIZE_CURSOR_HASH_PRECISION = 1000;
 
+/// Cursors of the pen and the highlighter are as large as the line, but thin lines would make them invisible. In pixels
+constexpr double MIN_PEN_CURSOR = 5;
+constexpr double MIN_HIGHLIGHTER_CURSOR = 10;
+/// Added for each size, so that the thin ones can still be told apart
+constexpr double MIN_PEN_CURSOR_STEP = 1;
+constexpr double MIN_HIGHLIGHTER_CURSOR_STEP = 2;
+
+static double getVisibleCursorSize(ToolSize toolSize, double lineSize, bool highlighter) {
+    const int step = toolSize < TOOL_SIZE_NONE ? toolSize : TOOL_SIZE_MEDIUM;
+    return std::max(lineSize, highlighter ? MIN_HIGHLIGHTER_CURSOR + step * MIN_HIGHLIGHTER_CURSOR_STEP :
+                                            MIN_PEN_CURSOR + step * MIN_PEN_CURSOR_STEP);
+}
+
 
 XournalppCursor::~XournalppCursor() = default;
 
@@ -464,14 +477,21 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     auto cursorType = control->getSettings()->getStylusCursorType();
     auto cursor = (cursorType == STYLUS_CURSOR_NONE) ? CRSR_BLANK_CURSOR : CRSR_PENORHIGHLIGHTER;
     bool bright = control->getSettings()->isHighlightPosition();
-    double cursorSize = std::min(90., control->getToolHandler()->getThickness() * control->getZoomControl()->getZoom());
-    int height = ceil_cast<int>(cursorSize);
+    const double lineSize = control->getToolHandler()->getThickness() * control->getZoomControl()->getZoom();
+    const double cursorSize =
+            std::min(90., getVisibleCursorSize(control->getToolHandler()->getSize(), lineSize, highlighter));
+    // Such a small dot needs an edge to stand out from the page
+    const bool withEdge = !highlighter && cursorSize > lineSize;
+    const Color edgeColor = zournal::themes::PdfThemeRegistry::getActiveScreenTheme().fg;
+    int height = withEdge ? 2 * ceil_cast<int>(cursorSize / 2 + 1) : ceil_cast<int>(cursorSize);
     int width = height;
 
     // create a hash of variables so we notice if one changes despite being the same cursor type:
     const uint64_t flavour = (cursorType == STYLUS_CURSOR_DOT ? 1U : 0U) | (cursorType == STYLUS_CURSOR_BIG ? 2U : 0U) |
                              (bright ? 4U : 0U) | (highlighter ? 8U : 0U) |
-                             static_cast<uint64_t>(16 * cursorSize) << 4U | static_cast<uint64_t>(uint32_t(irgb)) << 32U;
+                             static_cast<uint64_t>(16 * cursorSize) << 4U |
+                             (withEdge ? static_cast<uint64_t>(edgeColor.red ^ edgeColor.blue) << 20U : 0U) |
+                             static_cast<uint64_t>(uint32_t(irgb)) << 32U;
 
     if ((cursor == this->currentCursor) && (flavour == this->currentCursorFlavour)) {
         return nullptr;
@@ -540,6 +560,13 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
             gdk_cairo_set_source_rgba(cr, &drgbCopy);
             cairo_set_line_width(cr, 1);
             cairo_arc(cr, centerX, centerY, cursorSize / 2. - 1, 0, 2. * M_PI);
+            cairo_stroke(cr);
+        } else if (withEdge) {
+            auto edge = Util::rgb_to_GdkRGBA(edgeColor);
+            edge.alpha = 0.6;
+            gdk_cairo_set_source_rgba(cr, &edge);
+            cairo_set_line_width(cr, 1);
+            cairo_arc(cr, centerX, centerY, cursorSize / 2. + .5, 0, 2. * M_PI);
             cairo_stroke(cr);
         }
     }
