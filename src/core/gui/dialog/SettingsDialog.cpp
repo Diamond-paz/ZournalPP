@@ -607,7 +607,6 @@ void SettingsDialog::load() {
     auto viewMode = settings->getViewModes().at(PresetViewModeIds::VIEW_MODE_FULLSCREEN);
     bool showFullscreenMenubar = viewMode.showMenubar;
     bool showFullscreenToolbar = viewMode.showToolbar;
-    bool showFullscreenSidebar = viewMode.showSidebar;
     viewMode = settings->getViewModes().at(PresetViewModeIds::VIEW_MODE_PRESENTATION);
     bool showPresentationMenubar = viewMode.showMenubar;
     bool showPresentationToolbar = viewMode.showToolbar;
@@ -616,7 +615,6 @@ void SettingsDialog::load() {
 
     loadCheckbox("cbShowFullscreenMenubar", showFullscreenMenubar);
     loadCheckbox("cbShowFullscreenToolbar", showFullscreenToolbar);
-    loadCheckbox("cbShowFullscreenSidebar", showFullscreenSidebar);
     loadCheckbox("cbShowPresentationMenubar", showPresentationMenubar);
     loadCheckbox("cbShowPresentationToolbar", showPresentationToolbar);
     loadCheckbox("cbShowPresentationSidebar", showPresentationSidebar);
@@ -894,11 +892,10 @@ void SettingsDialog::save() {
             break;
     }
 
-    ViewMode viewModeFullscreen;
+    ViewMode viewModeFullscreen = settings->getViewModes().at(PresetViewModeIds::VIEW_MODE_FULLSCREEN);
     viewModeFullscreen.goFullscreen = true;
     viewModeFullscreen.showMenubar = getCheckbox("cbShowFullscreenMenubar");
     viewModeFullscreen.showToolbar = getCheckbox("cbShowFullscreenToolbar");
-    viewModeFullscreen.showSidebar = getCheckbox("cbShowFullscreenSidebar");
     settings->setViewMode(PresetViewModeIds::VIEW_MODE_FULLSCREEN, viewModeFullscreen);
 
     ViewMode viewModePresentation;

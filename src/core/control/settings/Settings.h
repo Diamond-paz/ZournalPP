@@ -129,6 +129,7 @@ private:
 
 public:
     // View Mode
+    /// Does not change isSidebarVisible(): this is the choice of the user, not a property of the mode
     bool loadViewMode(ViewModeId mode);
 
     // Getter- / Setter

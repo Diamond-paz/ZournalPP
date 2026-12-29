@@ -766,10 +766,11 @@ void Control::setFullViewMode(bool enabled) {
                 gtk_application_window_get_show_menubar(GTK_APPLICATION_WINDOW(this->win->getWindow()));
         this->preFullViewToolbar = settings->isToolbarVisible();
         this->preFullViewFullscreen = settings->isFullscreen();
+        this->preFullViewSidebar = this->win->isSidebarVisible();
 
         this->win->setMenubarVisible(false);
         this->win->setToolbarVisibleNoSave(false);
-        // Preserve the pages sidebar open/closed state in Full View instead of forcing it closed!
+        this->showSidebarForNow(false);
         this->win->setTabBarVisible(false);
         if (this->searchBar) {
             this->searchBar->showSearchBar(false);
@@ -779,18 +780,23 @@ void Control::setFullViewMode(bool enabled) {
         this->win->setFullscreen(this->preFullViewFullscreen);
         this->win->setMenubarVisible(this->preFullViewMenubar);
         this->win->setToolbarVisibleNoSave(this->preFullViewToolbar);
+        this->showSidebarForNow(this->preFullViewSidebar);
         this->win->setTabBarVisible(true);
     }
 }
 
 bool Control::isFullViewMode() const { return this->fullViewActive; }
 
-void Control::setShowSidebar(bool enabled) {
-    win->setSidebarVisible(enabled);
-    actionDB->setActionState(Action::SHOW_SIDEBAR, enabled);
+void Control::showSidebarForNow(bool visible) {
+    win->setSidebarVisible(visible);
+    actionDB->setActionState(Action::SHOW_SIDEBAR, visible);
+}
 
-    if (settings->isSidebarVisible() != enabled &&
-        settings->getActiveViewMode() == PresetViewModeIds::VIEW_MODE_DEFAULT) {
+void Control::setShowSidebar(bool enabled) {
+    this->showSidebarForNow(enabled);
+
+    // The window and the full screen share one state. Full View and presentations bring it back when they end.
+    if (settings->isSidebarVisible() != enabled && !this->fullViewActive && !settings->isPresentationMode()) {
         settings->setSidebarVisible(enabled);
         ViewMode viewMode = settings->getViewModes()[PresetViewModeIds::VIEW_MODE_DEFAULT];
         viewMode.showSidebar = enabled;
@@ -1160,6 +1166,7 @@ void Control::setViewPairedPages(bool enabled) {
 }
 
 void Control::setViewFullscreenMode(bool enabled) {
+    this->setFullViewMode(false);  // It would hide what this mode shows
     if (enabled) {
         this->loadViewMode(VIEW_MODE_FULLSCREEN);
     } else {
@@ -1168,6 +1175,7 @@ void Control::setViewFullscreenMode(bool enabled) {
 }
 
 void Control::setViewPresentationMode(bool enabled) {
+    this->setFullViewMode(false);
     if (enabled) {
         this->loadViewMode(VIEW_MODE_PRESENTATION);
 
@@ -2601,12 +2609,18 @@ void Control::showGtkDemo() {
 }
 
 auto Control::loadViewMode(ViewModeId mode) -> bool {
+    const bool wasPresentation = settings->isPresentationMode();
     if (!settings->loadViewMode(mode)) {
         return false;
     }
     this->win->setMenubarVisible(settings->isMenubarVisible());
     this->win->setToolbarVisible(settings->isToolbarVisible());
-    this->win->setSidebarVisible(settings->isSidebarVisible());
+    // Going to the full screen and back leaves the sidebar as it is
+    if (mode == VIEW_MODE_PRESENTATION) {
+        this->showSidebarForNow(settings->getViewModes()[mode].showSidebar);
+    } else if (wasPresentation) {
+        this->showSidebarForNow(settings->isSidebarVisible());
+    }
     setFullscreen(settings->isFullscreen());
     return false;
 }

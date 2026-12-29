@@ -271,7 +271,6 @@ auto Settings::loadViewMode(ViewModeId mode) -> bool {
     fullscreenActive = viewMode.goFullscreen;
     menubarVisible = viewMode.showMenubar;
     showToolbar = viewMode.showToolbar;
-    showSidebar = viewMode.showSidebar;
     this->activeViewMode = mode;
     return true;
 }

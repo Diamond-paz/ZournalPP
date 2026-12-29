@@ -214,6 +214,8 @@ public:
     void setFullViewMode(bool enabled);
     bool isFullViewMode() const;
     void setShowSidebar(bool enabled);
+    /// Shows or hides the sidebar without remembering it as the choice of the user
+    void showSidebarForNow(bool visible);
     void setShowToolbar(bool enabled);
     void setShowMenubar(bool enabled);
 
