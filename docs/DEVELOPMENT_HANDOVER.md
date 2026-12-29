@@ -327,7 +327,7 @@ Sections of `ni`: start theme 2, paper 4, dark editor 4, ink colours 23, own ink
 
 ## 6. Undoing a change
 
-`git revert` adds a new commit and keeps the history. Several commits in one line belong together, because later ones build on the first. Rebuild and package afterwards. Each line was tested in a separate clone: the commands run without conflicts. The result was also compiled for 14 of the 33 combinations of the third and fourth batch and the start of the editor, all without errors; compile after undoing one of the others.
+`git revert` adds a new commit and keeps the history. Several commits in one line belong together, because later ones build on the first. Rebuild and package afterwards. Each line was tested in a separate clone: the commands run without conflicts. All commands for the third and fourth batch and for the editor from a PDF click were also compiled without errors.
 
 ### Fourth batch
 
@@ -358,15 +358,15 @@ Sections of `ni`: start theme 2, paper 4, dark editor 4, ink colours 23, own ink
 | Esc leaves the full screen | `git revert 4b13a52` |
 | Keys `B` and `X` | `git revert f6bddab 37e25da 4b13a52 521fefc` |
 | Alt+Click | `git revert 237fecd` |
-| Held buttons with contact | `git revert 13c8c60 f6bddab 316498b 88db7a9 146ef4b 9f4672c 363c29c 7964eca 37e25da 4b13a52 237fecd 94a6687` |
+| Held buttons with contact | `git revert a951b7e 13c8c60 f6bddab 316498b 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687` |
 | Shift lines | `git revert e2d7c85` |
-| Dotted outline of the selection | `git revert f6bddab 88db7a9 fcf8b8d` |
+| Dotted outline of the selection | `git revert a951b7e 13c8c60 f6bddab 316498b 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687 fcf8b8d` |
 | Editing theme colours | `git revert f80e7c8 f6bddab 88db7a9 37e25da 4b13a52 40c280c` |
-| Round eraser cursor | `git revert 13c8c60 f80e7c8 f6bddab 316498b 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 37e25da 4b13a52 237fecd 94a6687 1c28c46` |
-| Cursor in the colour of the pen | `git revert 13c8c60 f80e7c8 f6bddab 316498b 5eaac4f 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 37e25da 4b13a52 237fecd 94a6687 494177f` |
+| Round eraser cursor | `git revert a951b7e 13c8c60 f80e7c8 f6bddab 316498b 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687 1c28c46` |
+| Cursor in the colour of the pen | `git revert a951b7e 13c8c60 f80e7c8 f6bddab 316498b 5eaac4f 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687 494177f` |
 | Theme colours in a selection | `git revert 450c01e` |
 | White paper | `git revert -X ours ebadeba 6979d55` |
-| Four ink colours | `git revert 13c8c60 f80e7c8 f6bddab 316498b 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 37e25da 4b13a52 521fefc 237fecd 94a6687 fcf8b8d 40c280c 819b8fd` |
+| Four ink colours | `git revert a951b7e 13c8c60 f80e7c8 f6bddab 316498b 5eaac4f 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 521fefc 237fecd 94a6687 fcf8b8d 40c280c 494177f 450c01e 819b8fd` |
 | Dark editor | the same, followed by `2b26712` |
 | Start in quick slot 2 | the same, followed by `2b26712 a6e6b59` |
 
