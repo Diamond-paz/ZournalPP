@@ -61,6 +61,35 @@ Color ScreenRenderTheme::adaptInkColor(Color c, bool highlighter) const {
     return c;
 }
 
+Color ScreenRenderTheme::readableOnPage(Color c) const {
+    if (!enabled) {
+        return c;
+    }
+    auto luminance = [](Color col) {
+        auto linear = [](uint8_t v) {
+            const double s = v / 255.0;
+            return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(col.red) + 0.7152 * linear(col.green) + 0.0722 * linear(col.blue);
+    };
+    constexpr double MIN_CONTRAST = 3.0;  // WCAG, graphical objects
+    const double page = luminance(bg);
+    Color out = c;
+    for (int step = 1; step <= 10; ++step) {
+        const double l = luminance(out);
+        if ((std::max(l, page) + 0.05) / (std::min(l, page) + 0.05) >= MIN_CONTRAST) {
+            break;
+        }
+        auto mix = [t = step / 10.0](uint8_t from, uint8_t to) {
+            return static_cast<uint8_t>(std::lround(from + (to - from) * t));
+        };
+        out.red = mix(c.red, fg.red);
+        out.green = mix(c.green, fg.green);
+        out.blue = mix(c.blue, fg.blue);
+    }
+    return out;
+}
+
 cairo_operator_t ScreenRenderTheme::highlighterOperator() const {
     return (enabled && isDark) ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY;
 }

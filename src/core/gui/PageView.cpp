@@ -326,9 +326,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         this->verticalSpace = std::make_unique<VerticalToolHandler>(this->page, this->getXournal()->getControl(), y,
                                                                     pos.isControlDown());
         this->overlayViews.emplace_back(this->verticalSpace->createView(this, zoomControl, this->settings));
-    } else if (h->getToolType() == TOOL_SELECT_RECT || h->getToolType() == TOOL_SELECT_REGION ||
-               h->getToolType() == TOOL_SELECT_MULTILAYER_RECT || h->getToolType() == TOOL_SELECT_MULTILAYER_REGION ||
-               h->getToolType() == TOOL_PLAY_OBJECT || h->getToolType() == TOOL_SELECT_OBJECT ||
+    } else if (isSelectToolType(h->getToolType()) || h->getToolType() == TOOL_PLAY_OBJECT ||
                h->getToolType() == TOOL_SELECT_PDF_TEXT_LINEAR || h->getToolType() == TOOL_SELECT_PDF_TEXT_RECT) {
         if (h->getToolType() == TOOL_SELECT_RECT) {
             if (!selector) {
@@ -341,9 +339,13 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
                         "the selection has already been created by a stylus button press while the stylus was "
                         "hovering!");
             }
-        } else if (h->getToolType() == TOOL_SELECT_REGION) {
+        } else if (h->getToolType() == TOOL_SELECT_REGION || h->getToolType() == TOOL_SELECT_DRAW) {
             if (!selector) {
-                this->selector = std::make_unique<LassoSelector>(x, y);
+                if (h->getToolType() == TOOL_SELECT_DRAW) {
+                    this->selector = std::make_unique<DrawSelector>(x, y, zoom);
+                } else {
+                    this->selector = std::make_unique<LassoSelector>(x, y);
+                }
                 this->overlayViews.emplace_back(std::make_unique<xoj::view::SelectorView>(
                         this->selector.get(), this, this->settings->getSelectionColor()));
             } else {
@@ -560,6 +562,9 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
         this->imageSizeSelection->updatePosition(x, y);
     } else if (this->selector) {
         this->selector->currentPos(x, y);
+        if (this->selector->isClosed()) {
+            this->finalizeSelector(pos);
+        }
     } else if (auto* selection = pdfToolbox->getSelection(); selection && !selection->isFinalized()) {
         selection->currentPos(x, y, pdfToolbox->selectionStyle);
     } else if (this->verticalSpace) {
@@ -670,6 +675,35 @@ void XojPageView::deleteView(xoj::view::OverlayView* view) {
     }
 }
 
+void XojPageView::finalizeSelector(const PositionInputData& pos) {
+    Control* control = xournal->getControl();
+    const bool aggregate = pos.isShiftDown() && xournal->getSelection();
+    size_t layerOfFinalizedSel = this->selector->finalize(this->page, aggregate, control->getDocument());
+
+    if (layerOfFinalizedSel) {
+        xournal->setSelection([&]() {
+            if (aggregate) {
+                // Aggregate selection
+                auto sel = selector->releaseElements();
+                return SelectionFactory::addElementsFromActiveLayer(control, xournal->getSelection(), sel);
+            } else {
+                // if selection->multiLayer == true, the selected objects might be on another layer
+                xournal->getControl()->getLayerController()->switchToLay(layerOfFinalizedSel);
+                return SelectionFactory::createFromElementsOnActiveLayer(control, page, this,
+                                                                         selector->releaseElements());
+            }
+        }()
+                                      .release());
+    } else if (const double zoom = xournal->getZoom(); selector->userTapped(zoom)) {
+        if (aggregate) {
+            SelectObject(this).atAggregate(pos.x / zoom, pos.y / zoom);
+        } else {
+            SelectObject(this).at(pos.x / zoom, pos.y / zoom, this->selector->isMultiLayerSelection());
+        }
+    }
+    this->selector.reset();
+}
+
 auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
     if (currentSequenceDeviceId != pos.deviceId) {
         // This event is not from the device which started the sequence: reject it
@@ -739,31 +773,7 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
     }
 
     if (this->selector) {
-        const bool aggregate = pos.isShiftDown() && xournal->getSelection();
-        size_t layerOfFinalizedSel = this->selector->finalize(this->page, aggregate, control->getDocument());
-
-        if (layerOfFinalizedSel) {
-            xournal->setSelection([&]() {
-                if (aggregate) {
-                    // Aggregate selection
-                    auto sel = selector->releaseElements();
-                    return SelectionFactory::addElementsFromActiveLayer(control, xournal->getSelection(), sel);
-                } else {
-                    // if selection->multiLayer == true, the selected objects might be on another layer
-                    xournal->getControl()->getLayerController()->switchToLay(layerOfFinalizedSel);
-                    return SelectionFactory::createFromElementsOnActiveLayer(control, page, this,
-                                                                             selector->releaseElements());
-                }
-            }()
-                                          .release());
-        } else if (const double zoom = xournal->getZoom(); selector->userTapped(zoom)) {
-            if (aggregate) {
-                SelectObject(this).atAggregate(pos.x / zoom, pos.y / zoom);
-            } else {
-                SelectObject(this).at(pos.x / zoom, pos.y / zoom, this->selector->isMultiLayerSelection());
-            }
-        }
-        this->selector.reset();
+        this->finalizeSelector(pos);
     } else if (this->textEditor) {
         this->textEditor->mouseReleased();
     }

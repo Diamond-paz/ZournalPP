@@ -42,10 +42,14 @@ public:
     void deleteOn(DeleteViewsRequest, Range rg);
 
 private:
+    double getBorderWidth() const;
+
     const Selector* selector;
     Color selectorColor;
 
     static constexpr double BORDER_WIDTH_IN_PIXELS = 1;
     static constexpr double FILLING_OPACITY = 0.3;
+    static constexpr double DOT_WIDTH_IN_PIXELS = 2.5;
+    static constexpr double DRAWN_FILLING_OPACITY = 0.12;
 };
 };  // namespace xoj::view

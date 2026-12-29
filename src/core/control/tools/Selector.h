@@ -41,6 +41,11 @@ public:
     virtual bool userTapped(double zoom) const = 0;
     virtual const std::vector<BoundaryPoint>& getBoundary() const = 0;
 
+    /// Whether the outline is complete although the pointer is still down
+    virtual bool isClosed() const { return false; }
+    /// Whether the outline is shown as a dotted line that follows the pointer
+    virtual bool isDrawn() const { return false; }
+
     inline auto getViewPool() const -> const std::shared_ptr<xoj::util::DispatchPool<xoj::view::SelectorView>>& {
         return viewPool;
     }
@@ -98,4 +103,24 @@ public:
     bool contains(double x, double y) const override;
     bool userTapped(double zoom) const override;
     const std::vector<BoundaryPoint>& getBoundary() const override;
+};
+
+/**
+ * Draw Select: a dotted line around the elements. The selection is complete when the pointer is released, or as soon as the
+ * line comes back to its start.
+ */
+class DrawSelector: public LassoSelector {
+public:
+    DrawSelector(double x, double y, double zoom);
+
+public:
+    void currentPos(double x, double y) override;
+    bool isClosed() const override;
+    bool isDrawn() const override;
+
+private:
+    const double zoom;
+    double length = 0;
+    bool awayFromStart = false;
+    bool closed = false;
 };

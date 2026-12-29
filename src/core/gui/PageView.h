@@ -184,6 +184,8 @@ public:
 public:  // event handler
     bool onButtonPressEvent(const PositionInputData& pos);
     bool onButtonReleaseEvent(const PositionInputData& pos);
+    /// Select what the outline that is being drawn contains
+    void finalizeSelector(const PositionInputData& pos);
     bool onButtonDoublePressEvent(const PositionInputData& pos);
     bool onButtonTriplePressEvent(const PositionInputData& pos);
     bool onMotionNotifyEvent(const PositionInputData& pos);

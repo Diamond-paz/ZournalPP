@@ -201,3 +201,29 @@ auto LassoSelector::userTapped(double zoom) const -> bool {
 }
 
 auto LassoSelector::getBoundary() const -> const std::vector<BoundaryPoint>& { return boundaryPoints; }
+
+//////////////////////////////////////////////////////////
+
+DrawSelector::DrawSelector(double x, double y, double zoom): LassoSelector(x, y), zoom(zoom) {}
+
+void DrawSelector::currentPos(double x, double y) {
+    // On the screen, so that it does not depend on the zoom
+    constexpr double CLOSING_DISTANCE = 8;
+    constexpr double MIN_DISTANCE = 30;
+    constexpr double MIN_LENGTH = 120;
+
+    if (this->closed) {
+        return;
+    }
+    const BoundaryPoint pos(x, y);
+    this->length += pos.distance(this->boundaryPoints.back());
+    LassoSelector::currentPos(x, y);
+
+    const double distance = pos.distance(this->boundaryPoints.front()) * this->zoom;
+    this->awayFromStart = this->awayFromStart || distance >= MIN_DISTANCE;
+    this->closed = this->awayFromStart && distance <= CLOSING_DISTANCE && this->length * this->zoom >= MIN_LENGTH;
+}
+
+auto DrawSelector::isClosed() const -> bool { return this->closed; }
+
+auto DrawSelector::isDrawn() const -> bool { return true; }

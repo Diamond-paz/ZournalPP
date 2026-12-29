@@ -55,6 +55,8 @@ struct ScreenRenderTheme {
 
     /// The color to draw with for a color of the document
     Color adaptInkColor(Color c, bool highlighter = false) const;
+    /// A color for thin lines on top of the page: c, or as much of the ink color added as it takes to be seen
+    Color readableOnPage(Color c) const;
     cairo_operator_t highlighterOperator() const;
     double highlighterAlpha(double baseAlpha) const;
 };
