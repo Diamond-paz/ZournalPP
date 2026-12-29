@@ -245,6 +245,7 @@ auto InputContext::dispatch(InputEvent event) -> bool {
     const InputDeviceClass actualDeviceClass = event.deviceClass;
     if (this->view) {
         moveEraserCursor(this->view->getEraserCursor(), event);
+        trackTip(event);
     }
     if (event.deviceClass == INPUT_DEVICE_PEN || event.deviceClass == INPUT_DEVICE_ERASER) {
         zournal::win32::recordPenActivity();
@@ -351,6 +352,51 @@ void InputContext::resetAllTransientInputStates() {
     if (this->view) {
         this->view->resetTransientToolStates();
     }
+}
+
+void InputContext::trackTip(const InputEvent& event) {
+    if (event.deviceClass != INPUT_DEVICE_PEN && event.deviceClass != INPUT_DEVICE_MOUSE) {
+        return;
+    }
+    if (event.type == BUTTON_PRESS_EVENT && event.button == 1) {
+        this->tipEvent = event;
+    } else if ((event.type == BUTTON_RELEASE_EVENT && event.button == 1) || event.type == PROXIMITY_OUT_EVENT ||
+               event.type == GRAB_BROKEN_EVENT) {
+        this->tipEvent.reset();
+    } else if (event.type == MOTION_EVENT && this->tipEvent && this->tipEvent->deviceClass == event.deviceClass) {
+        this->tipEvent = event;
+    }
+}
+
+void InputContext::restartWithHeldButton() {
+    this->stylusHandler->restartWithHeldButton();
+    this->mouseHandler->restartWithHeldButton();
+}
+
+void InputContext::beginHeldDragZoom() {
+    if (this->tipEvent) {
+        this->stylusHandler->beginHeldDragZoom(*this->tipEvent);
+        this->mouseHandler->beginHeldDragZoom(*this->tipEvent);
+    }
+}
+
+void InputContext::endHeldDragZoom() {
+    if (this->view->isMagnifyingGlassActive()) {
+        return;
+    }
+    const bool stylus = this->stylusHandler->endHeldDragZoom();
+    const bool mouse = this->mouseHandler->endHeldDragZoom();
+    if ((stylus || mouse) && this->tipEvent && this->getToolHandler()->getToolType() == TOOL_HAND) {
+        if (this->tipEvent->deviceClass == INPUT_DEVICE_MOUSE) {
+            this->mouseHandler->resumeAction(*this->tipEvent);
+        } else {
+            this->stylusHandler->resumeAction(*this->tipEvent);
+        }
+    }
+}
+
+bool InputContext::isBusy() const {
+    return (this->stylusHandler && this->stylusHandler->isBusy()) || (this->mouseHandler && this->mouseHandler->isBusy());
 }
 
 bool InputContext::isAnyInputRunning() const {

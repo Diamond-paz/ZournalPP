@@ -37,72 +37,10 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     auto* ctrl = xournal->view->getControl();
     auto* shm = ctrl->getStylusHotkeyManager();
 
-    // Zournal++ Okular-style middle-button drag-to-zoom (button 2) + Hold Z Eyeglass / Space+Btn zoom
-    const bool spaceHeld = xournal->view->isSpaceHeld();
-    const bool eyeglassActive = xournal->view->isEyeglassModeActive() && !spaceHeld;
-
-    // Plain Ctrl + Left Click -> SyncTeX reverse search on PDF-backed pages
-    if (event.type == BUTTON_PRESS_EVENT && event.button == 1 && !spaceHeld && !eyeglassActive &&
-        !xournal->view->isSpaceBtnZoomActive() && (event.state & GDK_CONTROL_MASK) != 0 &&
-        (event.state & (GDK_SHIFT_MASK | GDK_MOD1_MASK)) == 0) {
-        bool hitSelection = false;
-        if (xournal->selection) {
-            PositionInputData selPos = this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
-            hitSelection =
-                    xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
-                    CURSOR_SELECTION_NONE;
-        }
-        if (!hitSelection) {
-            if (XojPageView* pv = getPageAtCurrentPosition(event); pv && !pv->getTextEditor()) {
-                PageRef page = pv->getPage();
-                if (page && page->getBackgroundType().isPdfPage() && page->getPdfPageNr() != npos) {
-                    PositionInputData relPos = this->getInputDataRelativeToCurrentPage(pv, event);
-                    const double zoom = xournal->view->getZoom();
-                    this->syncTexPending = true;
-                    this->syncTexDownAbsX = event.absolute.x;
-                    this->syncTexDownAbsY = event.absolute.y;
-                    this->syncTexPdfPage = page->getPdfPageNr() + 1;
-                    this->syncTexPageX = relPos.x / zoom;
-                    this->syncTexPageY = relPos.y / zoom;
-                    return true;
-                }
-            }
-        }
-    }
-    if (this->syncTexPending) {
-        if (event.type == MOTION_EVENT) {
-            if (std::hypot(event.absolute.x - this->syncTexDownAbsX, event.absolute.y - this->syncTexDownAbsY) >= 5.0) {
-                this->syncTexPending = false;
-            }
-            return true;
-        }
-        if (event.type == BUTTON_RELEASE_EVENT && event.button == 1) {
-            this->syncTexPending = false;
-            zournal::SyncTexClient::reverseSearchAsync(ctrl, this->syncTexPdfPage, this->syncTexPageX,
-                                                       this->syncTexPageY);
-            return true;
-        }
-    }
-
-    const bool zoomModeClick =
-            (event.button == 1 && (eyeglassActive || xournal->view->isSpaceBtnZoomActive())) ||
-            (spaceHeld && event.button == 3);
-    if (event.type == BUTTON_PRESS_EVENT && (event.button == 2 || zoomModeClick)) {
-        if (event.button == 3) {
-            zournal::win32::recordStylusRightButtonActivity();
-        }
-        pressedButton = event.button;
-        this->beginDragZoom(event);
+    if (this->handleSyncTexClick(event)) {
         return true;
     }
-    if (event.type == MOTION_EVENT && this->dragZoomActive) {
-        this->updateDragZoom(event);
-        return true;
-    }
-    if ((event.type == BUTTON_RELEASE_EVENT && event.button == pressedButton && this->dragZoomActive) ||
-        (event.type == GRAB_BROKEN_EVENT && this->dragZoomActive)) {
-        pressedButton = BUTTON_NONE;
-        this->endDragZoom();
+    if (this->handleMagnifyingGlass(event)) {
         return true;
     }
 
@@ -184,17 +122,14 @@ auto MouseInputHandler::handleImpl(InputEvent const& event) -> bool {
     return false;
 }
 
-void MouseInputHandler::beginButtonDragZoom(InputEvent const& event) {
-    this->pressedButton = event.button;
-    this->beginDragZoom(event);
+void MouseInputHandler::markPressed() {
+    PenInputHandler::markPressed();
+    this->pressedButton = 1;
 }
 
 void MouseInputHandler::resetTransientState() {
-    this->syncTexPending = false;
-    if (this->dragZoomActive) {
-        this->pressedButton = BUTTON_NONE;
-        this->endDragZoom();
-    }
+    this->syncTexPress.reset();
+    this->resetMagnifyingGlass();
     const bool wasRunning = this->inputRunning || this->lasso == Lasso::RUNNING;
     this->lassoButtonHeld = false;
     this->lasso = Lasso::NONE;

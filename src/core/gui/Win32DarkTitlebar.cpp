@@ -39,13 +39,6 @@ bool isRecent(const std::atomic<uint64_t>& tick, uint64_t maxAgeMs) {
 
 bool isRecentStylusRightButton() { return isRecent(gLastStylusRightBtnTickMs, 600); }
 
-bool isPenInUse() {
-    // Set for mouse messages that Windows itself derives from a pen or a finger
-    constexpr LPARAM PEN_SIGNATURE = 0xFF515700;
-    constexpr LPARAM PEN_SIGNATURE_MASK = 0xFFFFFF00;
-    return isRecent(gLastPenTickMs, 1500) || (GetMessageExtraInfo() & PEN_SIGNATURE_MASK) == PEN_SIGNATURE;
-}
-
 void trackPen(UINT msg, WPARAM wParam) {
     // From WM_NCPOINTERUPDATE to WM_POINTERLEAVE: also hovering above the title bar counts
     if (msg >= WM_NCPOINTERUPDATE && msg <= WM_POINTERLEAVE) {
@@ -314,6 +307,13 @@ void recordStylusRightButtonActivity() {
 
 void recordPenActivity() { gLastPenTickMs.store(GetTickCount64(), std::memory_order_release); }
 
+bool isPenInUse() {
+    // Set for mouse messages that Windows itself derives from a pen or a finger
+    constexpr LPARAM PEN_SIGNATURE = 0xFF515700;
+    constexpr LPARAM PEN_SIGNATURE_MASK = 0xFFFFFF00;
+    return isRecent(gLastPenTickMs, 1500) || (GetMessageExtraInfo() & PEN_SIGNATURE_MASK) == PEN_SIGNATURE;
+}
+
 bool isRightMouseButtonDown() { return GetKeyState(VK_RBUTTON) < 0; }
 
 }  // namespace zournal::win32
@@ -332,6 +332,8 @@ void allowAnyProcessSetForeground() {}
 void installCanvasContextMenuGuard(GtkWidget*, GtkWidget*) {}
 void recordStylusRightButtonActivity() {}
 void recordPenActivity() {}
+
+bool isPenInUse() { return false; }
 bool isRightMouseButtonDown() { return false; }
 }  // namespace zournal::win32
 

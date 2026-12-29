@@ -96,7 +96,7 @@ const char* StylusHotkeyManager::triggerLabel(StylusTrigger t) {
         case StylusTrigger::ERASER_TAIL:
             return "Eraser Tail (Hardware)";
         case StylusTrigger::SPACE_BTN1:
-            return "Space + Button 1";
+            return "Space or Hand Tool + Button 1";
         case StylusTrigger::SPACE_BTN2:
             return "Space + Button 2";
         default:
@@ -144,7 +144,7 @@ const char* StylusHotkeyManager::actionLabel(StylusAction a) {
         case StylusAction::TEMP_ERASER_HOLD:
             return "Temporary Eraser (Hold)";
         case StylusAction::TEMP_SELECTION_HOLD:
-            return "Temporary Selection (Hold)";
+            return "Draw Select (Hold)";
         case StylusAction::HAND_HOLD:
             return "Hand / Pan (Hold)";
         case StylusAction::HAND_TOGGLE:
@@ -264,6 +264,9 @@ std::string StylusHotkeyManager::toolAndModeLabel(ToolType tool, DrawingType dra
         case TOOL_SELECT_REGION:
             base = "Lasso Select";
             break;
+        case TOOL_SELECT_DRAW:
+            base = "Draw Select";
+            break;
         case TOOL_SELECT_RECT:
             base = "Rect Select";
             break;
@@ -349,6 +352,13 @@ void StylusHotkeyManager::load() {
         doubleTapEnabled_ = g_key_file_get_boolean(kf, kGlobalGroup, "doubleTapEnabled", nullptr) != FALSE;
     }
 
+    if (gchar* mode = g_key_file_get_string(kf, kGlobalGroup, "selectionMode", nullptr)) {
+        if (const ToolType tool = toolTypeFromString(mode); isSelectToolType(tool)) {
+            selectionMode_ = tool;
+        }
+        g_free(mode);
+    }
+
     std::string activeName = "Default";
     if (gchar* an = g_key_file_get_string(kf, kGlobalGroup, "activeProfile", nullptr)) {
         activeName = an;
@@ -402,6 +412,7 @@ void StylusHotkeyManager::save() const {
     g_key_file_set_integer(kf, kGlobalGroup, "dragPx", dragPx_);
     g_key_file_set_boolean(kf, kGlobalGroup, "doubleTapEnabled", doubleTapEnabled_ ? TRUE : FALSE);
     g_key_file_set_string(kf, kGlobalGroup, "activeProfile", getActiveProfileName().c_str());
+    g_key_file_set_string(kf, kGlobalGroup, "selectionMode", std::string(toolTypeToString(selectionMode_)).c_str());
 
     for (const auto& prof: profiles_) {
         const std::string group = "Profile:" + prof.name;
@@ -645,6 +656,9 @@ void StylusHotkeyManager::recordRawEvent(uint32_t rawButton, const std::string& 
 void StylusHotkeyManager::notifyActiveToolChanged(ToolType tool, DrawingType drawingType) {
     if (!isSelectToolType(tool)) {
         lastNonSelectTool_ = tool;
+    } else if (!temporaryTool_ && tool != selectionMode_) {
+        selectionMode_ = tool;
+        save();
     }
     liveState_.activeTool = toolAndModeLabel(tool, drawingType);
     emitLive();
@@ -710,8 +724,8 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
         case StylusAction::NONE:
             break;
         case StylusAction::TOGGLE_PEN_ERASER:
-            // Strict Pen <-> Eraser rule: Eraser -> Pen; ANY other tool -> Eraser!
-            if (cur == TOOL_ERASER) {
+            // Eraser and selection tools -> Pen; any other tool -> Eraser
+            if (cur == TOOL_ERASER || isSelectToolType(cur) || xoj::tool::isPdfSelectionTool(cur)) {
                 control_->selectTool(TOOL_PEN);
             } else {
                 control_->selectTool(TOOL_ERASER);
@@ -722,7 +736,7 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
                 control_->selectTool(lastNonSelectTool_);
             } else {
                 lastNonSelectTool_ = cur;
-                control_->selectTool(TOOL_SELECT_REGION);
+                control_->selectTool(selectionMode_);
             }
             break;
         case StylusAction::TEMP_ERASER_HOLD:
@@ -731,8 +745,8 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
             }
             break;
         case StylusAction::TEMP_SELECTION_HOLD:
-            if (!isRelease && !isSelectToolType(cur)) {
-                control_->selectTool(TOOL_SELECT_REGION);
+            if (!isRelease && cur != TOOL_SELECT_DRAW) {
+                selectTemporarily(TOOL_SELECT_DRAW);
             }
             break;
         case StylusAction::HAND_HOLD:
@@ -788,6 +802,12 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
     }
 }
 
+void StylusHotkeyManager::selectTemporarily(ToolType tool) {
+    const bool outer = std::exchange(temporaryTool_, true);
+    control_->selectTool(tool);
+    temporaryTool_ = outer;
+}
+
 void StylusHotkeyManager::startHoldTimer(LogicalStylusButton btn, int ms) {
     auto& st = btnStates_[static_cast<size_t>(btn)];
     auto* payload = new TimerPayload{this, btn};
@@ -816,13 +836,22 @@ void StylusHotkeyManager::engageHold(LogicalStylusButton btn, bool fromDrag) {
     st.engagedHoldAction = holdAct;
     recordRawEvent(st.rawButton, fromDrag ? "hold-drag" : "hold", "");
     if (st.immediateSelectionStarted && holdAct == StylusAction::TEMP_SELECTION_HOLD) {
-        // Already switched to TOOL_SELECT_REGION and started lasso immediately on press
+        // Already switched to TOOL_SELECT_DRAW and started lasso immediately on press
         if (fromDrag) {
             st.selectionDragStarted = true;
         }
         return;
     }
     executeAction(holdAct, false);
+}
+
+void StylusHotkeyManager::onTipDown() {
+    for (auto btn: {LogicalStylusButton::BTN1, LogicalStylusButton::BTN2, LogicalStylusButton::BTN3}) {
+        const auto& st = btnStates_[static_cast<size_t>(btn)];
+        if (st.down && !st.immediateSelectionStarted && getAction(holdTriggerFor(btn)) != StylusAction::NONE) {
+            engageHold(btn, true);
+        }
+    }
 }
 
 void StylusHotkeyManager::restoreFromHold(ButtonState& st) {
@@ -920,9 +949,8 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
 
     // Button 2 immediate lasso: switch to Selection and start lasso drag right at press coordinates
     if (btn == LogicalStylusButton::BTN2 && getAction(StylusTrigger::BTN2_HOLD) == StylusAction::TEMP_SELECTION_HOLD) {
-        if (control_ && control_->getToolHandler() &&
-            control_->getToolHandler()->getToolType() != TOOL_SELECT_REGION) {
-            control_->selectTool(TOOL_SELECT_REGION);
+        if (control_ && control_->getToolHandler() && control_->getToolHandler()->getToolType() != TOOL_SELECT_DRAW) {
+            selectTemporarily(TOOL_SELECT_DRAW);
         }
         st.immediateSelectionStarted = true;
         out.startImmediateSelection = true;
@@ -1008,11 +1036,10 @@ StylusUpOutcome StylusHotkeyManager::onButtonUp(LogicalStylusButton btn) {
                     control_->selectTool(st.preTapLastNonSelectTool);
                 }
             } else {
-                // Keep TOOL_SELECT_REGION active (toggled ON)
+                // Only a tap: change to the selection tool that is in use, which need not be the one for the button
                 lastNonSelectTool_ = st.holdPrevTool;
-                if (control_ && control_->getToolHandler() &&
-                    control_->getToolHandler()->getToolType() != TOOL_SELECT_REGION) {
-                    control_->selectTool(TOOL_SELECT_REGION);
+                if (control_) {
+                    control_->selectTool(selectionMode_);
                 }
             }
         } else {

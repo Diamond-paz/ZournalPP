@@ -264,19 +264,9 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (keyval == GDK_KEY_e || keyval == GDK_KEY_E) {
-            if (this->spaceTempHandActive) {
-                this->eKeyHeld = true;
-                this->spaceBtnZoomActive = true;
-                this->spaceUsedForPanOrZoom = true;
-                this->getCursor()->updateCursor();
-                return true;
-            }
             if (!this->eKeyHeld) {
                 this->eKeyHeld = true;
-                if (auto* shm = control->getStylusHotkeyManager()) {
-                    shm->onButtonDown(zournal::LogicalStylusButton::BTN1, 2, 0.0, 0.0, false,
-                                      "Keyboard / Stylus Button 1 (E)", GDK_SOURCE_KEYBOARD, "");
-                }
+                this->stylusButton1Down(2, {0.0, 0.0}, "Keyboard / Stylus Button 1 (E)", GDK_SOURCE_KEYBOARD);
             }
             return true;
         }
@@ -487,35 +477,59 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
-    if ((event.keyval == GDK_KEY_e || event.keyval == GDK_KEY_E) && (this->eKeyHeld || this->spaceBtnZoomActive)) {
-        if (this->spaceBtnZoomActive) {
-            this->spaceBtnZoomActive = false;
-            this->eKeyHeld = false;
-            this->getCursor()->updateCursor();
-            return true;
-        }
+    if ((event.keyval == GDK_KEY_e || event.keyval == GDK_KEY_E) && this->eKeyHeld) {
         this->eKeyHeld = false;
-        this->eKeyUsedForErasing = false;
-        this->eKeyWasAlreadyEraser = false;
-        if (auto* shm = control->getStylusHotkeyManager()) {
-            shm->onButtonUp(zournal::LogicalStylusButton::BTN1);
-        }
+        this->stylusButton1Up();
         return true;
     }
 
     return false;
 }
 
-void XournalView::notifyEraserStrokeUsed() {
-    if (this->eKeyHeld) {
-        this->eKeyUsedForErasing = true;
+void XournalView::stylusButton1Down(guint32 rawButton, xoj::util::Point<double> pos, const std::string& device,
+                                    GdkInputSource source) {
+    using namespace zournal;
+    auto* shm = control->getStylusHotkeyManager();
+    auto* input = GTK_XOURNAL(widget)->input;
+    const bool hand = this->spaceTempHandActive || control->getToolHandler()->getToolType() == TOOL_HAND;
+
+    if (hand && !shm->isCaptureActive() && shm->getAction(StylusTrigger::SPACE_BTN1) == StylusAction::DRAG_ZOOM) {
+        this->spaceBtnZoomActive = true;
+        this->button1DownTimeUs = g_get_monotonic_time();
+        this->button1Zoomed = false;
+        if (this->spaceTempHandActive) {
+            this->spaceUsedForPanOrZoom = true;
+        }
+        input->beginHeldDragZoom();
+        this->getCursor()->updateCursor();
+        return;
+    }
+    shm->onButtonDown(LogicalStylusButton::BTN1, rawButton, pos.x, pos.y, this->spaceTempHandActive, device, source, "");
+    input->restartWithHeldButton();
+}
+
+void XournalView::stylusButton1Up() {
+    using namespace zournal;
+    auto* shm = control->getStylusHotkeyManager();
+    if (!this->spaceBtnZoomActive) {
+        shm->onButtonUp(LogicalStylusButton::BTN1);
+        return;
+    }
+    this->spaceBtnZoomActive = false;
+    GTK_XOURNAL(widget)->input->endHeldDragZoom();
+    this->getCursor()->updateCursor();
+
+    // Pressed only for a moment: what a tap does with every other tool
+    const gint64 heldMs = (g_get_monotonic_time() - this->button1DownTimeUs) / 1000;
+    if (!this->spaceTempHandActive && !this->button1Zoomed && heldMs < shm->getHoldMs()) {
+        shm->onButtonDown(LogicalStylusButton::BTN1, 2, 0.0, 0.0, false, shm->getLiveState().deviceName, GDK_SOURCE_PEN,
+                          "");
+        shm->onButtonUp(LogicalStylusButton::BTN1);
     }
 }
 
 void XournalView::resetTransientToolStates() {
     this->eKeyHeld = false;
-    this->eKeyUsedForErasing = false;
-    this->eKeyWasAlreadyEraser = false;
     this->spaceBtnZoomActive = false;
 
     if (this->spaceTempHandActive) {
@@ -625,6 +639,20 @@ bool XournalView::isSpaceBtnZoomActive() const { return this->spaceBtnZoomActive
 
 bool XournalView::isEyeglassModeActive() const { return this->eyeglassModeActive; }
 
+void XournalView::setSpaceBtnZoomActive(bool active) {
+    this->spaceBtnZoomActive = active;
+    this->getCursor()->updateCursor();
+}
+
+bool XournalView::isMagnifyingGlassActive() const {
+    return this->spaceBtnZoomActive || (this->eyeglassModeActive && !this->spaceTempHandActive);
+}
+
+bool XournalView::isNavigating() const {
+    return this->spaceTempHandActive || this->isMagnifyingGlassActive() ||
+           control->getToolHandler()->getToolType() == TOOL_HAND;
+}
+
 void XournalView::setEyeglassMode(bool active, bool restorePrev) {
     if (this->eyeglassModeActive == active) {
         return;
@@ -644,6 +672,7 @@ void XournalView::setEyeglassMode(bool active, bool restorePrev) {
 }
 
 void XournalView::notifySpacePanOrZoomUsed() {
+    this->button1Zoomed = true;
     if (this->spaceTempHandActive) {
         this->spaceUsedForPanOrZoom = true;
     }

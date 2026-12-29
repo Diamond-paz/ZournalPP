@@ -51,6 +51,11 @@ void recordStylusRightButtonActivity();
 void recordPenActivity();
 
 /**
+ * @return whether the event that is being processed comes from a pen, although its driver may report a mouse
+ */
+bool isPenInUse();
+
+/**
  * @return whether the right mouse button is down as of the message being processed
  */
 bool isRightMouseButtonDown();

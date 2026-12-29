@@ -14,6 +14,7 @@
 
 #include "control/Control.h"                    // for Control
 #include "control/StylusHotkeyManager.h"        // for StylusHotkeyManager
+#include "control/SyncTexClient.h"              // for SyncTexClient
 #include "control/ToolEnums.h"                  // for TOOL_HAND, TOOL_IMAGE
 #include "control/ToolHandler.h"                // for ToolHandler
 #include "control/jobs/XournalScheduler.h"      // for XournalScheduler
@@ -23,11 +24,13 @@
 #include "control/zoom/ZoomControl.h"           // for ZoomControl
 #include "gui/Layout.h"                         // for Layout
 #include "gui/PageView.h"                       // for XojPageView
+#include "gui/Win32DarkTitlebar.h"              // for isPenInUse
 #include "gui/XournalView.h"                    // for XournalView
 #include "gui/XournalppCursor.h"                // for XournalppCursor
 #include "gui/scroll/ScrollHandling.h"          // for ScrollHandling
 #include "gui/widgets/XournalWidget.h"          // for GtkXournal
 #include "model/Point.h"                        // for Point, Point::NO_PRES...
+#include "model/XojPage.h"                      // for XojPage
 #include "util/Assert.h"                        // for xoj_assert
 #include "util/Point.h"                         // for Point
 #include "util/Util.h"                          // for execInUiThread
@@ -357,6 +360,157 @@ void PenInputHandler::endDragZoom() {
     }
 }
 
+void PenInputHandler::beginButtonDragZoom(InputEvent const& event) {
+    this->zoomButton = event.button;
+    this->beginDragZoom(event);
+}
+
+bool PenInputHandler::handleMagnifyingGlass(InputEvent const& event) {
+    XournalView* view = this->inputContext->getView();
+    const bool isMouse = event.deviceClass == INPUT_DEVICE_MOUSE;
+
+    switch (event.type) {
+        case BUTTON_PRESS_EVENT:
+            if (event.button == 3 && view->isSpaceHeld()) {
+                zournal::win32::recordStylusRightButtonActivity();
+                if (isMouse && !zournal::win32::isPenInUse()) {
+                    this->beginButtonDragZoom(event);
+                    return true;
+                }
+                // The button of a pen can be pressed while it hovers: wait for the tip
+                this->zoomPrepared = true;
+                view->setSpaceBtnZoomActive(true);
+                if (this->inputContext->isTipDown()) {
+                    this->zoomButton = 1;
+                    this->beginDragZoom(event);
+                }
+                return true;
+            }
+            if ((event.button == 1 && view->isMagnifyingGlassActive()) || (event.button == 2 && isMouse)) {
+                this->beginButtonDragZoom(event);
+                return true;
+            }
+            return false;
+        case MOTION_EVENT:
+            if (!this->dragZoomActive) {
+                return false;
+            }
+            this->updateDragZoom(event);
+            return true;
+        case BUTTON_RELEASE_EVENT:
+            if (this->zoomPrepared && event.button == 3) {
+                this->zoomPrepared = false;
+                view->setSpaceBtnZoomActive(false);
+                this->inputContext->endHeldDragZoom();
+                return true;
+            }
+            if (this->dragZoomActive && event.button == this->zoomButton) {
+                this->zoomButton = 0;
+                this->endDragZoom();
+                return true;
+            }
+            return false;
+        case GRAB_BROKEN_EVENT:
+            if (!this->dragZoomActive) {
+                return false;
+            }
+            this->resetMagnifyingGlass();
+            return true;
+        default:
+            return false;
+    }
+}
+
+void PenInputHandler::resetMagnifyingGlass() {
+    if (this->zoomPrepared) {
+        this->zoomPrepared = false;
+        this->inputContext->getView()->setSpaceBtnZoomActive(false);
+    }
+    this->zoomButton = 0;
+    this->endDragZoom();
+}
+
+void PenInputHandler::beginHeldDragZoom(InputEvent const& event) {
+    if (!this->handDragging) {
+        return;
+    }
+    this->handDragging = false;
+    this->sequenceStartPage = nullptr;
+    this->deviceClassPressed = false;
+    this->inputRunning = false;
+    this->inputContext->getView()->getCursor()->setMouseDown(false);
+    this->zoomButton = 1;
+    this->beginDragZoom(event);
+}
+
+bool PenInputHandler::endHeldDragZoom() {
+    if (!this->dragZoomActive || this->zoomButton != 1) {
+        return false;
+    }
+    this->zoomButton = 0;
+    this->endDragZoom();
+    return true;
+}
+
+void PenInputHandler::resumeAction(InputEvent const& event) {
+    this->markPressed();
+    this->actionStart(event);
+}
+
+bool PenInputHandler::handleSyncTexClick(InputEvent const& event) {
+    constexpr double CLICK_DISTANCE = 5.0;
+
+    if (this->syncTexPress) {
+        if (event.type == MOTION_EVENT) {
+            if (this->syncTexPress->absolute.distance(event.absolute) < CLICK_DISTANCE) {
+                return true;
+            }
+            // Not a click: do what the tool does when it is dragged from there
+            const InputEvent press = *this->syncTexPress;
+            this->syncTexPress.reset();
+            this->syncTexRefused = true;
+            this->handleImpl(press);
+            this->syncTexRefused = false;
+            return false;
+        }
+        if (event.type == BUTTON_RELEASE_EVENT && event.button == 1) {
+            const InputEvent press = *this->syncTexPress;
+            this->syncTexPress.reset();
+            if (XojPageView* pv = getPageAtCurrentPosition(press)) {
+                const PositionInputData pos = this->getInputDataRelativeToCurrentPage(pv, press);
+                XournalView* view = this->inputContext->getView();
+                zournal::SyncTexClient::reverseSearchAsync(view->getControl(), pv->getPage()->getPdfPageNr() + 1,
+                                                           pos.x / view->getZoom(), pos.y / view->getZoom());
+            }
+            return true;
+        }
+        return false;
+    }
+
+    constexpr auto MODIFIERS = GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_MOD1_MASK;
+    XournalView* view = this->inputContext->getView();
+    if (event.type != BUTTON_PRESS_EVENT || event.button != 1 || (event.state & MODIFIERS) != GDK_CONTROL_MASK ||
+        this->syncTexRefused || view->isSpaceHeld() || view->isMagnifyingGlassActive()) {
+        return false;
+    }
+    if (EditSelection* sel = view->getSelection()) {
+        const PositionInputData pos = this->getInputDataRelativeToCurrentPage(sel->getView(), event);
+        if (sel->getSelectionTypeForPos(pos.x, pos.y, view->getZoom()) != CURSOR_SELECTION_NONE) {
+            return false;
+        }
+    }
+    XojPageView* pv = getPageAtCurrentPosition(event);
+    if (!pv || pv->getTextEditor()) {
+        return false;
+    }
+    const PageRef page = pv->getPage();
+    if (!page || !page->getBackgroundType().isPdfPage() || page->getPdfPageNr() == npos) {
+        return false;
+    }
+    this->syncTexPress = event;
+    return true;
+}
+
 void PenInputHandler::updateCursor(InputEvent const& event) {
     XournalppCursor* cursor = this->inputContext->getView()->getCursor();
     cursor->setInsidePage(getPageAtCurrentPosition(event) != nullptr);
@@ -373,16 +527,37 @@ void PenInputHandler::cancelAction() {
     this->inputRunning = false;
 }
 
-void PenInputHandler::interruptAction(InputEvent const& event) {
+bool PenInputHandler::isFreshStroke(guint32 now) const {
     constexpr guint32 ACCIDENTAL_STROKE_MS = 250;
     constexpr double ACCIDENTAL_STROKE_PX = 20.0;
 
-    if (this->inputRunning && !this->handDragging && this->inputContext->getToolHandler()->isDrawingTool() &&
-        event.timestamp - this->lastActionStartTimeStamp < ACCIDENTAL_STROKE_MS &&
-        this->sequenceStartPosition.distance(this->lastEvent.absolute) < ACCIDENTAL_STROKE_PX) {
+    return this->inputRunning && !this->handDragging && this->inputContext->getToolHandler()->isDrawingTool() &&
+           now - this->lastActionStartTimeStamp < ACCIDENTAL_STROKE_MS &&
+           this->sequenceStartPosition.distance(this->lastEvent.absolute) < ACCIDENTAL_STROKE_PX;
+}
+
+void PenInputHandler::interruptAction(InputEvent const& event) {
+    if (isFreshStroke(event.timestamp)) {
         cancelAction();
     }
     resetTransientState();
+    stopKineticPan();
+}
+
+void PenInputHandler::restartWithHeldButton() {
+    if (this->lassoButtonHeld || !isFreshStroke(this->lastEvent.timestamp) ||
+        this->inputContext->getToolHandler()->getToolType() == TOOL_ERASER) {
+        return;
+    }
+    const InputEvent start = this->sequenceStartEvent;
+    const InputEvent last = this->lastEvent;
+    cancelAction();
+    resumeAction(start);  // This changes to the tool of the button
+    actionMotion(last);
+}
+
+bool PenInputHandler::isBusy() const {
+    return this->inputRunning || this->dragZoomActive || this->lassoButtonHeld || this->syncTexPress.has_value();
 }
 
 void PenInputHandler::beginLasso(InputEvent const& event) {
@@ -511,6 +686,12 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     this->lastActionStartTimeStamp = event.timestamp;
     this->sequenceStartPosition = event.absolute;
+    this->sequenceStartEvent = event;
+
+    auto* stylusSettings = this->inputContext->getView()->getControl()->getStylusHotkeyManager();
+    if (event.button == 1 && !this->lassoButtonHeld && stylusSettings) {
+        stylusSettings->onTipDown();
+    }
 
     XojPageView* currentPage = this->getPageAtCurrentPosition(event);
     // set reference data for handling of entering/leaving page
@@ -522,7 +703,6 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
 
     // Used for pressure inference
     this->lastPressure = 0.0;
-    auto* stylusSettings = this->inputContext->getView()->getControl()->getStylusHotkeyManager();
     this->penPressure =
             event.tablet && stylusSettings ? stylusSettings->getPenPressure(*event.tablet) : zournal::PenPressure{};
 
@@ -550,9 +730,6 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
         this->beginHandDrag(event);
     } else {
         this->stopKineticPan();
-        if (toolType == TOOL_ERASER) {
-            xournal->view->notifyEraserStrokeUsed();
-        }
     }
 
     this->sequenceStartPage = currentPage;

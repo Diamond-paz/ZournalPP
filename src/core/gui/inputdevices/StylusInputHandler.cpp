@@ -39,73 +39,10 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     auto* ctrl = xournal->view->getControl();
     auto* shm = ctrl->getStylusHotkeyManager();
 
-    // Zournal++ Eyeglass mode / Space+Button 1/2 drag-to-zoom (Space overrides eyeglass!)
-    const bool spaceHeld = xournal->view->isSpaceHeld();
-    const bool eyeglassActive = xournal->view->isEyeglassModeActive() && !spaceHeld;
-
-    // Plain Ctrl + Left Click -> SyncTeX reverse search on PDF-backed pages
-    if (event.type == BUTTON_PRESS_EVENT && event.button == 1 && !spaceHeld && !eyeglassActive &&
-        !xournal->view->isSpaceBtnZoomActive() && (event.state & GDK_CONTROL_MASK) != 0 &&
-        (event.state & (GDK_SHIFT_MASK | GDK_MOD1_MASK)) == 0) {
-        bool hitSelection = false;
-        if (xournal->selection) {
-            PositionInputData selPos = this->getInputDataRelativeToCurrentPage(xournal->selection->getView(), event);
-            hitSelection =
-                    xournal->selection->getSelectionTypeForPos(selPos.x, selPos.y, xournal->view->getZoom()) !=
-                    CURSOR_SELECTION_NONE;
-        }
-        if (!hitSelection) {
-            if (XojPageView* pv = getPageAtCurrentPosition(event); pv && !pv->getTextEditor()) {
-                PageRef page = pv->getPage();
-                if (page && page->getBackgroundType().isPdfPage() && page->getPdfPageNr() != npos) {
-                    PositionInputData relPos = this->getInputDataRelativeToCurrentPage(pv, event);
-                    const double zoom = xournal->view->getZoom();
-                    this->syncTexPending = true;
-                    this->syncTexDownAbsX = event.absolute.x;
-                    this->syncTexDownAbsY = event.absolute.y;
-                    this->syncTexPdfPage = page->getPdfPageNr() + 1;
-                    this->syncTexPageX = relPos.x / zoom;
-                    this->syncTexPageY = relPos.y / zoom;
-                    return true;
-                }
-            }
-        }
-    }
-    if (this->syncTexPending) {
-        if (event.type == MOTION_EVENT) {
-            if (std::hypot(event.absolute.x - this->syncTexDownAbsX, event.absolute.y - this->syncTexDownAbsY) >= 5.0) {
-                this->syncTexPending = false;
-            }
-            return true;
-        }
-        if (event.type == BUTTON_RELEASE_EVENT && event.button == 1) {
-            this->syncTexPending = false;
-            zournal::SyncTexClient::reverseSearchAsync(ctrl, this->syncTexPdfPage, this->syncTexPageX,
-                                                       this->syncTexPageY);
-            return true;
-        }
-    }
-
-    const bool isZoomTriggerPress =
-            event.type == BUTTON_PRESS_EVENT &&
-            ((event.button == 1 && (eyeglassActive || xournal->view->isSpaceBtnZoomActive())) ||
-             (spaceHeld && (event.button == 2 || event.button == 3)));
-    if (isZoomTriggerPress) {
-        if (event.button == 3) {
-            zournal::win32::recordStylusRightButtonActivity();
-        }
-        this->dragZoomButton = event.button;
-        this->beginDragZoom(event);
+    if (this->handleSyncTexClick(event)) {
         return true;
     }
-    if (event.type == MOTION_EVENT && this->dragZoomActive) {
-        this->updateDragZoom(event);
-        return true;
-    }
-    if ((event.type == BUTTON_RELEASE_EVENT && this->dragZoomActive && event.button == this->dragZoomButton) ||
-        (event.type == GRAB_BROKEN_EVENT && this->dragZoomActive)) {
-        this->dragZoomButton = 0;
-        this->endDragZoom();
+    if (this->handleMagnifyingGlass(event)) {
         return true;
     }
 
@@ -120,17 +57,11 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
             return true;
         }
         if (event.type == BUTTON_PRESS_EVENT) {
-            auto out = shm->onButtonDown(zournal::LogicalStylusButton::BTN1, event.button,
-                                         event.absolute.x, event.absolute.y, spaceHeld,
-                                         std::string(event.deviceName), GDK_SOURCE_PEN, "");
-            if (out.startDragZoom) {
-                this->dragZoomButton = event.button;
-                this->beginDragZoom(event);
-            }
+            xournal->view->stylusButton1Down(event.button, event.absolute, std::string(event.deviceName), GDK_SOURCE_PEN);
             return true;
         }
         if (event.type == BUTTON_RELEASE_EVENT) {
-            shm->onButtonUp(zournal::LogicalStylusButton::BTN1);
+            xournal->view->stylusButton1Up();
             return true;
         }
     }
@@ -259,17 +190,9 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
     return false;
 }
 
-void StylusInputHandler::beginButtonDragZoom(InputEvent const& event) {
-    this->dragZoomButton = event.button;
-    this->beginDragZoom(event);
-}
-
 void StylusInputHandler::resetTransientState() {
-    this->syncTexPending = false;
-    if (this->dragZoomActive) {
-        this->dragZoomButton = 0;
-        this->endDragZoom();
-    }
+    this->syncTexPress.reset();
+    this->resetMagnifyingGlass();
     const bool wasRunning = this->inputRunning || this->lasso == Lasso::RUNNING;
     this->lassoButtonHeld = false;
     this->lasso = Lasso::NONE;

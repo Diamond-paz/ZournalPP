@@ -161,6 +161,11 @@ public:
                                    const std::string& deviceName, GdkInputSource source, const std::string& mods);
     StylusMotionOutcome onButtonMotion(LogicalStylusButton btn, double x, double y);
     StylusUpOutcome onButtonUp(LogicalStylusButton btn);
+    /**
+     * The tip of the pen touches the surface (or a mouse button is pressed) to use the tool. A button that is down is meant
+     * to be held then, so its tool is the one to use, however short the button has been down and whatever the pressure is.
+     */
+    void onTipDown();
     void cancelAllHolds();
 
     // Direct action executor (also used for hardware eraser tail)
@@ -169,6 +174,9 @@ public:
     // Track last non-selection tool cleanly for Toggle Selection <-> Previous
     void rememberNonSelectTool(ToolType t);
     ToolType getLastNonSelectTool() const { return lastNonSelectTool_; }
+
+    /// The selection tool that was chosen last. Button 2 switches to it.
+    ToolType getSelectionMode() const { return selectionMode_; }
 
 private:
     struct ButtonState {
@@ -194,6 +202,8 @@ private:
     void startHoldTimer(LogicalStylusButton btn, int ms);
     void engageHold(LogicalStylusButton btn, bool fromDrag);
     void restoreFromHold(ButtonState& st);
+    /// Select a tool for as long as a button is held: it does not count as chosen
+    void selectTemporarily(ToolType tool);
     void emitLive();
     void ensureDefaultProfileExists();
     static StylusTrigger tapTriggerFor(LogicalStylusButton btn);
@@ -212,6 +222,8 @@ private:
 
     std::array<ButtonState, static_cast<size_t>(LogicalStylusButton::COUNT)> btnStates_{};
     ToolType lastNonSelectTool_ = TOOL_PEN;
+    ToolType selectionMode_ = TOOL_SELECT_REGION;
+    bool temporaryTool_ = false;
 
     LiveStylusState liveState_;
     std::function<void(const LiveStylusState&)> liveCb_;

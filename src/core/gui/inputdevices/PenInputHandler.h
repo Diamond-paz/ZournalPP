@@ -12,6 +12,7 @@
 #pragma once
 
 #include <deque>
+#include <optional>
 
 #include <gtk/gtk.h>
 
@@ -85,6 +86,7 @@ protected:
     guint32 lastActionEndTimeStamp = 0U;
     guint32 lastActionStartTimeStamp = 0U;
     xoj::util::Point<double> sequenceStartPosition;
+    InputEvent sequenceStartEvent{};
 
     // Zournal Okular-style VSync kinetic panning + continuous deferred-raster drag zoom
     struct PanSample {
@@ -104,6 +106,12 @@ protected:
 
     bool dragZoomActive = false;
     double dragZoomLastRootY = 0.0;
+    guint32 zoomButton = 0;    ///< The button that has to stay down for the Magnifying Glass
+    bool zoomPrepared = false;  ///< Stylus Button 2 is held with Space: the tip works as Magnifying Glass
+
+    /// Ctrl + click, unless the pointer moves before the button is released
+    std::optional<InputEvent> syncTexPress;
+    bool syncTexRefused = false;
 
     /// Stylus Button 2, reported as button 3, is held to draw a lasso. See handleLassoButton()
     enum class Lasso {
@@ -130,6 +138,22 @@ public:
      */
     void interruptAction(InputEvent const& event);
 
+    /// Whether something is drawn, dragged or held
+    bool isBusy() const;
+
+    /**
+     * Stylus Button 1 was pressed right after the tip has touched the surface: what has been drawn since then was meant for
+     * the tool of the button. A longer stroke is not touched.
+     */
+    void restartWithHeldButton();
+
+    /// The tip is already down and pans: zoom from here on
+    void beginHeldDragZoom(InputEvent const& event);
+    /// @return whether a zoom of the tip was ended although the tip is still down
+    bool endHeldDragZoom();
+    /// Use the tool from here on, as if the tip touched the surface now
+    void resumeAction(InputEvent const& event);
+
 protected:
     /**
      * State machine of Stylus Button 2: a tap switches between lasso and previous tool, a double tap is another action, and
@@ -145,7 +169,29 @@ protected:
     void cancelAction();
     void updateCursor(InputEvent const& event);
 
-    virtual void beginButtonDragZoom(InputEvent const&) {}
+    /// Zoom with the button of this event
+    void beginButtonDragZoom(InputEvent const& event);
+    /**
+     * Magnifying Glass: zoom while the tip or the left button is dragged, or the middle button of a mouse at any time.
+     * It takes contact, never pressure.
+     * @return whether the event was used
+     */
+    bool handleMagnifyingGlass(InputEvent const& event);
+
+    /**
+     * Ctrl + click jumps to the source of what is below the pointer
+     * @return whether the event was used
+     */
+    bool handleSyncTexClick(InputEvent const& event);
+
+    /// Whether what is drawn has only just begun
+    bool isFreshStroke(guint32 now) const;
+
+    /// The main button counts as pressed from now on, although its event was used for something else
+    virtual void markPressed() { this->deviceClassPressed = true; }
+
+    /// The part of resetTransientState() that all devices have in common
+    void resetMagnifyingGlass();
 
     /**
      * Action for the start of an input

@@ -35,9 +35,6 @@ public:
     bool changeTool(InputEvent const& event) override;
     void resetTransientState() override;
 
-protected:
-    void beginButtonDragZoom(InputEvent const& event) override;
-
 private:
     /**
      * How many events since hitting the screen with the stylus are still left to be ignored before actually starting
@@ -48,18 +45,6 @@ private:
      * If -1: Stylus not touching or action already started, handle the event normally
      */
     int eventsToIgnore = -1;
-    guint32 dragZoomButton = 0;
-    gint64 stylus1PressTimeUs = 0;
-    bool stylus1UsedErasing = false;
-    bool stylus1WasAlreadyEraser = false;
-
-    // Plain Ctrl+Left Click SyncTeX reverse search state
-    bool syncTexPending = false;
-    double syncTexDownAbsX = 0.0;
-    double syncTexDownAbsY = 0.0;
-    size_t syncTexPdfPage = 0;
-    double syncTexPageX = 0.0;
-    double syncTexPageY = 0.0;
 
     void setPressedState(InputEvent const& event);
 };

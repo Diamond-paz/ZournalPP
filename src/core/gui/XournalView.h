@@ -178,7 +178,6 @@ public:
     bool onKeyPressEvent(const KeyEvent& event);
     bool onKeyReleaseEvent(const KeyEvent& event);
 
-    void notifyEraserStrokeUsed();
 
     // Zournal++ smooth VSync wheel & keyboard scroll animator
     void smoothScrollBy(double dx, double dy, double tauSec = 0.028);
@@ -189,6 +188,19 @@ public:
     bool isSpaceHeld() const;
     bool isSpaceBtnZoomActive() const;
     bool isEyeglassModeActive() const;
+    void setSpaceBtnZoomActive(bool active);
+    /// Whether dragging zooms: with the Magnifying Glass itself, or with a button that calls it while the page is panned
+    bool isMagnifyingGlassActive() const;
+    /// Whether the page can be moved: only then the scrollbars appear below a hovering pen
+    bool isNavigating() const;
+
+    /**
+     * Stylus Button 1, reported by the pen or as the key E. While the Hand is in use it turns the Hand into the Magnifying
+     * Glass for as long as it is held.
+     */
+    void stylusButton1Down(guint32 rawButton, xoj::util::Point<double> pos, const std::string& device,
+                           GdkInputSource source);
+    void stylusButton1Up();
     void setEyeglassMode(bool active, bool restorePrev = true);
     void notifySpacePanOrZoomUsed();
     void rememberNonEraserTool(ToolType tool);
@@ -254,10 +266,8 @@ private:
     gint64 spaceDownTimeUs = 0;
     ToolType spacePrevTool = TOOL_HAND;
     bool eKeyHeld = false;
-    bool eKeyUsedForErasing = false;
-    bool eKeyWasAlreadyEraser = false;
-    gint64 eKeyDownTimeUs = 0;
-    ToolType eKeyPrevTool = TOOL_HAND;
+    gint64 button1DownTimeUs = 0;
+    bool button1Zoomed = false;
     ToolType lastNonEraserTool = TOOL_PEN;
     ToolType lastNonSelectTool = TOOL_PEN;
     bool spaceBtnZoomActive = false;

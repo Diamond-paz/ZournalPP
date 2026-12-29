@@ -46,18 +46,10 @@ public:
     void resetTransientState() override;
 
 protected:
-    void beginButtonDragZoom(InputEvent const& event) override;
+    void markPressed() override;
 
 private:
     // see button member in https://docs.gtk.org/gdk3/struct.EventButton.html
     static constexpr guint BUTTON_NONE = 0;
     guint pressedButton = BUTTON_NONE;
-
-    // Plain Ctrl+Left Click SyncTeX reverse search state
-    bool syncTexPending = false;
-    double syncTexDownAbsX = 0.0;
-    double syncTexDownAbsY = 0.0;
-    size_t syncTexPdfPage = 0;
-    double syncTexPageX = 0.0;
-    double syncTexPageY = 0.0;
 };

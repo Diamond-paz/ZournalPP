@@ -68,6 +68,9 @@ private:
     };
     std::optional<ButtonHolder> buttonHolder;  ///< The device whose button 3 is held
 
+    /// The last event of the pen tip or the left mouse button, while it is down
+    std::optional<InputEvent> tipEvent;
+
 public:
     enum DeviceType {
         MOUSE,
@@ -100,6 +103,8 @@ private:
      */
     bool redirectToButtonHolder(InputEvent& event);
 
+    void trackTip(const InputEvent& event);
+
     /**
      * Print debug output
      */
@@ -127,6 +132,16 @@ public:
     void focusWidget();
     void resetAllTransientInputStates();
     bool isAnyInputRunning() const;
+    /// Whether something is drawn, dragged or held
+    bool isBusy() const;
+    /// Whether the tip of the pen touches the surface, or the left mouse button is down
+    bool isTipDown() const { return this->tipEvent.has_value(); }
+
+    /// See PenInputHandler
+    void restartWithHeldButton();
+    /// Pan <-> zoom without lifting the tip
+    void beginHeldDragZoom();
+    void endHeldDragZoom();
     void blockDevice(DeviceType deviceType);
     void unblockDevice(DeviceType deviceType);
     bool isBlocked(DeviceType deviceType);
