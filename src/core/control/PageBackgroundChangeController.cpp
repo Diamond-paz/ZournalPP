@@ -343,7 +343,8 @@ void PageBackgroundChangeController::insertNewPage(size_t position, bool automat
             // Inserting into a new/blank file copies the previous page's background
             copyBackgroundFromOtherPage(page, current);
             // The cream papers of earlier versions stay on the pages that have them, but do not spread to new ones
-            const Color paper = page->getBackgroundColor();
+            Color paper = page->getBackgroundColor();
+            paper.alpha = 0xff;
             if (paper == Colors::xopp_antiquewhite || paper == Colors::xopp_bisque) {
                 page->setBackgroundColor(Colors::white);
             }
