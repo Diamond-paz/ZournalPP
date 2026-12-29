@@ -1,5 +1,6 @@
 #include "TextEditionView.h"
 
+#include "control/themes/PdfThemeRegistry.h"
 #include "control/tools/TextEditor.h"
 #include "model/Text.h"
 #include "util/Color.h"
@@ -52,7 +53,8 @@ void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
     xoj::util::CairoSaveGuard saveGuard(cr);
 
     const Text* textElement = this->textEditor->getTextElement();
-    Util::cairo_set_source_rgbi(cr, textElement->getColor());
+    Util::cairo_set_source_rgbi(
+            cr, zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(textElement->getColor()));
 
     // From now on, coordinates are in textElement coordinates
     cairo_translate(cr, textElement->getX(), textElement->getY());

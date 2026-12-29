@@ -196,7 +196,7 @@ void ErasableStrokeView::drawFilling(cairo_t* cr) const {
     }
 }
 
-void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr) const {
+void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr, const zournal::themes::ScreenRenderTheme& theme) const {
     const Stroke& stroke = erasableStroke.stroke;
     std::vector<ErasableStroke::SubSection> sections = erasableStroke.getRemainingSubSectionsVector();
 
@@ -219,8 +219,9 @@ void ErasableStrokeView::paintFilledHighlighter(cairo_t* cr) const {
     xoj_assert(matrix.xx == matrix.yy && matrix.xy == 0 && matrix.yx == 0);
 
     // Initialise the cairo context
-    cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
-    Util::cairo_set_source_rgbi(cr, stroke.getColor(), static_cast<double>(stroke.getFill()) / 255.0);
+    cairo_set_operator(cr, theme.highlighterOperator());
+    Util::cairo_set_source_rgbi(cr, theme.adaptInkColor(stroke.getColor(), true),
+                                static_cast<double>(stroke.getFill()) / 255.0);
 
     const std::vector<Point>& data = stroke.getPointVector();
 

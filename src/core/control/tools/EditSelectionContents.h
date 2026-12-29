@@ -129,17 +129,17 @@ public:
 
 private:
     /**
-     * Delete our internal View buffer,
-     * it will be recreated when the selection is painted next time
-     */
-    void deleteViewBuffer();
-
-    /**
      * Callback to redrawing the buffer asynchrony
      */
     static auto repaintSelection(EditSelectionContents* selection) -> bool;
 
 public:
+    /**
+     * Delete our internal View buffer,
+     * it will be recreated when the selection is painted next time
+     */
+    void deleteViewBuffer();
+
     /**
      * Gets the original view of the contents
      */

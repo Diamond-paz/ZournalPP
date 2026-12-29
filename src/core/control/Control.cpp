@@ -3019,8 +3019,12 @@ void Control::applyPdfTheme(const std::string& themeId, bool chosenByUser) {
                     pages[i]->deleteViewBuffer();
                 }
             }
+            if (auto* selection = xv->getSelection()) {
+                selection->themeChanged();
+            }
             gtk_widget_queue_draw(xv->getWidget());
         }
+        getCursor()->updateCursor();
         if (this->sidebar) {
             this->sidebar->repaintAllPreviews();
         }

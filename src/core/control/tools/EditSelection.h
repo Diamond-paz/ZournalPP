@@ -266,6 +266,9 @@ public:
      */
     void paint(cairo_t* cr, double zoom);
 
+    /// Draw the elements anew, because the theme gives them other colors
+    void themeChanged();
+
     /**
      * Gets the selection's bounding box in view coordinates. This takes document zoom
      * and selection rotation into account.

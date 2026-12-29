@@ -1170,6 +1170,11 @@ void EditSelection::paint(cairo_t* cr, double zoom) {
     }
 }
 
+void EditSelection::themeChanged() {
+    this->contents->deleteViewBuffer();
+    this->view->getXournal()->repaintSelection();
+}
+
 void EditSelection::drawAnchorRotation(cairo_t* cr, double x, double y, double zoom) {
     GdkRGBA selectionColor = view->getSelectionColor();
     gdk_cairo_set_source_rgba(cr, &selectionColor);

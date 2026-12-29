@@ -15,6 +15,8 @@
 
 #include <cairo.h>  // for cairo_t
 
+#include "control/themes/PdfThemeRegistry.h"  // for ScreenRenderTheme
+
 class ErasableStroke;
 class Range;
 
@@ -43,8 +45,9 @@ public:
      * @brief Paint the erasable stroke, after setting up the cairo context, assuming the stroke is filled and made with
      * the highlighter tool
      * @param cr The cairo context
+     * @param theme The theme of the screen
      */
-    void paintFilledHighlighter(cairo_t* cr) const;
+    void paintFilledHighlighter(cairo_t* cr, const zournal::themes::ScreenRenderTheme& theme) const;
 
 private:
     /**

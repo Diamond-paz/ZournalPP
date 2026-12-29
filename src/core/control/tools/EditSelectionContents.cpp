@@ -505,7 +505,9 @@ void EditSelectionContents::paint(cairo_t* cr, double x, double y, double rotati
         cairo_scale(cr2, zoom, zoom);
 
         xoj::view::ElementContainerView view(this);
-        view.draw(xoj::view::Context::createDefault(cr2));
+        auto context = xoj::view::Context::createDefault(cr2);
+        context.screenTheme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme();
+        view.draw(context);
 
         cairo_destroy(cr2);
     }
