@@ -139,7 +139,7 @@ std::string getShortcutForItemId(const std::string& itemId) {
             {"MATH_TEX", "Ctrl+Shift+X"},
             {"VERTICAL_SPACE", "Ctrl+Shift+V"},
             {"SELECT_RECTANGLE", "Ctrl+Shift+R"},
-            {"SELECT_REGION", "S"},
+            {"SELECT_REGION", "Ctrl+Shift+G"},
             {"SELECT_OBJECT", "Ctrl+Shift+O"},
             {"SELECT_PDF_TEXT_LINEAR", "Ctrl+Shift+W"},
             {"SELECT_PDF_TEXT_RECT", "Ctrl+Shift+Y"},

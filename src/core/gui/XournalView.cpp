@@ -305,7 +305,8 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (keyval == GDK_KEY_s || keyval == GDK_KEY_S) {
-            control->selectTool(TOOL_SELECT_REGION);
+            // The one that was used last, as with a tap on Stylus Button 2
+            control->selectTool(control->getStylusHotkeyManager()->getSelectionMode());
             this->requestFocus();
             return true;
         }
