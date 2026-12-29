@@ -38,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\windows-setup\register-zou
 
 ### What to verify on first launch
 - **Window chrome:** Pure-black Windows title bar on the main window (and on every dialog like *Preferences* or *Insert LaTeX*).
-- **Default layout:** **Floating Toolbox** layout with `Fine / Medium / Thick` placed **above** the 11 dynamic color swatches on the left sidebar.
+- **Default layout:** **Floating Toolbox** layout with `Fine / Medium / Thick` placed **above** the four ink colors on the left sidebar.
 - **Default canvas:** White graph paper (`#FFFFFF`) ready for scratch math (independent of the Sepia PDF theme).
 - **Default tool & ink:** **Hand** tool active on launch (so you never accidentally draw when panning), with **Pen** pre-configured to **adaptive black** (`#000000`) and **Highlighter** pre-configured to **yellow**.
 - **Shortcut tooltips:** Hover over any toolbar icon (e.g., Pen, Eraser, Highlighter, Hand, Grid Overlay, Theme Switcher) and verify its tooltip shows both the **tool name and shortcut key**.
@@ -51,13 +51,15 @@ Practice this 2-minute drill on the blank graph page (note: blank unsaved notebo
 
 1. **Switch tools with single keys:**
    - Press **`P`** → selects **Pen** and shifts keyboard focus to the left sidebar.
-   - Use **`Up` / `Down`** arrows to pick a stroke width (`Fine`, `Medium`, `Thick`) or a palette color, then press **`Enter`** (or tap the canvas with your pen) to jump straight back to drawing.
+   - Use **`Up` / `Down`** arrows to pick a stroke width (`Fine`, `Medium`, `Thick`) or an ink color, then press **`Enter`** (or tap the canvas with your pen) to jump straight back to drawing.
    - Press **`Esc`** at any time while in the left sidebar to return focus to the canvas without changing selections.
-2. **Switch colors by number:** Press **`1`–`9`** or **`0`** to jump directly to palette colors 1–10.
+2. **Switch colors and sizes by key:** Press **`1`–`4`** for black, red, blue and yellow, or **`C`** for the next color. Press **`B`** for the next brush size. The brush at the top of the left sidebar shows the current size in millimeters; a click on it goes to the next one, too. Click the color that is already selected to change it; **Restore Default** in the picker brings the original back. A color of your own changes with the theme like the original ones.
 3. **Highlight, draw shapes & sample colors cleanly:**
    - Press **`L`** → **Highlighter** (defaults to yellow; focuses left sidebar for quick width/color selection).
    - Press **`E`** (quick tap) → **Eraser** (tapping `E` again switches back to your previous drawing tool).
-   - Press **`S`** → **Region / Lasso Select** to grab and move strokes with your pen or arrow keys.
+   - Press **`S`** → the selection tool you used last, at first **Select Region**: draw a loop around strokes with a dotted line. The selection closes when you come back to the start, or when you lift the pen. A tap selects the stroke below it. Then move the strokes with your pen or the arrow keys.
+   - The highlighter shows a box as high as its line. For a round cursor, open the menu of the highlighter in the toolbar or **Tools → Highlighter Options**.
+   - Hold **`Shift`** while drawing with the pen or highlighter → a straight line.
    - Draw a shape with **Draw Shape** (rectangle, circle, arrow, line, spline) — once finished, Zournal++ automatically reverts to your previous tool! Pressing **`P`** from Draw Shape also returns immediately to freehand Pen.
    - Open any color picker dialog and click **Eyedropper** to sample a color from **any monitor on your desktop**.
 4. **Practice the Floating Toolbox:** Tap your configured floating-toolbox trigger or switch tools from the top bar — notice how the popup stays open cleanly on Windows without vanishing on cursor entry.
@@ -79,9 +81,12 @@ Zournal++ brings smooth **Okular-inspired** navigation to native GTK3/Cairo rend
    - **Quick Fit Toggle:** Press **`W`** to toggle between **Fit Width** and **Fit Page**.
    - **Standard Zoom:** `Ctrl++` / `Ctrl+-` or `Ctrl+Mouse Wheel`.
 3. **Pen Tablet / Stylus Buttons (e.g., Huion / Wacom — unified with VS Code):**
-   - **Stylus Button 1:** Tap to toggle **Eraser**; **hold** for temporary Eraser (supports both native stylus button events and Huion's default `'E'` hold mapping); releasing snaps right back to Pen/Highlighter.
-   - **Stylus Button 2:** Tap to toggle **Lasso Selection**; **hold + drag** for immediate Lasso Selection with zero stray dot and zero right-click context menu.
-   - **`Space` + Stylus Button 1 / 2:** Hold and drag up/down for smooth continuous **zoom in/out** without touching the toolbar.
+   - **Stylus Button 1:** Tap to toggle **Eraser** (from a selection tool: back to **Pen**); **hold** for temporary Eraser (supports both native stylus button events and Huion's default `'E'` hold mapping); releasing snaps right back to Pen/Highlighter.
+   - **Stylus Button 2:** Tap to switch between the **selection tool you used last** and your tool; **hold + touch** for immediate **Select Region** with zero stray dot and zero right-click context menu. You can also hold the button before the pen comes near.
+   - A held button starts to work as soon as the tip touches the page, however lightly. Nothing happens while the pen only hovers.
+   - **Zoom with the pen:** With **`Space`** or the **Hand** tool, hold **Button 1** → **Magnifying Glass**; touch the page and drag up/down. **`Space` + Button 2** zooms in the same way.
+4. **Dial of a Huion tablet:** Turn it to zoom or scroll smoothly. The button in its middle switches between the modes of the Huion driver; zoom and scroll are the two that Zournal++ uses.
+5. **Pen pressure:** **Preferences → Stylus & Hotkeys → Pen Pressure of This Tablet** has the simple mode (thickness and evenness) and a curve with three points that you can drag. Each tablet has its own settings. 100 % is the size of the brush; the switch below the diagram allows lines up to 150 %.
 
 ---
 
@@ -94,12 +99,13 @@ Open any PDF (or drag a sample `.pdf` onto the Zournal++ window) and try the liv
    - Slots 1–5 (Defaults, lightest → darkest): **Catppuccin Latte**, **Sepia** *(the program always starts with the theme in slot 2)*, **Dracula**, **Catppuccin Mocha**, **Pure B&W Inverted**
 2. **Watch everything adapt dynamically:**
    - Notice the PDF page background, text contrast, surround color, and active page border change instantaneously (baked into cached page buffers with zero toolbar flicker).
-   - Notice your **left-sidebar color palette** swaps automatically to the active theme's matching `.gpl` palette!
-   - Draw with **Pen Color 1 (Adaptive Black)** on **Original White**, then switch to **Dracula** or **Catppuccin Mocha** — your black ink automatically adapts to crisp light foreground ink on dark paper, while chromatic strokes remain vivid and highlighters switch to dark-friendly screen blending!
+   - The four ink colors on the left change with the theme, and so do the strokes that are already on the page. Files and exports keep the real colors.
+   - Draw with **color 1 (black)** on **Original White**, then switch to **Dracula** or **Catppuccin Mocha** — your black ink automatically adapts to crisp light foreground ink on dark paper, while chromatic strokes remain vivid and highlighters switch to dark-friendly screen blending!
 3. **Customize Quick Slots via Drag-and-Drop:**
    - Drag any quick-slot swatch (Slots 1–5) directly onto another slot on the toolbar to **reorder** them.
    - Click the **`▾` More Themes** button next to the swatches to browse all **20 built-in themes** (including **Sky Blue**, Nord, Gruvbox, Tokyo Night, Solarized, Everforest, Rosé Pine, Obsidian, and Warm Graph Cream).
    - Click themes repeatedly inside the menu to preview them live — **the menu stays open** with the active theme highlighted until you click outside! Drag any favorite onto Slots 1–5 to pin it.
+   - The **`›`** button next to a theme opens its colors: page, the four inks, window, border and selection. **Restore Defaults** brings the original back.
 4. **Toggle the PDF Graph Grid Overlay:**
    - Press **`G`** (or click the **Grid** icon next to the theme switcher) to overlay a crisp 5 mm graph grid directly on top of a PDF for clean alignment when writing math solutions.
    - Click the dropdown arrow beside the grid icon to adjust **PDF Grid Opacity (5%–100%)** live.
@@ -140,9 +146,12 @@ This is the core loop uniting **VS Code (`LaTeX-IDE-Workflow`)** and **Zournal++
      - `sample_annotated.pdf` *(clean white PDF updated atomically on a background thread after 500 ms idle or on tab switch/close/quit)*
    - Notice `sample.pdf` itself is **never overwritten and never locked** on Windows (PDFs are loaded into RAM), and if VS Code still has `sample.pdf` open, your new stroke appears live on its `<canvas>` overlay without flickering!
    - Conversely, if you draw a quick stroke in VS Code's **LaTeX Workshop PDF Reader**, Zournal++ detects the external `.xopp` update and shows a **`↻ Updated (F5)`** pill (and auto-reloads cleanly when focused and idle, or immediately on **`F5`**).
-4. **Verify clean white export:**
+4. **Jump between the PDF and the `.tex` file:**
+   - Put the cursor on a line in the editor and press **`Alt+Enter`**: the viewers that are open show the place, that is Zournal++, the PDF Reader, or both. None of them is opened for it.
+   - Hold **`Alt`** and click on the PDF in Zournal++: the editor opens the line and outlines it for a moment.
+5. **Verify clean white export:**
    - Open `sample_annotated.pdf` in your browser or VS Code. Even though you wrote while viewing in **Dracula** dark mode, `sample_annotated.pdf` renders with **clean white paper and crisp black/colored ink** — ready to print or submit!
-5. **Verify smart re-opening (zero double-baking):**
+6. **Verify smart re-opening (zero double-baking):**
    - Close the tab in Zournal++.
    - Now drag **`sample.pdf`**, **`sample.xopp`**, or **`sample_annotated.pdf`** back into Zournal++.
    - Zournal++ smart-routes straight to the live editable `sample.pdf` + `sample.xopp` pair so your earlier strokes remain **100% erasable and editable** — and it will never create `sample_annotated_annotated.pdf`!
@@ -152,9 +161,10 @@ This is the core loop uniting **VS Code (`LaTeX-IDE-Workflow`)** and **Zournal++
 ## Stage 7 — Full View Mode & Embedded LaTeX Formulas
 
 1. **Complete distraction-free Full View (`Ctrl+Shift+F`):**
-   - Press **`Ctrl+Shift+F`** to enter complete OS Full Screen while hiding the menubar, toolbars, and tab bar — **preserving your left pages sidebar open or closed** exactly as you had it!
-   - All single-key tools (`P`, `E`, `L`, `H`, `Space`, `Backspace`, `T`, `G`, `Z`, `1`–`0`) continue working seamlessly in Full View!
-   - Press **`Ctrl+Shift+F`** again to restore every toolbar and window state exactly as you left it.
+   - Press **`Ctrl+Shift+F`** to fill the screen with the page only: the menu, the toolbars, the tabs and the pages sidebar disappear.
+   - All single-key tools (`P`, `E`, `L`, `H`, `B`, `C`, `Space`, `Backspace`, `T`, `G`, `Z`, `1`–`4`) work in Full View. **`X`** shows the pages sidebar for the moment.
+   - Press **`Ctrl+Shift+F`** again or **`Esc`** to bring everything back exactly as it was, with the pages sidebar open or closed as before.
+   - **`F11`** is the normal full screen: it keeps the toolbar, and the pages sidebar stays open or closed as it was.
 2. **Insert crisp LaTeX equations (`Ctrl+Shift+X`):**
    - Press **`Ctrl+Shift+X`** (or click the **`Σ`** toolbar button) to open the dark-themed **Insert LaTeX** dialog (`675 × 415 px` default size with `125 px` live preview).
    - Type `\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}` and click **OK** — it renders with adaptive ink color in dark themes and crisp black on white exports!
@@ -167,7 +177,7 @@ Once you can complete every item below smoothly, you have mastered the full work
 
 - [ ] Launch Zournal++ portably (`launch-zournal.ps1` or Start Menu) with isolated config and pure-black title bars.
 - [ ] Switch `P` / `E` / `L` / `H` / `S` and pick sidebar widths/colors entirely from keyboard + `Enter`/`Esc`.
-- [ ] Pan smoothly with **Hold `Spacebar`** and zoom smoothly with **Middle-Drag**, **`Z`**, or **Stylus Button 2**.
+- [ ] Pan smoothly with **Hold `Spacebar`** and zoom smoothly with **Middle-Drag**, **`Z`**, or **`Space` + Stylus Button 2**.
 - [ ] Erase effortlessly with **Stylus Button 1 Hold** and toggle themes with **`T`** + drag-and-drop quick slots.
 - [ ] Overlay a PDF graph grid with **`G`** and adjust its opacity live.
 - [ ] Open multiple PDFs in tabs, verify duplicate-tab focus, and recover a closed tab with **`Ctrl+Shift+T`**.

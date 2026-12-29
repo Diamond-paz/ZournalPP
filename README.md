@@ -40,7 +40,7 @@
 
 Zournal++ builds directly on the battle-tested native C++ / GTK3 / Cairo ink engine of **Xournal++ `v1.3.8`**, adding the daily ergonomics math students and pen-tablet users miss most:
 
-- **Zero-Friction Start Layout:** Launches in dark **Floating Toolbox** mode on white graph paper with **Hand** active, **adaptive black** pen and **yellow** highlighter ready, pure-black Windows DWM title bars across the main window and every dialog, `Fine / Medium / Thick` right above colors on the left sidebar, screen-wide multi-monitor **Eyedropper** in every color picker, and shortcut keys shown in every toolbar tooltip.
+- **Zero-Friction Start Layout:** Launches in dark **Floating Toolbox** mode on white graph paper with **Hand** active, **adaptive black** pen and **yellow** highlighter ready, pure-black Windows DWM title bars across the main window and every dialog, `Fine / Medium / Thick` with the current **brush size** right above the colors on the left sidebar, screen-wide multi-monitor **Eyedropper** in every color picker, and shortcut keys shown in every toolbar tooltip.
 - **Dynamic 20-Theme PDF & Stroke Engine:** Switch effortlessly between **Original White**, **Sky Blue**, **Sepia**, **Nord**, **Dracula**, **Catppuccin (Latte / Frappé / Macchiato / Mocha)**, **Gruvbox**, **Tokyo Night**, **Solarized**, **Everforest**, **Rosé Pine**, **Obsidian**, and **Warm Graph Cream** with 6 toolbar quick slots (drag-and-drop reorderable + active highlight ring + `T` to cycle). Clicking themes in **`▾ More Themes`** keeps the menu open for instant comparisons, while adaptive black ink, dark-mode highlighters, and left-sidebar `.gpl` palettes update in place with zero toolbar flicker — **and exported PDFs always stay clean white with crisp ink**.
 - **Multi-File Tabs, Live Lossless `.xopp` Sync & Conflict-Free Auto-Save:** Open multiple PDFs and notebooks in one window (`Ctrl+Tab`, `Ctrl+T`, enlarged `+` button, `Ctrl+W`, `Ctrl+Shift+T`, drag-and-drop) with an **Okular-style multi-tab close confirmation dialog**. Closing the last PDF tab cleanly resets the document and cache to a blank graph page. Re-opening an already-open file focuses and raises its existing tab. On your **first stroke** on a PDF, Zournal++ writes `<doc>.xopp` strictly *after* the stroke commits to the layer (with monotonic sequence + content-hash conflict detection so external edits are never silently overwritten) and debounces background QPDF `<doc>_annotated.pdf` export (`500 ms` idle, in the background; only quitting waits for it) without locking open PDFs on Windows. External edits from VS Code show a **`↻ Updated (F5)`** pill and auto-reload safely when idle. Blank notebooks create zero auto-save files.
 - **Okular-Inspired Navigation, Unified Stylus State Machine & Custom Hotkey Profiles:** VSync kinetic Hand drag, `50%` left/right **horizontal overscroll** so page edges can be centered while writing, **Hold `Spacebar`** zero-delay temporary Hand vs. **Tap `Spacebar` / `Backspace`** incremental scroll, **Hold `Z`** Eyeglass Zoom (preserving eyeglass across `Space` pan), **Middle-Drag** & **`Space` + Stylus Button** continuous drag-to-zoom, deterministic **Stylus Button 1** (tap: strict `Pen ↔ Eraser`, double-tap: `Undo`, hold: temp Eraser) & **Stylus Button 2** (tap: `Selection ↔ Previous`, double-tap: `Redo`, hold/drag: temp Lasso restoring previous tool on release; zero stray dot, zero context/Win32 system menu), **Preferences → Stylus & Hotkeys** (also via the **`Stylus`** tab-bar button) with live device/tool readout, raw button capture, **pen pressure per tablet** (each tablet is recognised automatically and keeps its own evenness and thickness), and customizable profiles persisted in `portable-profile/`, **Draw Shape** auto-revert + `P` return to Pen, **`G`** toggleable 5 mm PDF graph grid overlay with opacity slider, keyboard-focusable left sidebar (`P` / `E` / `L`), and complete OS fullscreen **Full View (`Ctrl+Shift+F`)** that preserves your pages sidebar state.
@@ -125,7 +125,7 @@ This project spans two repositories and three complementary tools that share the
 | **PDF Grid Overlay** | Built-in (`G` + 5%–100% opacity slider) | — | Built-in (`G` + opacity slider) |
 | **Multi-Tab & Dedup Focus** | Native multi-file tab strip + Okular close prompt + duplicate-tab focus & raise | Managed by VS Code editor tabs + **Open in Zournal++** handoff | Managed by VS Code tabs + canonical duplicate-tab focus |
 | **Shared Files & Live Sync** | `<doc>.xopp` + clean white `<doc>_annotated.pdf` (immediate `.xopp`, debounced QPDF, `F5`/focus-in sync) | `<doc>.xopp` + clean white `<doc>_annotated.pdf` (live `.xopp` watcher → zero-flicker canvas sync) | `<doc>.xopp` + `<doc>_annotated.pdf` |
-| **SyncTeX with `.tex`** | `Ctrl+Click` jumps to the source line in VS Code or Antigravity; **Open in Zournal++** leads back | Native bidirectional SyncTeX (`Alt+Enter` / `Ctrl+Click`) | Not built-in |
+| **SyncTeX with `.tex`** | `Alt+Click` jumps to the source line in VS Code or Antigravity; `Alt+Enter` in the editor shows the line in the open PDF, without opening a second viewer | Native bidirectional SyncTeX (`Alt+Enter` / `Alt+Click`) | Not built-in |
 
 ---
 
@@ -175,18 +175,25 @@ This creates a self-contained portable folder at `build/dist/` (`Zournal++.exe`,
 | :--- | :--- |
 | **`P`** / **`L`** | Select **Pen** (exits Draw Shape → freehand Pen) / **Highlighter** (defaults to yellow) & focus left sidebar (`↑`/`↓` + `Enter` to pick thickness/color, `Esc` to return) |
 | **`E`** | Tap: toggle **Eraser** ↔ previous tool · Hold (≥ 240 ms / while erasing): temporary Eraser |
-| **`H`** / **`S`** | **Hand** tool (kinetic drag + 50% horizontal overscroll) / **Region (Lasso) Select** tool |
+| **`H`** / **`S`** | **Hand** tool (kinetic drag + 50% horizontal overscroll) / the **selection tool** used last, at first **Select Region** |
+| **`B`** / **`X`** | Next **brush size** of the current tool / show or hide the **pages sidebar** |
 | **Hold `Space`** / **Tap `Space`** / **`Backspace`** | **Hold:** zero-delay temporary Hand · **Tap (`< 220 ms`):** scroll forward slightly · **`Backspace`** (or `Shift+Space`): scroll backward slightly across all tools |
 | **Hold `Z`** / **Middle-Drag** | **Hold `Z`:** temporary **Eyeglass Zoom** (returns to prior tool on release; `Space` pan inside eyeglass restores eyeglass!) · **Middle-Drag:** smooth continuous zoom |
-| **`1`–`9`**, **`0`** | Select dynamic palette colors 1–10 (updates automatically with the active theme) |
+| **`1`–`4`** / **`C`** | Select one of the four ink colors (black, red, blue, yellow) / next color. The strokes on the page follow the active theme, also in a color of your own. Click the selected color to change it, right-click for a menu |
+| **`Shift` while drawing** | Straight line at the width of the brush |
+| **`Alt+Click`** | Jump from the PDF to the line in the `.tex` file |
 | **`T`** / **`G`** / **`W`** | Cycle 6 quick PDF themes / Toggle 5 mm **PDF Graph Grid Overlay** / Toggle **Fit Width** ↔ **Fit Page** |
 | **`F5`** | Reload external `.xopp` / PDF edits from VS Code (also auto-reloads cleanly on window focus when idle) |
-| **`Ctrl+Shift+F`** | **Full View** — complete OS fullscreen hiding toolbars & tab bar while **preserving your pages sidebar open/closed state** |
+| **`F11`** | Full screen. The pages sidebar stays open or closed as it was |
+| **`Ctrl+Shift+F`** | **Full View** — full screen with the page only: no menu, toolbars, tabs or pages sidebar. Leaving it brings everything back as it was |
+| **`Esc`** | Leaves Full View, the presentation or the full screen, one step at a time |
 | **`Ctrl+Shift+X`** | Open **Insert LaTeX** dialog (`675 × 415` default size, dark title bar) |
 | **`Ctrl+T`** / **`Ctrl+W`** / **`Ctrl+Shift+T`** / **`Ctrl+Tab`** | New blank white graph tab / Close tab / Reopen closed tab / Switch tab (closing window with multiple tabs shows Okular-style confirmation) |
-| **Stylus Button 1** | Tap: strict **`Pen ↔ Eraser`** · Double-Tap: **`Undo (Ctrl+Z)`** · Hold: temporary **Eraser** *(customizable in **Stylus & Hotkeys**)* |
-| **Stylus Button 2** | Tap: **`Lasso Selection ↔ Previous`** · Double-Tap: **`Redo (Ctrl+Y)`** · Hold + drag: temporary **Lasso Selection** *(restores prior tool on release; zero stray dot, zero context/system menu)* |
-| **`Space` + Stylus Button 1 / 2** | Hold + drag up/down for smooth continuous **zoom in/out** *(overrides tap/hold/double-tap)* |
+| **Stylus Button 1** | Tap: **`Pen ↔ Eraser`**, from a selection tool back to **Pen** · Double-Tap: **`Undo (Ctrl+Z)`** · Hold: temporary **Eraser** *(customizable in **Stylus & Hotkeys**)* |
+| **Stylus Button 2** | Tap: **last used selection tool ↔ previous tool** · Double-Tap: **`Redo (Ctrl+Y)`** · Hold + touch: temporary **Select Region**, a loop drawn with a dotted line *(restores prior tool on release; zero stray dot, zero context/system menu)* |
+| **`Space`** or **Hand** + held **Button 1** | **Magnifying Glass**: touch the page and drag up/down to zoom |
+| **`Space` + Stylus Button 2** | Touch the page and drag up/down for smooth continuous **zoom in/out** *(overrides tap/hold/double-tap)* |
+| **Dial of a Huion tablet** | Smooth zoom or scrolling, depending on the mode chosen in the Huion driver |
 
 ---
 
@@ -194,7 +201,7 @@ This creates a self-contained portable folder at `build/dist/` (`Zournal++.exe`,
 
 See [TODO.md](TODO.md) for the tracked backlog:
 
-- **Primary Focus — Zournal++ Stability & Polish:** Continue refining stylus responsiveness, `.xopp` icon branding, dynamically sized Eraser, PDF text/region selection & copy, and full dynamic theme color remapping.
+- **Primary Focus — Zournal++ Stability & Polish:** Continue refining stylus responsiveness, `.xopp` icon branding, and copying a region of a PDF as text or picture.
 - **Native VS Code ↔ Zournal++ Auto-Compile Reload:** Build on the live `.xopp` sync + **Open in Zournal++** button so LaTeX Workshop can optionally open and refresh compiled PDFs straight inside Zournal++ on every compile.
 - **Zournal PDF Studio (Experimental / Deprecated for Now):** Kept on a separate experimental branch inside `LaTeX-IDE-Workflow`; active feature work focuses on **Zournal++** and **LaTeX Workshop PDF Reader**.
 
