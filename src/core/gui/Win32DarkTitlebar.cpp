@@ -40,19 +40,6 @@ bool isRecent(const std::atomic<uint64_t>& tick, uint64_t maxAgeMs) {
 
 bool isRecentStylusRightButton() { return isRecent(gLastStylusRightBtnTickMs, 600); }
 
-void trackPen(UINT msg, WPARAM wParam) {
-    // From WM_NCPOINTERUPDATE to WM_POINTERLEAVE: also hovering above the title bar counts
-    if (msg >= WM_NCPOINTERUPDATE && msg <= WM_POINTERLEAVE) {
-        POINTER_INFO info{};
-        if (GetPointerInfo(GET_POINTERID_WPARAM(wParam), &info) && info.pointerType == PT_PEN) {
-            recordPenActivity();
-            recordPenTablet(info.sourceDevice, info.dwTime);
-        }
-    } else if (msg == WM_DEVICECHANGE) {
-        forgetPenDevices();
-    }
-}
-
 bool isScreenPointOverCanvas(GtkWidget* canvas, int screenX, int screenY) {
     if (!canvas || !GTK_IS_WIDGET(canvas) || !gtk_widget_get_realized(canvas)) {
         return false;
@@ -76,6 +63,45 @@ bool isScreenPointOverCanvas(GtkWidget* canvas, int screenX, int screenY) {
     return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
 }
 
+/**
+ * The driver may report a button of the pen as a click of the mouse. Windows sends that to whatever is below the cursor of
+ * the mouse, which does not follow the pen: maybe a toolbar or another program. So when the pen comes to the page and the
+ * cursor is somewhere else, get it there, once.
+ */
+void bringMouseToPen(HWND hwnd, UINT msg, const POINTER_INFO& pen, GtkWidget* canvas) {
+    static bool done = false;
+    if (msg == WM_POINTERENTER || msg == WM_POINTERLEAVE) {
+        done = false;
+    }
+    // The page is larger than the part of it that is visible
+    GtkWidget* visible = canvas && GTK_IS_WIDGET(canvas) ? gtk_widget_get_parent(canvas) : nullptr;
+    if (done || msg != WM_POINTERUPDATE ||
+        !isScreenPointOverCanvas(visible, pen.ptPixelLocation.x, pen.ptPixelLocation.y)) {
+        return;
+    }
+    done = true;
+    POINT mouse{};
+    if (GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0 || !GetCursorPos(&mouse) ||
+        (WindowFromPoint(mouse) == hwnd && isScreenPointOverCanvas(visible, mouse.x, mouse.y))) {
+        return;
+    }
+    SetCursorPos(pen.ptPixelLocation.x, pen.ptPixelLocation.y);
+}
+
+void trackPen(HWND hwnd, UINT msg, WPARAM wParam, GtkWidget* canvas) {
+    // From WM_NCPOINTERUPDATE to WM_POINTERLEAVE: also hovering above the title bar counts
+    if (msg >= WM_NCPOINTERUPDATE && msg <= WM_POINTERLEAVE) {
+        POINTER_INFO info{};
+        if (GetPointerInfo(GET_POINTERID_WPARAM(wParam), &info) && info.pointerType == PT_PEN) {
+            recordPenActivity();
+            recordPenTablet(info.sourceDevice, info.dwTime);
+            bringMouseToPen(hwnd, msg, info, canvas);
+        }
+    } else if (msg == WM_DEVICECHANGE) {
+        forgetPenDevices();
+    }
+}
+
 LRESULT CALLBACK menuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     auto origProc = reinterpret_cast<WNDPROC>(GetPropW(hwnd, kPropOrigWndProc));
     auto* canvas = reinterpret_cast<GtkWidget*>(GetPropW(hwnd, kPropCanvasWidget));
@@ -90,7 +116,7 @@ LRESULT CALLBACK menuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
-    trackPen(msg, wParam);
+    trackPen(hwnd, msg, wParam, canvas);
     if (handleDialMessage(hwnd, msg, wParam, lParam)) {
         return 0;
     }

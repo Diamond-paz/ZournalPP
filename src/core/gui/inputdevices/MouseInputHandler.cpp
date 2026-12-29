@@ -132,6 +132,7 @@ void MouseInputHandler::resetTransientState() {
     this->resetMagnifyingGlass();
     const bool wasRunning = this->inputRunning || this->lasso == Lasso::RUNNING;
     this->lassoButtonHeld = false;
+    this->lassoWaits = false;
     this->lasso = Lasso::NONE;
     this->pressedButton = BUTTON_NONE;
     this->deviceClassPressed = false;

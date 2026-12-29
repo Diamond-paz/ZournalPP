@@ -71,6 +71,13 @@ private:
     /// The last event of the pen tip or the left mouse button, while it is down
     std::optional<InputEvent> tipEvent;
 
+    /// The last event that told where the pen is
+    std::optional<InputEvent> penEvent;
+    /// Where the mouse was when it was first moved after that
+    std::optional<xoj::util::Point<double>> mouseStart;
+    bool mouseMoved = false;      ///< The mouse is in use since then, not the pen
+    bool buttonFromPen = false;  ///< See isButtonFromPen()
+
 public:
     enum DeviceType {
         MOUSE,
@@ -106,6 +113,12 @@ private:
     void trackTip(const InputEvent& event);
 
     /**
+     * The driver of a pen may report its second button as a click of the mouse. Such a click happens where the cursor of the
+     * mouse was left some time ago, because that does not follow the pen. This moves the event to the pen.
+     */
+    void moveButtonToPen(InputEvent& event);
+
+    /**
      * Print debug output
      */
     void printDebug(GdkEvent* event);
@@ -136,6 +149,8 @@ public:
     bool isBusy() const;
     /// Whether the tip of the pen touches the surface, or the left mouse button is down
     bool isTipDown() const { return this->tipEvent.has_value(); }
+    /// Whether button 3 is the second button of a pen, also if it is reported by a mouse
+    bool isButtonFromPen() const { return this->buttonFromPen; }
 
     /// See PenInputHandler
     void restartWithHeldButton();

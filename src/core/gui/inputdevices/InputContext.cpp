@@ -241,9 +241,49 @@ static void moveEraserCursor(EraserCursor* cursor, const InputEvent& event) {
     }
 }
 
+void InputContext::moveButtonToPen(InputEvent& event) {
+    constexpr double MOUSE_MOVED = 4.0;
+
+    if (event.deviceClass == INPUT_DEVICE_PEN) {
+        switch (event.type) {
+            case MOTION_EVENT:
+            case BUTTON_PRESS_EVENT:
+            case BUTTON_RELEASE_EVENT:
+                this->penEvent = event;
+                this->mouseStart.reset();
+                this->mouseMoved = false;
+                break;
+            default:
+                break;
+        }
+        if (event.type == BUTTON_PRESS_EVENT && event.button == 3) {
+            this->buttonFromPen = true;
+        }
+        return;
+    }
+    if (event.deviceClass != INPUT_DEVICE_MOUSE) {
+        return;
+    }
+    if (event.type == MOTION_EVENT) {
+        if (!this->mouseStart) {
+            this->mouseStart = event.absolute;
+        }
+        this->mouseMoved = this->mouseMoved || this->mouseStart->distance(event.absolute) > MOUSE_MOVED;
+    } else if (event.button == 3) {
+        if (event.type == BUTTON_PRESS_EVENT) {
+            this->buttonFromPen = zournal::win32::isPenInUse() && !this->mouseMoved;
+        }
+        if (this->buttonFromPen && this->penEvent) {
+            event.absolute = this->penEvent->absolute;
+            event.relative = this->penEvent->relative;
+        }
+    }
+}
+
 auto InputContext::dispatch(InputEvent event) -> bool {
     const InputDeviceClass actualDeviceClass = event.deviceClass;
     if (this->view) {
+        moveButtonToPen(event);
         moveEraserCursor(this->view->getEraserCursor(), event);
         trackTip(event);
     }
@@ -358,9 +398,15 @@ void InputContext::trackTip(const InputEvent& event) {
     if (event.deviceClass != INPUT_DEVICE_PEN && event.deviceClass != INPUT_DEVICE_MOUSE) {
         return;
     }
-    if (event.type == BUTTON_PRESS_EVENT && event.button == 1) {
+#ifdef _WIN32
+    // GTK reports a pen only while it touches the surface, as button 3 if the pen itself says that its button is held
+    const bool isTip = event.button == 1 || (event.button == 3 && event.deviceClass == INPUT_DEVICE_PEN);
+#else
+    const bool isTip = event.button == 1;
+#endif
+    if (event.type == BUTTON_PRESS_EVENT && isTip) {
         this->tipEvent = event;
-    } else if ((event.type == BUTTON_RELEASE_EVENT && event.button == 1) || event.type == PROXIMITY_OUT_EVENT ||
+    } else if ((event.type == BUTTON_RELEASE_EVENT && isTip) || event.type == PROXIMITY_OUT_EVENT ||
                event.type == GRAB_BROKEN_EVENT) {
         this->tipEvent.reset();
     } else if (event.type == MOTION_EVENT && this->tipEvent && this->tipEvent->deviceClass == event.deviceClass) {

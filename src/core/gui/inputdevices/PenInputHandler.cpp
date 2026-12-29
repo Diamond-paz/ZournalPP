@@ -373,7 +373,7 @@ bool PenInputHandler::handleMagnifyingGlass(InputEvent const& event) {
         case BUTTON_PRESS_EVENT:
             if (event.button == 3 && view->isSpaceHeld()) {
                 zournal::win32::recordStylusRightButtonActivity();
-                if (isMouse && !zournal::win32::isPenInUse()) {
+                if (isMouse && !this->inputContext->isButtonFromPen()) {
                     this->beginButtonDragZoom(event);
                     return true;
                 }
@@ -493,11 +493,8 @@ bool PenInputHandler::handleSyncTexClick(InputEvent const& event) {
         this->syncTexRefused || view->isSpaceHeld() || view->isMagnifyingGlassActive()) {
         return false;
     }
-    if (EditSelection* sel = view->getSelection()) {
-        const PositionInputData pos = this->getInputDataRelativeToCurrentPage(sel->getView(), event);
-        if (sel->getSelectionTypeForPos(pos.x, pos.y, view->getZoom()) != CURSOR_SELECTION_NONE) {
-            return false;
-        }
+    if (isOnSelection(event)) {
+        return false;
     }
     XojPageView* pv = getPageAtCurrentPosition(event);
     if (!pv || pv->getTextEditor()) {
@@ -560,10 +557,20 @@ bool PenInputHandler::isBusy() const {
     return this->inputRunning || this->dragZoomActive || this->lassoButtonHeld || this->syncTexPress.has_value();
 }
 
-void PenInputHandler::beginLasso(InputEvent const& event) {
+bool PenInputHandler::isOnSelection(InputEvent const& event) const {
+    XournalView* view = this->inputContext->getView();
+    EditSelection* sel = view->getSelection();
+    if (!sel) {
+        return false;
+    }
+    const PositionInputData pos = this->getInputDataRelativeToCurrentPage(sel->getView(), event);
+    return sel->getSelectionTypeForPos(pos.x, pos.y, view->getZoom()) != CURSOR_SELECTION_NONE;
+}
+
+void PenInputHandler::beginLasso(InputEvent const& event, bool copySelection) {
     this->lasso = Lasso::RUNNING;
     this->deviceClassPressed = true;
-    this->modifier3 = false;
+    this->modifier3 = copySelection;
     this->actionStart(event);
     updateCursor(event);
 }
@@ -593,13 +600,12 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                     shm->cancelAllHolds();
                 }
                 interruptAction(event);
-                if (EditSelection* sel = view->getSelection()) {
-                    const PositionInputData pos = this->getInputDataRelativeToCurrentPage(sel->getView(), event);
-                    if (sel->getSelectionTypeForPos(pos.x, pos.y, view->getZoom()) != CURSOR_SELECTION_NONE) {
-                        return false;  // Move the selection
-                    }
+                const bool hovering = this->inputContext->isButtonFromPen() && !this->inputContext->isTipDown();
+                if (!hovering && isOnSelection(event)) {
+                    return false;  // Move the selection
                 }
                 this->lassoButtonHeld = true;
+                this->lassoWaits = false;
                 this->lasso = Lasso::NONE;
                 this->lassoPressEvent = event;
                 auto outcome = shm->onButtonDown(
@@ -610,7 +616,11 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                     this->lassoButtonHeld = false;
                     this->beginButtonDragZoom(event);
                 } else if (outcome.startImmediateSelection) {
-                    beginLasso(event);
+                    if (hovering) {
+                        this->lassoWaits = true;
+                    } else {
+                        beginLasso(event);
+                    }
                 }
                 return true;
             }
@@ -622,6 +632,7 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                     endLasso(event);
                 }
                 this->lassoButtonHeld = false;
+                this->lassoWaits = false;
                 this->lasso = Lasso::NONE;
                 this->modifier3 = false;
                 shm->onButtonUp(BTN2);
@@ -645,7 +656,11 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
             if (this->lasso == Lasso::RUNNING) {
                 cancelAction();  // The way to the point where the lasso is meant to start
             }
-            if (this->lasso != Lasso::NONE) {
+            if (this->lassoWaits) {
+                this->lassoWaits = false;
+                const bool copy = isOnSelection(event);
+                beginLasso(event, copy);
+            } else if (this->lasso != Lasso::NONE) {
                 beginLasso(event);
             }
         } else if (event.type == BUTTON_RELEASE_EVENT && this->lasso == Lasso::RUNNING) {
@@ -657,6 +672,10 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
 
     switch (event.type) {
         case MOTION_EVENT: {
+            if (this->inputContext->isButtonFromPen() && !this->inputContext->isTipDown()) {
+                updateCursor(event);  // Only on the way to the point where the tip touches down
+                return true;
+            }
             auto outcome = shm->onButtonMotion(BTN2, event.absolute.x, event.absolute.y);
             if (outcome.startSelectionDrag && this->lasso == Lasso::NONE) {
                 beginLasso(this->lassoPressEvent);
@@ -689,7 +708,7 @@ auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
     this->sequenceStartEvent = event;
 
     auto* stylusSettings = this->inputContext->getView()->getControl()->getStylusHotkeyManager();
-    if (event.button == 1 && !this->lassoButtonHeld && stylusSettings) {
+    if (event.button == 1 && stylusSettings) {
         stylusSettings->onTipDown();
     }
 

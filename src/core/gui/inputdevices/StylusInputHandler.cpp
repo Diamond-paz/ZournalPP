@@ -195,6 +195,7 @@ void StylusInputHandler::resetTransientState() {
     this->resetMagnifyingGlass();
     const bool wasRunning = this->inputRunning || this->lasso == Lasso::RUNNING;
     this->lassoButtonHeld = false;
+    this->lassoWaits = false;
     this->lasso = Lasso::NONE;
     this->deviceClassPressed = false;
     this->modifier2 = false;

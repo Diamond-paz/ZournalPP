@@ -120,6 +120,7 @@ protected:
         FINISHED  ///< The tip was lifted while the button is still held
     };
     bool lassoButtonHeld = false;
+    bool lassoWaits = false;  ///< The button was pressed while the pen hovers: the tip begins the lasso
     Lasso lasso = Lasso::NONE;
     InputEvent lassoPressEvent{};
 
@@ -157,13 +158,17 @@ public:
 protected:
     /**
      * State machine of Stylus Button 2: a tap switches between lasso and previous tool, a double tap is another action, and
-     * while it is held the pen draws a lasso right away. It does not matter whether the tip touches the surface: a lasso
-     * begins with the button, and starts anew where the tip touches down.
+     * while it is held the tip draws a lasso from where it touches the surface. Hovering never begins one.
+     * The right button of a mouse draws a lasso right away.
      * @return whether the event was used
      */
     bool handleLassoButton(InputEvent const& event);
-    void beginLasso(InputEvent const& event);
+    /// @param copySelection drag a copy of the selection that is below the pointer
+    void beginLasso(InputEvent const& event, bool copySelection = false);
     void endLasso(InputEvent const& event);
+
+    /// Whether dragging from there moves or changes the selection
+    bool isOnSelection(InputEvent const& event) const;
 
     /// Remove what the current input has drawn so far
     void cancelAction();
