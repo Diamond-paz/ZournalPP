@@ -61,6 +61,9 @@ public:
 
     void scrollTo(size_t pageNo, XojPdfRectangle rect = {0, 0, -1, -1});
 
+    /// Shows a place on a page (in page coordinates) a little above the middle of the window
+    void scrollToPlace(size_t pageNo, double x, double y);
+
     // Relative navigation in current layout:
     void pageRelativeXY(int offCol, int offRow);
 

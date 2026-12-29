@@ -22,6 +22,7 @@
 #include <libintl.h>      // for bindtextdomain, textdomain
 
 #include "control/RecentManager.h"           // for RecentManager
+#include "control/SyncTexClient.h"           // for SyncTexClient
 #include "control/jobs/BaseExportJob.h"      // for ExportBackgroundType
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler
 #include "control/settings/LatexSettings.h"  // for LatexSettings
@@ -513,6 +514,7 @@ void on_startup(GApplication* application, XMPtr app_data) {
 
     app_data->win->show(nullptr);
     zournal::startup::mark("window shown");
+    zournal::SyncTexClient::listenForEditor(app_data->control.get());
 
     std::vector<fs::path> startupFiles;
     if (app_data->optFilename) {

@@ -844,6 +844,25 @@ void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
 }
 
 
+void XournalView::scrollToPlace(size_t pageNo, double x, double y) {
+    if (pageNo >= this->viewPages.size()) {
+        return;
+    }
+    stopSmoothScroll();
+    if (control->getSettings()->isPresentationMode()) {
+        scrollTo(pageNo);  // It shows one whole page at a time
+        return;
+    }
+    const double zoom = getZoom();
+    const auto& page = this->viewPages[pageNo];
+    const Rectangle visible = getLayout()->getVisibleRect();
+    const double left = page->getX() + x * zoom;
+    const double top = page->getY() + y * zoom;
+    const bool inside = left > visible.x + 10 && left < visible.x + visible.width - 10;
+    getLayout()->scrollAbs(inside ? visible.x : left - 0.25 * visible.width, top - 0.4 * visible.height);
+    control->firePageSelected(pageNo);
+}
+
 void XournalView::pageRelativeXY(int offCol, int offRow) {
     size_t currPage = getCurrentPage();
 

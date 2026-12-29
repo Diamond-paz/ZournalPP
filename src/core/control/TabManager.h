@@ -92,6 +92,16 @@ public:
     void newBlankTab();
 
     void switchToTab(size_t index);
+
+    struct PdfTab {
+        uint64_t id = 0;
+        fs::path pdf;
+    };
+    /// The tabs whose document has a PDF, the active one first
+    std::vector<PdfTab> getPdfTabs() const;
+    /// Returns false if the tab is gone, or if a document is being opened right now
+    bool switchToTabWithId(uint64_t id);
+
     void nextTab();
     void prevTab();
     void closeTab(size_t index);

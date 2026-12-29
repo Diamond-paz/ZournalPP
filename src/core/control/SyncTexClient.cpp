@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -16,9 +17,18 @@
 
 #include "control/Control.h"
 #include "control/EditorLauncher.h"
+#include "control/TabManager.h"
+#include "gui/MainWindow.h"
+#include "gui/XournalView.h"
+#include "gui/inputdevices/InputContext.h"
+#include "gui/widgets/XournalWidget.h"
 #include "model/Document.h"
 #include "util/Util.h"
 #include "util/utf8_view.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace zournal {
 
@@ -142,6 +152,87 @@ SyncTexResult parseSyncTexOutput(const std::string& output) {
         }
     }
     return res;
+}
+
+/// The place on a page of the PDF, in points from its top left corner
+struct PdfPlace {
+    size_t page = 0;  ///< Counts from 1
+    double x = 0;
+    double y = 0;
+};
+
+/// Reads the first result of `synctex view`
+std::optional<PdfPlace> parseSyncTexView(const std::string& output) {
+    std::istringstream lines(output);
+    std::optional<double> page, x, y;
+    bool inBlock = false;
+    for (std::string line; std::getline(lines, line);) {
+        const std::string t = trimCrLf(line);
+        if (t == "SyncTeX result begin") {
+            inBlock = true;
+        } else if (t == "SyncTeX result end") {
+            break;
+        } else if (inBlock) {
+            auto read = [&t](const char* key, std::optional<double>& value) {
+                if (!value && t.rfind(key, 0) == 0) {
+                    value = g_ascii_strtod(t.c_str() + std::strlen(key), nullptr);
+                }
+            };
+            read("Page:", page);
+            read("x:", x);
+            read("y:", y);
+        }
+    }
+    if (!page || *page < 1 || !x || !y) {
+        return std::nullopt;
+    }
+    return PdfPlace{static_cast<size_t>(*page), *x, *y};
+}
+
+struct SyncTexRun {
+    bool started = false;
+    bool notFound = false;  ///< There is no program `synctex`
+    std::string output;
+};
+
+SyncTexRun runSyncTex(std::vector<std::string> args, const fs::path& workingDirectory = {}) {
+    args.insert(args.begin(), "synctex");
+    std::vector<gchar*> argv;
+    for (auto& arg: args) {
+        argv.push_back(arg.data());
+    }
+    argv.push_back(nullptr);
+
+    // The TeX distribution looks for its configuration in the user's folders as well
+    auto env = userEnvironment();
+    std::vector<gchar*> envp;
+    if (env) {
+        for (auto& entry: *env) {
+            envp.push_back(entry.data());
+        }
+        envp.push_back(nullptr);
+    }
+
+    const std::string directory(char_cast(workingDirectory.u8string()));
+    gchar* out = nullptr;
+    gchar* errors = nullptr;
+    GError* err = nullptr;
+    SyncTexRun run;
+    run.started = g_spawn_sync(directory.empty() ? nullptr : directory.c_str(), argv.data(), env ? envp.data() : nullptr,
+                               G_SPAWN_SEARCH_PATH, nullptr, nullptr, &out, &errors, nullptr, &err);
+    run.notFound = err && g_error_matches(err, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
+    run.output = out ? out : "";
+    g_clear_error(&err);
+    g_free(out);
+    g_free(errors);
+    return run;
+}
+
+/// True if the TeX distribution left the data for jumps next to the PDF
+bool hasSyncTexData(const fs::path& sourcePdf) {
+    std::error_code ec;
+    return fs::exists(fs::path(sourcePdf).replace_extension(".synctex.gz"), ec) ||
+           fs::exists(fs::path(sourcePdf).replace_extension(".synctex"), ec);
 }
 
 bool sendAll(GOutputStream* out, const uint8_t* data, size_t len) {
@@ -376,13 +467,7 @@ void SyncTexClient::reverseSearchAsync(Control* control, size_t pdfPageNo1Based,
     }
 
     const fs::path sourcePdf = resolveSourcePdfPath(pdfPath);
-    const std::string stem(char_cast(sourcePdf.stem().u8string()));
-    const fs::path syncGz = sourcePdf.parent_path() / fs::path(xoj::util::utf8(stem + ".synctex.gz"));
-    const fs::path syncRaw = sourcePdf.parent_path() / fs::path(xoj::util::utf8(stem + ".synctex"));
-
-    std::error_code ec1, ec2;
-    const bool hasSyncFile = (fs::exists(syncGz, ec1) && !ec1) || (fs::exists(syncRaw, ec2) && !ec2);
-    if (!hasSyncFile) {
+    if (!hasSyncTexData(sourcePdf)) {
         const std::string fname(char_cast(sourcePdf.filename().u8string()));
         control->showTransientStatusMessage("SyncTeX: No .synctex.gz found next to " + fname, 3200);
         return;
@@ -397,50 +482,15 @@ void SyncTexClient::reverseSearchAsync(Control* control, size_t pdfPageNo1Based,
     const std::string spec = coord.str();
 
     std::thread([control, spec]() {
-        gchar* argv[] = {const_cast<gchar*>("synctex"), const_cast<gchar*>("edit"), const_cast<gchar*>("-o"),
-                         const_cast<gchar*>(spec.c_str()), nullptr};
-        gchar* stdoutBuf = nullptr;
-        gchar* stderrBuf = nullptr;
-        gint exitStatus = 0;
-        GError* err = nullptr;
-
-        // The TeX distribution looks for its configuration in the user's folders as well
-        const auto env = userEnvironment();
-        std::vector<gchar*> envp;
-        if (env) {
-            for (const auto& entry: *env) {
-                envp.push_back(const_cast<gchar*>(entry.c_str()));
-            }
-            envp.push_back(nullptr);
-        }
-        const gboolean spawned = g_spawn_sync(nullptr, argv, env ? envp.data() : nullptr, G_SPAWN_SEARCH_PATH, nullptr,
-                                              nullptr, &stdoutBuf, &stderrBuf, &exitStatus, &err);
-        if (!spawned) {
-            const bool noEnt = err && g_error_matches(err, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
-            if (err) {
-                g_error_free(err);
-            }
-            if (stdoutBuf) {
-                g_free(stdoutBuf);
-            }
-            if (stderrBuf) {
-                g_free(stderrBuf);
-            }
+        const SyncTexRun run = runSyncTex({"edit", "-o", spec});
+        if (!run.started) {
             notifyStatus(control,
-                         noEnt ? "SyncTeX: 'synctex' not found on PATH" : "SyncTeX: Failed to run 'synctex'",
+                         run.notFound ? "SyncTeX: 'synctex' not found on PATH" : "SyncTeX: Failed to run 'synctex'",
                          3500);
             return;
         }
 
-        const std::string output = stdoutBuf ? std::string(stdoutBuf) : std::string();
-        if (stdoutBuf) {
-            g_free(stdoutBuf);
-        }
-        if (stderrBuf) {
-            g_free(stderrBuf);
-        }
-
-        const SyncTexResult res = parseSyncTexOutput(output);
+        const SyncTexResult res = parseSyncTexOutput(run.output);
         if (!res.ok) {
             notifyStatus(control, "SyncTeX: No matching source location at click point", 2800);
             return;
@@ -460,6 +510,145 @@ void SyncTexClient::reverseSearchAsync(Control* control, size_t pdfPageNo1Based,
             notifyStatus(control, "SyncTeX: Could not start VS Code or Antigravity for " + position, 3500);
         }
     }).detach();
+}
+
+std::optional<SyncTexClient::SourcePosition> SyncTexClient::parseForwardRequest(const std::string& message) {
+    std::istringstream fields(message.substr(0, message.find_first_of("\r\n")));
+    std::string kind, line, column;
+    SourcePosition pos;
+    if (!std::getline(fields, kind, '\t') || kind != "synctex-forward" || !std::getline(fields, line, '\t') ||
+        !std::getline(fields, column, '\t') || !std::getline(fields, pos.file)) {
+        return std::nullopt;
+    }
+    pos.line = std::atoi(line.c_str());
+    pos.column = std::max(0, std::atoi(column.c_str()));
+    if (pos.line < 1 || !g_utf8_validate(pos.file.c_str(), static_cast<gssize>(pos.file.size()), nullptr) ||
+        !fs::path(xoj::util::utf8(pos.file)).is_absolute()) {
+        return std::nullopt;
+    }
+    return pos;
+}
+
+void SyncTexClient::forwardSearchAsync(Control* control, SourcePosition position) {
+    std::vector<TabManager::PdfTab> tabs = control->getTabManager()->getPdfTabs();
+    for (auto& tab: tabs) {
+        tab.pdf = resolveSourcePdfPath(tab.pdf);
+    }
+    tabs.erase(std::remove_if(tabs.begin(), tabs.end(), [](const auto& tab) { return !hasSyncTexData(tab.pdf); }),
+               tabs.end());
+    if (tabs.empty()) {
+        return;
+    }
+
+    // The searches run at the same time and may end in a different order. Only the newest one counts.
+    static std::atomic<unsigned int> newestSearch = 0;
+    const unsigned int search = ++newestSearch;
+
+    std::thread([control, search, position = std::move(position), tabs = std::move(tabs)]() {
+        const std::string source =
+                std::to_string(position.line) + ":" + std::to_string(position.column) + ":" + position.file;
+        for (const auto& tab: tabs) {
+            const auto place = parseSyncTexView(
+                    runSyncTex({"view", "-i", source, "-o", std::string(char_cast(tab.pdf.u8string()))},
+                               tab.pdf.parent_path())
+                            .output);
+            if (!place) {
+                continue;  // The PDF was not made from this file
+            }
+            const std::string name(char_cast(fs::path(xoj::util::utf8(position.file)).filename().u8string()));
+            const std::string line = name + ":" + std::to_string(position.line);
+            Util::execInUiThread([control, search, place = *place, id = tab.id, line]() {
+                auto* win = control->getWindow();
+                if (search != newestSearch || !win || !win->getXournal()) {
+                    return;
+                }
+                XournalView* view = win->getXournal();
+                if (const auto* input = GTK_XOURNAL(view->getWidget())->input; input && input->isBusy()) {
+                    return;  // Do not pull the page away from under the pen
+                }
+                if (!control->getTabManager()->switchToTabWithId(id)) {
+                    return;
+                }
+                Document* doc = control->getDocument();
+                doc->lock_shared();
+                const size_t page = doc->findPdfPage(place.page - 1);
+                doc->unlock_shared();
+                if (page == npos) {
+                    control->showTransientStatusMessage("SyncTeX: The page with " + line + " is not in this document", 3500);
+                    return;
+                }
+                control->cancelRememberedView();
+                view->scrollToPlace(page, place.x, place.y);
+                control->showTransientStatusMessage("SyncTeX: " + line, 2500);
+            });
+            return;
+        }
+    }).detach();
+}
+
+#ifdef _WIN32
+void SyncTexClient::listenForEditor(Control* control, std::wstring pipeName) {
+    std::thread([control, pipeName = std::move(pipeName)]() {
+        constexpr size_t kMaxMessage = 65536;
+        constexpr ULONGLONG kMessageTimeoutMs = 1000;
+
+        HANDLE pipe = INVALID_HANDLE_VALUE;
+        // It fails while another Zournal++ listens. Take over once that one is closed.
+        while ((pipe = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1,
+                                        0, 4096, 0, nullptr)) == INVALID_HANDLE_VALUE) {
+            Sleep(5000);
+        }
+        while (true) {
+            if (!ConnectNamedPipe(pipe, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED &&
+                GetLastError() != ERROR_NO_DATA) {
+                Sleep(1000);
+                continue;
+            }
+            std::string message;
+            const ULONGLONG deadline = GetTickCount64() + kMessageTimeoutMs;
+            while (message.size() < kMaxMessage && message.find('\n') == std::string::npos) {
+                DWORD available = 0;
+                if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr)) {
+                    break;  // The editor closed its side
+                }
+                if (available == 0) {
+                    if (GetTickCount64() > deadline) {
+                        break;
+                    }
+                    Sleep(5);
+                    continue;
+                }
+                std::array<char, 4096> buffer{};
+                DWORD got = 0;
+                if (!ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &got, nullptr)) {
+                    break;
+                }
+                message.append(buffer.data(), got);
+            }
+            DisconnectNamedPipe(pipe);
+            if (message.find('\n') == std::string::npos) {
+                continue;
+            }
+            if (auto position = parseForwardRequest(message)) {
+                Util::execInUiThread([control, position = std::move(*position)]() {
+                    forwardSearchAsync(control, position);
+                });
+            }
+        }
+    }).detach();
+}
+#endif
+
+void SyncTexClient::listenForEditor([[maybe_unused]] Control* control) {
+#ifdef _WIN32
+    // The extension uses the same name (editorPipeName in extension.js)
+    std::array<wchar_t, 257> user{};
+    auto size = static_cast<DWORD>(user.size());
+    if (GetUserNameW(user.data(), &size)) {
+        listenForEditor(control, std::wstring(L"\\\\.\\pipe\\zournalpp-editor-") + user.data());
+    }
+#endif
 }
 
 }  // namespace zournal

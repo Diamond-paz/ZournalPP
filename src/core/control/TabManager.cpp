@@ -278,6 +278,33 @@ void TabManager::switchToTab(size_t index) {
     checkActiveTabExternalChange();
 }
 
+std::vector<TabManager::PdfTab> TabManager::getPdfTabs() const {
+    std::vector<PdfTab> result;
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+        const bool active = i == activeIndex_;
+        Document* doc = active ? control_->getDocument() : tabs_[i]->stashedDoc.get();
+        if (!doc) {
+            continue;
+        }
+        doc->lock_shared();
+        fs::path pdf = doc->getPdfPageCount() > 0 ? doc->getPdfFilepath() : fs::path{};
+        doc->unlock_shared();
+        if (!pdf.empty()) {
+            result.insert(active ? result.begin() : result.end(), {tabs_[i]->id, std::move(pdf)});
+        }
+    }
+    return result;
+}
+
+bool TabManager::switchToTabWithId(uint64_t id) {
+    const auto it = std::find_if(tabs_.begin(), tabs_.end(), [id](const auto& tab) { return tab->id == id; });
+    if (switching_ || it == tabs_.end()) {
+        return false;
+    }
+    switchToTab(static_cast<size_t>(it - tabs_.begin()));
+    return true;
+}
+
 void TabManager::nextTab() {
     if (tabs_.size() <= 1) {
         return;
