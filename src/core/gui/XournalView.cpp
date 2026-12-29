@@ -525,6 +525,7 @@ void XournalView::stylusButton1Down(guint32 rawButton, xoj::util::Point<double> 
     auto* shm = control->getStylusHotkeyManager();
     auto* input = GTK_XOURNAL(widget)->input;
     const bool hand = this->spaceTempHandActive || control->getToolHandler()->getToolType() == TOOL_HAND;
+    PenTrace::write("Button 1 pressed");
 
     if (hand && !shm->isCaptureActive() && shm->getAction(StylusTrigger::SPACE_BTN1) == StylusAction::DRAG_ZOOM) {
         this->spaceBtnZoomActive = true;
@@ -543,6 +544,8 @@ void XournalView::stylusButton1Down(guint32 rawButton, xoj::util::Point<double> 
 
 void XournalView::stylusButton1Up() {
     using namespace zournal;
+    PenTrace::write("Button 1 released");
+    GTK_XOURNAL(widget)->input->endHeldContact();
     auto* shm = control->getStylusHotkeyManager();
     if (!this->spaceBtnZoomActive) {
         shm->onButtonUp(LogicalStylusButton::BTN1);

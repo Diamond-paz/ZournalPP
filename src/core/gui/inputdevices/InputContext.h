@@ -22,6 +22,7 @@
 #include <gtk/gtk.h>  // for GtkWidget
 
 #include "gui/inputdevices/DeviceId.h"     // for DeviceId
+#include "gui/inputdevices/HeldContact.h"  // for HeldContact
 #include "gui/inputdevices/InputEvents.h"  // for InputDeviceClass, InputEvent
 #include "gui/widgets/XournalWidget.h"     // for GtkXournal
 
@@ -81,6 +82,9 @@ private:
     enum class ButtonOrigin { UNKNOWN, PEN, MOUSE };
     ButtonOrigin buttonOrigin = ButtonOrigin::UNKNOWN;
 
+    zournal::HeldContact heldContact;
+    guint heldContactTimer = 0;
+
 public:
     enum DeviceType {
         MOUSE,
@@ -103,8 +107,14 @@ private:
      */
     bool handle(GdkEvent* event);
 
-    /// Hand the event over to the handler of the device
+    /// Find out what the event means while a button of the pen is held, and handle that
     bool dispatch(InputEvent event);
+
+    /// Hand the event over to the handler of the device
+    bool process(InputEvent event);
+
+    /// Whether a button of the pen is held that has a tool of its own
+    bool isToolButtonHeld() const;
 
     /**
      * The driver of a pen may report its second button as the right button of a mouse, while the movements come from the pen.
@@ -157,6 +167,9 @@ public:
     /// Whether button 3 is known to be the second button of a pen, or the right button of a mouse
     bool isButtonFromPen() const { return this->buttonOrigin == ButtonOrigin::PEN; }
     bool isButtonFromMouse() const { return this->buttonOrigin == ButtonOrigin::MOUSE; }
+
+    /// To be called before the tool changes because a button of the pen is released
+    void endHeldContact();
 
     /// See PenInputHandler
     void restartWithHeldButton();

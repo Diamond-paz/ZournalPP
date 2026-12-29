@@ -142,6 +142,7 @@ public:
 
     /// Whether something is drawn, dragged or held
     bool isBusy() const;
+    bool isZooming() const { return this->dragZoomActive; }
 
     /**
      * Stylus Button 1 was pressed right after the tip has touched the surface: what has been drawn since then was meant for

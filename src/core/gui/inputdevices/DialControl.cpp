@@ -49,6 +49,9 @@ constexpr double MAX_ACCELERATION = 3;
 /// The driver needs up to 3 ms after the report of the tablet
 constexpr guint32 MAX_DRIVER_DELAY = 40;
 
+/// A report of the pen says nothing about later than this
+constexpr guint32 MAX_TIP_AGE = 50;
+
 }  // namespace
 
 void DialGlide::add(double distance) {
@@ -206,6 +209,30 @@ void DialControl::stop() {
     scrollGlide.reset();
 }
 
+std::optional<bool> TabletTip::read(const std::uint8_t* report, std::size_t size) {
+    // 08 80 hovering, 81 touching. A held button adds 2 or 4. Then position, pressure and tilt. The dial and keys send Fx, Ex.
+    if (size < 8 || report[0] != 0x08 || (report[1] & 0xF0) != 0x80) {
+        return std::nullopt;
+    }
+    return (report[1] & 1) != 0;
+}
+
+void TabletTip::record(bool touches, guint32 time) {
+    newest = (newest + 1) % reports.size();
+    reports[newest] = {time, touches};
+}
+
+std::optional<bool> TabletTip::at(guint32 time) const {
+    for (std::size_t i = 0; i < reports.size(); ++i) {
+        const auto& report = reports[(newest + reports.size() - i) % reports.size()];
+        const auto age = static_cast<gint32>(time - report.time);
+        if (report.touches && age >= -1) {
+            return age <= static_cast<gint32>(MAX_TIP_AGE) ? report.touches : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
 bool DialMessages::isClick(const std::uint8_t* report, std::size_t size) {
     // 08 F1 01 01 00 01: one click to the right, 02 to the left. The button in the middle and the keys send E0.
     return size >= 6 && report[0] == 0x08 && report[1] == 0xF1 && (report[5] == 1 || report[5] == 2);
@@ -246,6 +273,7 @@ struct {
     HWND window = nullptr;
     DialControl* control = nullptr;
     DialMessages messages;
+    TabletTip tip;
     std::map<HANDLE, bool> isHuion;
     bool registered = false;
     WPARAM swallowedKey = 0;
@@ -308,7 +336,10 @@ void readReport(HRAWINPUT handle, guint32 time) {
     }
     const RAWHID& hid = input->data.hid;
     for (DWORD i = 0; i < hid.dwCount; ++i) {
-        if (!DialMessages::isClick(hid.bRawData + i * hid.dwSizeHid, hid.dwSizeHid)) {
+        const BYTE* report = hid.bRawData + i * hid.dwSizeHid;
+        const bool click = DialMessages::isClick(report, hid.dwSizeHid);
+        const auto tip = TabletTip::read(report, hid.dwSizeHid);
+        if (!click && !tip) {
             continue;
         }
         auto [it, isNew] = dial.isHuion.emplace(input->header.hDevice, false);
@@ -316,8 +347,10 @@ void readReport(HRAWINPUT handle, guint32 time) {
             const auto info = getHidInfo(input->header.hDevice);
             it->second = info && info->dwVendorId == VENDOR_HUION;
         }
-        if (it->second) {
+        if (it->second && click) {
             dial.messages.recordClick(time);
+        } else if (it->second) {
+            dial.tip.record(*tip, time);
         }
     }
 }
@@ -360,6 +393,14 @@ void installDial(GtkWidget* mainWindow, DialControl* control) {
     }
 }
 
+std::optional<bool> getTabletTip(guint32 time) {
+    if (!dial.registered) {
+        return std::nullopt;
+    }
+    readWaitingReports();
+    return dial.tip.at(time);
+}
+
 bool handleDialMessage(void* window, unsigned int message, std::uintptr_t wParam, std::intptr_t lParam) {
     if (!dial.control || window != dial.window) {
         return false;
@@ -400,6 +441,7 @@ bool handleDialMessage(void* window, unsigned int message, std::uintptr_t wParam
 #else
 
 void installDial(GtkWidget*, DialControl*) {}
+std::optional<bool> getTabletTip(guint32) { return std::nullopt; }
 bool handleDialMessage(void*, unsigned int, std::uintptr_t, std::intptr_t) { return false; }
 
 #endif

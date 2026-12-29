@@ -167,6 +167,8 @@ public:
      */
     void onTipDown();
     void cancelAllHolds();
+    /// Whether a button is down that changes the tool while it is held
+    bool isToolButtonDown() const;
 
     // Direct action executor (also used for hardware eraser tail)
     void executeAction(StylusAction action, bool isRelease = false);

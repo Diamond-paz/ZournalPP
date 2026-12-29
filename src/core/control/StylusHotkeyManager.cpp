@@ -866,6 +866,23 @@ void StylusHotkeyManager::engageHold(LogicalStylusButton btn, bool fromDrag) {
     executeAction(holdAct, false);
 }
 
+bool StylusHotkeyManager::isToolButtonDown() const {
+    for (auto btn: {LogicalStylusButton::BTN1, LogicalStylusButton::BTN2, LogicalStylusButton::BTN3}) {
+        if (!btnStates_[static_cast<size_t>(btn)].down) {
+            continue;
+        }
+        switch (getAction(holdTriggerFor(btn))) {
+            case StylusAction::TEMP_ERASER_HOLD:
+            case StylusAction::TEMP_SELECTION_HOLD:
+            case StylusAction::HAND_HOLD:
+                return true;
+            default:
+                break;
+        }
+    }
+    return false;
+}
+
 void StylusHotkeyManager::onTipDown() {
     for (auto btn: {LogicalStylusButton::BTN1, LogicalStylusButton::BTN2, LogicalStylusButton::BTN3}) {
         const auto& st = btnStates_[static_cast<size_t>(btn)];

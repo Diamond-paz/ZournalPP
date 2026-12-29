@@ -16,6 +16,7 @@
 #include "gui/Win32DarkTitlebar.h"                      // for recordPenActivity
 #include "gui/XournalView.h"                            // for XournalView
 #include "gui/dialog/DeviceTestingArea.h"               // for DeviceTestingArea
+#include "gui/inputdevices/DialControl.h"               // for getTabletTip
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
 #include "gui/inputdevices/HandRecognition.h"           // for HandRecognition
 #include "gui/inputdevices/KeyboardInputHandler.h"      // for KeyboardInput...
@@ -83,6 +84,9 @@ static gboolean keyboardCallback(GtkEventControllerKey* self, guint keyval, guin
 }
 
 InputContext::~InputContext() {
+    if (this->heldContactTimer) {
+        g_source_remove(this->heldContactTimer);
+    }
     // Destructor is called in xournal_widget_dispose, so it can still accept events
     g_signal_handler_disconnect(this->widget, signal_id);
 }
@@ -288,7 +292,58 @@ void InputContext::moveButtonToPen(InputEvent& event) {
     }
 }
 
+bool InputContext::isToolButtonHeld() const {
+    const auto* shm = this->view->getControl()->getStylusHotkeyManager();
+    return this->view->isSpaceBtnZoomActive() || (shm && shm->isToolButtonDown());
+}
+
 auto InputContext::dispatch(InputEvent event) -> bool {
+    if (!this->view) {
+        return process(event);
+    }
+    if (event.type == BUTTON_RELEASE_EVENT && event.button == 3) {
+        endHeldContact();
+    }
+
+    const bool held = isToolButtonHeld();
+    const auto tabletTip = held && event.deviceClass == INPUT_DEVICE_PEN ?
+                                   zournal::win32::getTabletTip(event.timestamp) :
+                                   std::nullopt;
+    const bool zooming = this->stylusHandler->isZooming() || this->mouseHandler->isZooming();
+    const auto events = this->heldContact.filter(event, held, tabletTip, zooming);
+    zournal::PenTrace::write(event, held, tabletTip, events);
+
+    bool handled = true;
+    for (const auto& e: events) {
+        handled = process(e);
+    }
+    if (events.empty()) {
+        moveEraserCursor(this->view->getEraserCursor(), event);
+    }
+    if (this->heldContact.isWaiting() && !this->heldContactTimer) {
+        this->heldContactTimer = g_timeout_add(
+                zournal::HeldContact::MAX_GAP,
+                [](gpointer data) -> gboolean {
+                    auto* self = static_cast<InputContext*>(data);
+                    self->heldContactTimer = 0;
+                    self->endHeldContact();
+                    return G_SOURCE_REMOVE;
+                },
+                this);
+    } else if (!this->heldContact.isWaiting() && this->heldContactTimer) {
+        g_source_remove(this->heldContactTimer);
+        this->heldContactTimer = 0;
+    }
+    return handled;
+}
+
+void InputContext::endHeldContact() {
+    for (const auto& event: this->heldContact.finish()) {
+        process(event);
+    }
+}
+
+auto InputContext::process(InputEvent event) -> bool {
     const InputDeviceClass actualDeviceClass = event.deviceClass;
     if (this->view) {
         moveButtonToPen(event);
@@ -391,6 +446,7 @@ void InputContext::focusWidget() {
 
 void InputContext::resetAllTransientInputStates() {
     this->buttonHolder.reset();
+    this->heldContact.reset();
     if (this->stylusHandler) {
         this->stylusHandler->resetTransientState();
     }
