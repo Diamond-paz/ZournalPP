@@ -39,7 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\windows-setup\register-zou
 ### What to verify on first launch
 - **Window chrome:** Pure-black Windows title bar on the main window (and on every dialog like *Preferences* or *Insert LaTeX*).
 - **Default layout:** **Floating Toolbox** layout with `Fine / Medium / Thick` placed **above** the 11 dynamic color swatches on the left sidebar.
-- **Default canvas:** Light warm graph paper (`#F8EAD3`) ready for scratch math (independent of the Sepia PDF theme).
+- **Default canvas:** White graph paper (`#FFFFFF`) ready for scratch math (independent of the Sepia PDF theme).
 - **Default tool & ink:** **Hand** tool active on launch (so you never accidentally draw when panning), with **Pen** pre-configured to **adaptive black** (`#000000`) and **Highlighter** pre-configured to **yellow**.
 - **Shortcut tooltips:** Hover over any toolbar icon (e.g., Pen, Eraser, Highlighter, Hand, Grid Overlay, Theme Switcher) and verify its tooltip shows both the **tool name and shortcut key**.
 
@@ -112,7 +112,7 @@ Open any PDF (or drag a sample `.pdf` onto the Zournal++ window) and try the liv
    - Drag two different `.pdf` or `.xopp` files from Windows Explorer directly onto the Zournal++ window — each opens in its own tab.
    - Press **`Ctrl+T`** to open a fresh blank graph tab alongside your PDFs.
 2. **Navigate and manage tabs:**
-   - Click the enlarged **`+`** button (or press **`Ctrl+T`**) to open a fresh `#F8EAD3` blank graph tab instantly in RAM.
+   - Click the enlarged **`+`** button (or press **`Ctrl+T`**) to open a fresh white graph tab instantly in RAM.
    - **`Ctrl+Tab`** / **`Ctrl+Shift+Tab`** — cycle forward/backward through open tabs.
    - **`Ctrl+W`** (or **Middle-Click** a tab) — close the active tab.
    - **`Ctrl+Shift+T`** — reopen the last closed tab.

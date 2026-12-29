@@ -202,7 +202,7 @@ void Settings::loadDefault() {
     this->backgroundColor = Colors::xopp_gainsboro02;
 
     // clang-format off
-	this->pageTemplate = "xoj/template\ncopyLastPageSettings=true\nsize=595.275591x841.889764\nbackgroundType=graph\nbackgroundColor=#f8ead3\n";
+	this->pageTemplate = "xoj/template\ncopyLastPageSettings=true\nsize=595.275591x841.889764\nbackgroundType=graph\nbackgroundColor=#ffffff\n";
     // clang-format on
 
 #ifdef ENABLE_AUDIO

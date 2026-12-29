@@ -336,12 +336,17 @@ void PageBackgroundChangeController::insertNewPage(size_t position, bool automat
 
     if (!pageTypeForNewPages) {
         if (current->getBackgroundType().isPdfPage()) {
-            // Inserting into a PDF creates a grid (graph) page with default colored background (#fee7c4)
+            // Inserting into a PDF creates a white grid (graph) page
             page->setBackgroundType(PageType(PageTypeFormat::Graph));
-            page->setBackgroundColor(Color(0xFFFEE7C4U));
+            page->setBackgroundColor(Colors::white);
         } else {
             // Inserting into a new/blank file copies the previous page's background
             copyBackgroundFromOtherPage(page, current);
+            // The cream papers of earlier versions stay on the pages that have them, but do not spread to new ones
+            const Color paper = page->getBackgroundColor();
+            if (paper == Colors::xopp_antiquewhite || paper == Colors::xopp_bisque) {
+                page->setBackgroundColor(Colors::white);
+            }
         }
         afterConfigured(std::move(page));
     } else if (pageTypeForNewPages->isImagePage()) {

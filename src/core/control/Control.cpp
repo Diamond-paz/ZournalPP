@@ -167,6 +167,18 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
             this->settings->getCustomElement("tools").child("highlighter").setIntHex("color", 0xFFFF00);
             this->settings->customSettingsChanged();
         }
+        // One-time upgrade: the default paper is white again. A paper colour that was chosen by hand is kept.
+        bool whitePaper = false;
+        if (!zInit.getBool("whitePaperInitialized", whitePaper) || !whitePaper) {
+            zInit.setBool("whitePaperInitialized", true);
+            std::string templ = this->settings->getPageTemplate();
+            constexpr std::string_view OLD_PAPER = "backgroundColor=#f8ead3";
+            if (auto pos = templ.find(OLD_PAPER); pos != std::string::npos) {
+                templ.replace(pos, OLD_PAPER.size(), "backgroundColor=#ffffff");
+                this->settings->setPageTemplate(templ);
+            }
+            this->settings->customSettingsChanged();
+        }
     }
     {
         const auto& themeDef = zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId);

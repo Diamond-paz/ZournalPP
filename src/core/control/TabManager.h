@@ -82,7 +82,7 @@ public:
                        std::function<void(bool)> callback = [](bool) {});
 
     /**
-     * Create and activate a fresh blank tab (graph #f8ead3, NO auto-save / NO companion files).
+     * Create and activate a fresh blank tab (white graph paper, NO auto-save / NO companion files).
      */
     void newBlankTab();
 
