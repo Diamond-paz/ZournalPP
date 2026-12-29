@@ -34,6 +34,8 @@ struct TabSession {
     std::string title = "Untitled";
     std::string tooltip;
     std::string canonicalKey;
+    /// Control::getThemeChoiceCount() when the document was opened
+    unsigned int themeChoicesWhenOpened = 0;
 
     std::unique_ptr<Document> stashedDoc;
     UndoRedoHandler::Snapshot undoSnapshot;
@@ -73,6 +75,9 @@ public:
     TabSession* activeTab();
 
     std::optional<size_t> findTabByCanonicalKey(const std::string& canonicalKey) const;
+
+    /// True if the file is open in a tab and the user has chosen a theme since it was opened
+    bool isThemeChosenSinceOpened(const fs::path& filepath) const;
 
     /**
      * Open a file in a tab — or immediately focus the existing tab (and bring window to foreground)

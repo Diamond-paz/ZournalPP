@@ -51,6 +51,8 @@ public:
     static constexpr size_t kTotalQuickSlots = 6;  // Slot 0 = fixed Original White + 5 customizable slots
     /// The program starts with the theme in quick slot 2
     static constexpr size_t kStartupSlot = 1;
+    /// An editor in dark mode opens files with the theme in quick slot 3
+    static constexpr size_t kDarkEditorSlot = 2;
 
     static const std::vector<PdfThemeDefinition>& allThemes();
     static const PdfThemeDefinition& findById(const std::string& id);

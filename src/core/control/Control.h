@@ -410,7 +410,14 @@ public:
     void setPdfGridOverlayOpacity(double opacity);
 
     // Zournal++ Dynamic PDF & Stroke Theme Engine
-    void applyPdfTheme(const std::string& themeId);
+    void applyPdfTheme(const std::string& themeId, bool chosenByUser = true);
+    /**
+     * An editor in dark mode opens a file here: change to the theme in quick slot 3. If the file is open already and
+     * the user has chosen a theme since then, that theme stays. Call this before the file is opened.
+     */
+    void applyDarkEditorTheme(const fs::path& file);
+    /// How often the user has chosen a theme in this session
+    unsigned int getThemeChoiceCount() const;
     void cycleQuickPdfTheme();
     std::string getActivePdfThemeId() const;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> getQuickPdfThemeSlots() const;
@@ -631,6 +638,7 @@ private:
     /// Use the colors of the theme for everything that is drawn from now on
     zournal::themes::ScreenRenderTheme loadThemeColors(const zournal::themes::PdfThemeDefinition& theme);
     std::string activePdfThemeId;
+    unsigned int themeChoiceCount = 0;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> quickPdfThemeSlots = {
             "catppuccin-latte", "firefox-sepia", "dracula", "catppuccin-mocha", "bw-inverted"};
 

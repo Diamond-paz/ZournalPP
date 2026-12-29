@@ -156,6 +156,11 @@ TabSession* TabManager::activeTab() {
     return tabs_[activeIndex_].get();
 }
 
+bool TabManager::isThemeChosenSinceOpened(const fs::path& filepath) const {
+    const auto idx = findTabByCanonicalKey(AnnotatedPdfSync::resolveOpenTarget(filepath).canonicalKey);
+    return idx && tabs_[*idx]->themeChoicesWhenOpened != control_->getThemeChoiceCount();
+}
+
 std::optional<size_t> TabManager::findTabByCanonicalKey(const std::string& canonicalKey) const {
     if (canonicalKey.empty()) {
         return std::nullopt;
@@ -388,6 +393,7 @@ void TabManager::openFileInTab(const fs::path& filepath, int scrollToPage, std::
 
     TabSession* dst = tabs_[activeIndex_].get();
     dst->canonicalKey = target.canonicalKey;
+    dst->themeChoicesWhenOpened = control_->getThemeChoiceCount();
     dst->isPdfBacked = target.isPdfBacked;
     dst->xoppTarget = target.xoppTarget;
     dst->annotatedPdfTarget = target.annotatedPdfTarget;

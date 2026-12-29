@@ -2901,9 +2901,24 @@ zournal::themes::ScreenRenderTheme Control::loadThemeColors(const zournal::theme
     return screenTheme;
 }
 
-void Control::applyPdfTheme(const std::string& themeId) {
+unsigned int Control::getThemeChoiceCount() const { return this->themeChoiceCount; }
+
+void Control::applyDarkEditorTheme(const fs::path& file) {
+    if (this->tabManager && this->tabManager->isThemeChosenSinceOpened(file)) {
+        return;
+    }
+    const auto& themeId = this->quickPdfThemeSlots[zournal::themes::PdfThemeRegistry::kDarkEditorSlot];
+    if (themeId != this->activePdfThemeId) {
+        applyPdfTheme(themeId, false);
+    }
+}
+
+void Control::applyPdfTheme(const std::string& themeId, bool chosenByUser) {
     using zournal::themes::PdfThemeRegistry;
 
+    if (chosenByUser) {
+        ++this->themeChoiceCount;
+    }
     const auto& theme = PdfThemeRegistry::findById(themeId);
     this->activePdfThemeId = theme.id;
     const auto screenTheme = this->loadThemeColors(theme);

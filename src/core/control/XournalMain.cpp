@@ -401,15 +401,33 @@ gint on_command_line(GApplication*, GApplicationCommandLine*, XMPtr) {
     return 0;
 }
 
+/**
+ * The LaTeX Workshop PDF Reader sets this environment variable to "dark" or "light" when it opens a file here. It is no
+ * command line option, because a version that does not know the option would refuse to start.
+ */
+constexpr auto EDITOR_THEME_VARIABLE = "ZOURNAL_EDITOR_THEME";
+constexpr auto DARK_EDITOR_HINT = "editor-theme:dark";
+
+bool isOpenedByDarkEditor() {
+    const char* theme = g_getenv(EDITOR_THEME_VARIABLE);
+    return theme && std::string_view(theme) == "dark";
+}
+
 void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* hint, XMPtr app_data) {
     if (numFiles <= 0) {
         return;
     }
     int scrollToPage = -1;
-    if (hint && std::string(hint).rfind("page:", 0) == 0) {
-        const int parsed = std::atoi(hint + 5);
-        if (parsed >= 1) {
-            scrollToPage = parsed - 1;
+    bool darkEditor = false;
+    std::istringstream hints(hint ? hint : "");
+    for (std::string item; std::getline(hints, item, ';');) {
+        if (item.rfind("page:", 0) == 0) {
+            const int parsed = std::atoi(item.c_str() + 5);
+            if (parsed >= 1) {
+                scrollToPage = parsed - 1;
+            }
+        } else if (item == DARK_EDITOR_HINT) {
+            darkEditor = true;
         }
     }
     auto* files = (GFile**)f;
@@ -417,6 +435,9 @@ void on_open_files(GApplication* application, gpointer f, gint numFiles, gchar* 
         const fs::path p = Util::fromGFile(files[i]);
         try {
             if (fs::exists(p)) {
+                if (darkEditor && i == 0) {
+                    app_data->control->applyDarkEditorTheme(fs::absolute(p));
+                }
                 app_data->control->openFileInTab(fs::absolute(p), i == 0 ? scrollToPage : -1);
             } else {
                 const std::string msg = FS(_F("File {1} does not exist.") % p.u8string());
@@ -467,6 +488,10 @@ void on_startup(GApplication* application, XMPtr app_data) {
         globalLatexTemplatePath = findResourcePath("resources/") / "default_template.tex";
         g_message("Using default latex template in %s", globalLatexTemplatePath.string().c_str());
         app_data->control->getSettings()->save();
+    }
+
+    if (app_data->optFilename && *app_data->optFilename && isOpenedByDarkEditor()) {
+        app_data->control->applyDarkEditorTheme({});
     }
 
     zournal::startup::mark("settings, theme and tools");
@@ -623,6 +648,9 @@ auto on_handle_local_options(GApplication* app, GVariantDict*, XMPtr app_data) -
                 std::string hint;
                 if (app_data->openAtPageNumber > 0) {
                     hint = "page:" + std::to_string(app_data->openAtPageNumber);
+                }
+                if (isOpenedByDarkEditor()) {
+                    hint += (hint.empty() ? "" : ";") + std::string(DARK_EDITOR_HINT);
                 }
                 g_application_open(app, gfiles.data(), static_cast<gint>(gfiles.size()), hint.c_str());
                 for (GFile* f: gfiles) {
