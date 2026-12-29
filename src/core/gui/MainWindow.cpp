@@ -73,6 +73,47 @@ static bool isToolKey(guint keyval) {
     return c != 0 && c < 0x80 && KEYS.find(static_cast<char>(c)) != std::string_view::npos;
 }
 
+/**
+ * GTK shows and widens the scrollbars as soon as a pen moves anywhere above the page. That is useful to find the way around,
+ * but in the way of whoever writes.
+ */
+static gboolean scrollbarsForPointer(GtkWidget* scrolledWindow, GdkEvent* event) {
+    using Handler = gboolean (*)(GtkWidget*, GdkEvent*);
+    auto* const object = G_OBJECT(scrolledWindow);
+    const auto original = reinterpret_cast<Handler>(g_object_get_data(object, "zournal-scrollbar-handler"));
+    const auto* view = static_cast<const XournalView*>(g_object_get_data(object, "zournal-view"));
+
+    if (event->type == GDK_MOTION_NOTIFY) {
+        GdkDevice* device = gdk_event_get_source_device(event);
+        const auto source = device ? gdk_device_get_source(device) : GDK_SOURCE_MOUSE;
+        const bool pen = source == GDK_SOURCE_PEN || source == GDK_SOURCE_ERASER ||
+                         (source == GDK_SOURCE_MOUSE && zournal::win32::isPenInUse());
+        if (pen && !view->isNavigating() && !GTK_IS_SCROLLBAR(gtk_get_event_widget(event))) {
+            if (g_object_get_data(object, "zournal-scrollbars-wide")) {
+                // They have been needed until now. GTK makes them narrow again while something is dragged.
+                g_object_set_data(object, "zournal-scrollbars-wide", nullptr);
+                GdkEvent* drag = gdk_event_copy(event);
+                drag->motion.state |= GDK_BUTTON1_MASK;
+                original(scrolledWindow, drag);
+                gdk_event_free(drag);
+            }
+            return GDK_EVENT_PROPAGATE;
+        }
+        g_object_set_data(object, "zournal-scrollbars-wide", GINT_TO_POINTER(1));
+    }
+    return original(scrolledWindow, event);
+}
+
+static void keepScrollbarsFromPen(GtkWidget* scrolledWindow, XournalView* view) {
+    constexpr const char* GTK_HANDLER = "captured-event-handler";
+    auto* const object = G_OBJECT(scrolledWindow);
+    if (gpointer original = g_object_get_data(object, GTK_HANDLER)) {
+        g_object_set_data(object, "zournal-scrollbar-handler", original);
+        g_object_set_data(object, "zournal-view", view);
+        g_object_set_data(object, GTK_HANDLER, reinterpret_cast<gpointer>(&scrollbarsForPointer));
+    }
+}
+
 MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkApplication* parent):
         GladeGui(gladeSearchPath, "main.glade", "mainWindow"),
         control(control),
@@ -427,6 +468,7 @@ void MainWindow::initXournalWidget() {
     scrollHandling = std::make_unique<ScrollHandling>(GTK_SCROLLED_WINDOW(winXournal));
 
     this->xournal = std::make_unique<XournalView>(vpXournal, control, scrollHandling.get());
+    keepScrollbarsFromPen(winXournal, this->xournal.get());
 
     // Suppress GTK popup-menu & Win32 WM_CONTEXTMENU / WM_SYSCOMMAND system menu over canvas
     auto suppressPopup = G_CALLBACK(+[](GtkWidget*, gpointer) -> gboolean { return TRUE; });
