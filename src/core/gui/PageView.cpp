@@ -269,7 +269,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
                 (h->getDrawingType() == DRAWING_TYPE_DEFAULT ||
                  h->getDrawingType() == DRAWING_TYPE_SHAPE_RECOGNIZER);
         if (shiftStraightLine) {
-            this->inputHandler = std::make_unique<RulerHandler>(control, getPage());
+            this->inputHandler = std::make_unique<RulerHandler>(control, getPage(), true);
         } else {
             switch (h->getDrawingType()) {
                 case DRAWING_TYPE_LINE:

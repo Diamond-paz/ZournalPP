@@ -1,7 +1,9 @@
 #include "BaseShapeHandler.h"
 
-#include <cmath>   // for pow, NAN
-#include <memory>  // for make_unique, __share...
+#include <algorithm>  // for max
+#include <cmath>      // for pow, NAN
+#include <memory>     // for make_unique, __share...
+#include <utility>    // for exchange
 
 #include <gdk/gdkkeysyms.h>  // for GDK_KEY_Alt_L, GDK_K...
 
@@ -39,7 +41,9 @@ void BaseShapeHandler::updateShape(bool isAltDown, bool isShiftDown, bool isCont
     std::swap(shape, this->shape);
     Range repaintRange = rg.unite(lastSnappingRange);
     lastSnappingRange = rg;
-    repaintRange.addPadding(0.5 * this->stroke->getWidth());
+    // The line may have become thinner
+    const double width = this->stroke->getWidth();
+    repaintRange.addPadding(0.5 * std::max(width, std::exchange(this->lastWidth, width)));
     viewPool->dispatch(xoj::view::ShapeToolView::FLAG_DIRTY_REGION, repaintRange);
 }
 

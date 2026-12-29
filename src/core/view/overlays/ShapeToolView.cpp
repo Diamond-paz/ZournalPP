@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "control/tools/BaseShapeHandler.h"
+#include "model/Stroke.h"
 #include "util/raii/CairoWrappers.h"
 #include "view/Repaintable.h"
 #include "view/StrokeViewHelper.h"
@@ -36,6 +37,9 @@ void ShapeToolView::draw(cairo_t* cr) const {
 bool ShapeToolView::isViewOf(const OverlayBase* overlay) const { return overlay == this->toolHandler; }
 
 void ShapeToolView::on(ShapeToolView::FlagDirtyRegionRequest, const Range& rg) {
+    if (const Stroke* stroke = this->toolHandler->getStroke()) {
+        this->strokeWidth = stroke->getWidth();  // It can depend on the pressure
+    }
     maskWipeExtent = maskWipeExtent.unite(rg);
     this->parent->flagDirtyRegion(rg);
 }

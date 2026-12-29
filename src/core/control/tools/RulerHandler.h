@@ -22,10 +22,23 @@ class Control;
 
 class RulerHandler: public BaseShapeHandler {
 public:
-    RulerHandler(Control* control, const PageRef& page);
+    /**
+     * @param likeHandwriting The line is as wide as what the pen writes with the same pressure. Otherwise it has the full
+     * width of the brush, like every shape and every line without pressure.
+     */
+    RulerHandler(Control* control, const PageRef& page, bool likeHandwriting = false);
     ~RulerHandler() override;
 
+    void onButtonPressEvent(const PositionInputData& pos, double zoom) override;
+    bool onMotionNotifyEvent(const PositionInputData& pos, double zoom) override;
+
 private:
+    void followPressure(double pressure);
+
+    const bool likeHandwriting;
+    double brushWidth = 0;
+    std::vector<double> pressures;
+
     auto createShape(bool isAltDown, bool isShiftDown, bool isControlDown)
             -> std::pair<std::vector<Point>, Range> override;
 };

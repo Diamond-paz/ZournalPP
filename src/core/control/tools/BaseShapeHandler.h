@@ -99,6 +99,7 @@ protected:
      *      WARNING: The stroke width is not taken into account (i.e. this is the snapping box)
      */
     Range lastSnappingRange;
+    double lastWidth = 0;
 
     DIRSET_MODIFIERS drawModifierFixed = NONE;
     bool flipShift =
