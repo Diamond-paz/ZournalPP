@@ -91,7 +91,7 @@ Open any PDF (or drag a sample `.pdf` onto the Zournal++ window) and try the liv
 
 1. **Cycle your 6 quick themes:** Press **`T`** repeatedly — or click the 6 split-circle swatches on the top toolbar (the active theme displays a crisp blue highlight ring):
    - Slot 0 (Fixed): **Original White**
-   - Slots 1–5 (Defaults, lightest → darkest): **Catppuccin Latte**, **Sepia** *(default active)*, **Dracula**, **Catppuccin Mocha**, **Pure B&W Inverted**
+   - Slots 1–5 (Defaults, lightest → darkest): **Catppuccin Latte**, **Sepia** *(the program always starts with the theme in slot 2)*, **Dracula**, **Catppuccin Mocha**, **Pure B&W Inverted**
 2. **Watch everything adapt dynamically:**
    - Notice the PDF page background, text contrast, surround color, and active page border change instantaneously (baked into cached page buffers with zero toolbar flicker).
    - Notice your **left-sidebar color palette** swaps automatically to the active theme's matching `.gpl` palette!

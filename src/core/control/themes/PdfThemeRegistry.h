@@ -49,6 +49,8 @@ class PdfThemeRegistry {
 public:
     static constexpr size_t kCustomSlotCount = 5;
     static constexpr size_t kTotalQuickSlots = 6;  // Slot 0 = fixed Original White + 5 customizable slots
+    /// The program starts with the theme in quick slot 2
+    static constexpr size_t kStartupSlot = 1;
 
     static const std::vector<PdfThemeDefinition>& allThemes();
     static const PdfThemeDefinition& findById(const std::string& id);
@@ -59,9 +61,6 @@ public:
     static ScreenRenderTheme getActiveScreenTheme();
 
     // Persistence helpers in Settings custom element "zournalThemes"
-    static std::string loadActiveThemeId(Settings* settings);
-    static void saveActiveThemeId(Settings* settings, const std::string& themeId);
-
     static std::array<std::string, kCustomSlotCount> loadQuickSlots(Settings* settings);
     static void saveQuickSlots(Settings* settings, const std::array<std::string, kCustomSlotCount>& slots);
 };

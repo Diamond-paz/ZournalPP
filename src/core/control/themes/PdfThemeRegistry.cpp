@@ -151,25 +151,6 @@ namespace {
 constexpr int kSlotsVersion = 2;
 }
 
-std::string PdfThemeRegistry::loadActiveThemeId(Settings* settings) {
-    if (!settings) {
-        return "firefox-sepia";
-    }
-    std::string id;
-    if (settings->getCustomElement("zournalThemes").getString("activeTheme", id) && !id.empty()) {
-        return findById(id).id;
-    }
-    return "firefox-sepia";
-}
-
-void PdfThemeRegistry::saveActiveThemeId(Settings* settings, const std::string& themeId) {
-    if (!settings) {
-        return;
-    }
-    settings->getCustomElement("zournalThemes").setString("activeTheme", findById(themeId).id);
-    settings->customSettingsChanged();
-}
-
 std::array<std::string, PdfThemeRegistry::kCustomSlotCount> PdfThemeRegistry::loadQuickSlots(Settings* settings) {
     // Default slots ordered lightest -> darkest (Slot 0 is fixed Original White)
     std::array<std::string, kCustomSlotCount> slots = {

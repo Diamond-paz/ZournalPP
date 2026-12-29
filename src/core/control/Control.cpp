@@ -138,8 +138,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
     auto name = Util::getConfigFile(SETTINGS_XML_FILE);
     this->settings = new Settings(std::move(name));
     this->settings->load();
-    this->activePdfThemeId = zournal::themes::PdfThemeRegistry::loadActiveThemeId(this->settings);
     this->quickPdfThemeSlots = zournal::themes::PdfThemeRegistry::loadQuickSlots(this->settings);
+    this->activePdfThemeId = this->quickPdfThemeSlots[zournal::themes::PdfThemeRegistry::kStartupSlot];
     {
         auto& gridEl = this->settings->getCustomElement("zournalGridOverlay");
         bool gEnabled = false;
@@ -182,11 +182,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
     }
     {
         const auto& themeDef = zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId);
-        zournal::themes::PdfThemeRegistry::setActiveScreenTheme(
-                zournal::themes::PdfThemeRegistry::makeScreenTheme(themeDef));
-        this->settings->setBackgroundColor(themeDef.surroundBg);
-        this->settings->setBorderColor(themeDef.borderColor);
-        this->settings->setSelectionColor(themeDef.selectionColor);
+        this->loadThemeColors(themeDef);
         fs::path themePalette = Util::getBuiltInPaletteDirectoryPath() / themeDef.paletteFilename;
         if (fs::exists(themePalette)) {
             this->settings->setColorPaletteSetting(themePalette);
@@ -2891,20 +2887,26 @@ auto Control::loadPaletteFromSettings() -> void {
     }
 }
 
-void Control::applyPdfTheme(const std::string& themeId, bool saveToSettings) {
+zournal::themes::ScreenRenderTheme Control::loadThemeColors(const zournal::themes::PdfThemeDefinition& theme) {
+    using zournal::themes::PdfThemeRegistry;
+    const auto screenTheme = PdfThemeRegistry::makeScreenTheme(theme);
+    PdfThemeRegistry::setActiveScreenTheme(screenTheme);
+
+    this->settings->transactionStart();
+    this->settings->setRecolorParameters({theme.enabled, theme.enabled, screenTheme.recolor});
+    this->settings->setBackgroundColor(theme.surroundBg);
+    this->settings->setBorderColor(theme.borderColor);
+    this->settings->setSelectionColor(theme.selectionColor);
+    this->settings->transactionEnd();
+    return screenTheme;
+}
+
+void Control::applyPdfTheme(const std::string& themeId) {
     using zournal::themes::PdfThemeRegistry;
 
     const auto& theme = PdfThemeRegistry::findById(themeId);
     this->activePdfThemeId = theme.id;
-
-    auto screenTheme = PdfThemeRegistry::makeScreenTheme(theme);
-    PdfThemeRegistry::setActiveScreenTheme(screenTheme);
-
-    RecolorParameters rp{theme.enabled, theme.enabled, screenTheme.recolor};
-    this->settings->setRecolorParameters(std::move(rp));
-    this->settings->setBackgroundColor(theme.surroundBg);
-    this->settings->setBorderColor(theme.borderColor);
-    this->settings->setSelectionColor(theme.selectionColor);
+    const auto screenTheme = this->loadThemeColors(theme);
 
     // Track which palette index the active tool was using so we dynamically map it to the new theme's palette
     std::optional<size_t> activePaletteIndex;
@@ -2938,10 +2940,6 @@ void Control::applyPdfTheme(const std::string& themeId, bool saveToSettings) {
             this->toolHandler) {
             this->toolHandler->setColor(this->palette->getColorAt(*activePaletteIndex).getColor(), false);
         }
-    }
-
-    if (saveToSettings) {
-        PdfThemeRegistry::saveActiveThemeId(this->settings, theme.id);
     }
 
     if (this->win) {
@@ -3032,7 +3030,7 @@ void Control::cycleQuickPdfTheme() {
             break;
         }
     }
-    applyPdfTheme(cycleOrder[nextIdx], true);
+    applyPdfTheme(cycleOrder[nextIdx]);
 }
 
 std::string Control::getActivePdfThemeId() const { return this->activePdfThemeId; }

@@ -410,7 +410,7 @@ public:
     void setPdfGridOverlayOpacity(double opacity);
 
     // Zournal++ Dynamic PDF & Stroke Theme Engine
-    void applyPdfTheme(const std::string& themeId, bool saveToSettings = true);
+    void applyPdfTheme(const std::string& themeId);
     void cycleQuickPdfTheme();
     std::string getActivePdfThemeId() const;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> getQuickPdfThemeSlots() const;
@@ -628,7 +628,9 @@ private:
     bool preFullViewFullscreen = false;
 
     // Zournal++ Dynamic PDF Theme Engine state
-    std::string activePdfThemeId = "firefox-sepia";
+    /// Use the colors of the theme for everything that is drawn from now on
+    zournal::themes::ScreenRenderTheme loadThemeColors(const zournal::themes::PdfThemeDefinition& theme);
+    std::string activePdfThemeId;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> quickPdfThemeSlots = {
             "catppuccin-latte", "firefox-sepia", "dracula", "catppuccin-mocha", "bw-inverted"};
 

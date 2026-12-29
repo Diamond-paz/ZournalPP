@@ -230,7 +230,7 @@ void populateSwatchesBox(GtkWidget* box, Control* control, bool isPopoverSlotsRo
                 btn, "clicked",
                 G_CALLBACK(+[](GtkButton*, gpointer d) {
                     auto* cd = static_cast<ApplyThemeClickData*>(d);
-                    cd->control->applyPdfTheme(cd->themeId, true);
+                    cd->control->applyPdfTheme(cd->themeId);
                 }),
                 clickData, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); },
                 GConnectFlags(0));
@@ -262,7 +262,7 @@ void populateSwatchesBox(GtkWidget* box, Control* control, bool isPopoverSlotsRo
                 btn, "clicked",
                 G_CALLBACK(+[](GtkButton*, gpointer d) {
                     auto* cd = static_cast<ApplyThemeClickData*>(d);
-                    cd->control->applyPdfTheme(cd->themeId, true);
+                    cd->control->applyPdfTheme(cd->themeId);
                 }),
                 clickData, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); },
                 GConnectFlags(0));
@@ -368,7 +368,7 @@ GtkWidget* buildThemesPopover(Control* control) {
                 applyBtn, "clicked",
                 G_CALLBACK(+[](GtkButton*, gpointer d) {
                     auto* data = static_cast<ApplyThemeClickData*>(d);
-                    data->control->applyPdfTheme(data->themeId, true);
+                    data->control->applyPdfTheme(data->themeId);
                 }),
                 applyData, [](gpointer d, GClosure*) { delete static_cast<ApplyThemeClickData*>(d); },
                 GConnectFlags(0));
