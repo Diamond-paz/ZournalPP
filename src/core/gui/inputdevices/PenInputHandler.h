@@ -108,6 +108,7 @@ protected:
     double dragZoomLastRootY = 0.0;
     guint32 zoomButton = 0;    ///< The button that has to stay down for the Magnifying Glass
     bool zoomPrepared = false;  ///< Stylus Button 2 is held with Space: the tip works as Magnifying Glass
+    InputEvent zoomPressEvent{};
 
     /// Alt + click, unless the pointer moves before the button is released
     std::optional<InputEvent> syncTexPress;
@@ -120,7 +121,7 @@ protected:
         FINISHED  ///< The tip was lifted while the button is still held
     };
     bool lassoButtonHeld = false;
-    bool lassoWaits = false;  ///< The button was pressed while the pen hovers: the tip begins the lasso
+    bool lassoWaits = false;  ///< The lasso begins when the tip touches the surface or the mouse moves
     Lasso lasso = Lasso::NONE;
     InputEvent lassoPressEvent{};
 
@@ -159,7 +160,7 @@ protected:
     /**
      * State machine of Stylus Button 2: a tap switches between lasso and previous tool, a double tap is another action, and
      * while it is held the tip draws a lasso from where it touches the surface. Hovering never begins one.
-     * The right button of a mouse draws a lasso right away.
+     * The right button of a mouse draws a lasso as soon as the mouse moves.
      * @return whether the event was used
      */
     bool handleLassoButton(InputEvent const& event);

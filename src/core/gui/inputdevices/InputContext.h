@@ -73,10 +73,13 @@ private:
 
     /// The last event that told where the pen is
     std::optional<InputEvent> penEvent;
-    /// Where the mouse was when it was first moved after that
+    /// Where the mouse was when it was first moved after that, or when its right button was pressed
     std::optional<xoj::util::Point<double>> mouseStart;
-    bool mouseMoved = false;      ///< The mouse is in use since then, not the pen
-    bool buttonFromPen = false;  ///< See isButtonFromPen()
+    bool mouseMoved = false;  ///< The mouse is in use since then, not the pen
+
+    /// What button 3 belongs to, although a mouse may report it for both
+    enum class ButtonOrigin { UNKNOWN, PEN, MOUSE };
+    ButtonOrigin buttonOrigin = ButtonOrigin::UNKNOWN;
 
 public:
     enum DeviceType {
@@ -115,6 +118,8 @@ private:
     /**
      * The driver of a pen may report its second button as a click of the mouse. Such a click happens where the cursor of the
      * mouse was left some time ago, because that does not follow the pen. This moves the event to the pen.
+     * A button that is held while the pen comes near is even reported before the pen. So a press does not belong to
+     * anything until the pen or the mouse moves.
      */
     void moveButtonToPen(InputEvent& event);
 
@@ -149,8 +154,9 @@ public:
     bool isBusy() const;
     /// Whether the tip of the pen touches the surface, or the left mouse button is down
     bool isTipDown() const { return this->tipEvent.has_value(); }
-    /// Whether button 3 is the second button of a pen, also if it is reported by a mouse
-    bool isButtonFromPen() const { return this->buttonFromPen; }
+    /// Whether button 3 is known to be the second button of a pen, or the right button of a mouse
+    bool isButtonFromPen() const { return this->buttonOrigin == ButtonOrigin::PEN; }
+    bool isButtonFromMouse() const { return this->buttonOrigin == ButtonOrigin::MOUSE; }
 
     /// See PenInputHandler
     void restartWithHeldButton();

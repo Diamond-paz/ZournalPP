@@ -373,12 +373,9 @@ bool PenInputHandler::handleMagnifyingGlass(InputEvent const& event) {
         case BUTTON_PRESS_EVENT:
             if (event.button == 3 && view->isSpaceHeld()) {
                 zournal::win32::recordStylusRightButtonActivity();
-                if (isMouse && !this->inputContext->isButtonFromPen()) {
-                    this->beginButtonDragZoom(event);
-                    return true;
-                }
-                // The button of a pen can be pressed while it hovers: wait for the tip
+                // The button of a pen can be pressed while it hovers: wait for the tip, or for a movement of the mouse
                 this->zoomPrepared = true;
+                this->zoomPressEvent = event;
                 view->setSpaceBtnZoomActive(true);
                 if (this->inputContext->isTipDown()) {
                     this->zoomButton = 1;
@@ -392,6 +389,10 @@ bool PenInputHandler::handleMagnifyingGlass(InputEvent const& event) {
             }
             return false;
         case MOTION_EVENT:
+            if (this->zoomPrepared && !this->dragZoomActive && this->inputContext->isButtonFromMouse()) {
+                this->zoomButton = 1;
+                this->beginDragZoom(this->zoomPressEvent);
+            }
             if (!this->dragZoomActive) {
                 return false;
             }
@@ -569,6 +570,7 @@ bool PenInputHandler::isOnSelection(InputEvent const& event) const {
 
 void PenInputHandler::beginLasso(InputEvent const& event, bool copySelection) {
     this->lasso = Lasso::RUNNING;
+    this->lassoWaits = false;
     this->deviceClassPressed = true;
     this->modifier3 = copySelection;
     this->actionStart(event);
@@ -600,8 +602,8 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                     shm->cancelAllHolds();
                 }
                 interruptAction(event);
-                const bool hovering = this->inputContext->isButtonFromPen() && !this->inputContext->isTipDown();
-                if (!hovering && isOnSelection(event)) {
+                const bool touches = this->inputContext->isTipDown();
+                if (touches && isOnSelection(event)) {
                     return false;  // Move the selection
                 }
                 this->lassoButtonHeld = true;
@@ -616,10 +618,10 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                     this->lassoButtonHeld = false;
                     this->beginButtonDragZoom(event);
                 } else if (outcome.startImmediateSelection) {
-                    if (hovering) {
-                        this->lassoWaits = true;
-                    } else {
+                    if (touches) {
                         beginLasso(event);
+                    } else {
+                        this->lassoWaits = true;
                     }
                 }
                 return true;
@@ -657,9 +659,7 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                 cancelAction();  // The way to the point where the lasso is meant to start
             }
             if (this->lassoWaits) {
-                this->lassoWaits = false;
-                const bool copy = isOnSelection(event);
-                beginLasso(event, copy);
+                beginLasso(event, isOnSelection(event));
             } else if (this->lasso != Lasso::NONE) {
                 beginLasso(event);
             }
@@ -672,9 +672,12 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
 
     switch (event.type) {
         case MOTION_EVENT: {
-            if (this->inputContext->isButtonFromPen() && !this->inputContext->isTipDown()) {
+            if (!this->inputContext->isButtonFromMouse() && !this->inputContext->isTipDown()) {
                 updateCursor(event);  // Only on the way to the point where the tip touches down
                 return true;
+            }
+            if (this->lassoWaits) {
+                beginLasso(this->lassoPressEvent, isOnSelection(this->lassoPressEvent));
             }
             auto outcome = shm->onButtonMotion(BTN2, event.absolute.x, event.absolute.y);
             if (outcome.startSelectionDrag && this->lasso == Lasso::NONE) {

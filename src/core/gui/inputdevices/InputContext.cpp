@@ -202,7 +202,8 @@ bool InputContext::redirectToButtonHolder(InputEvent& event) {
         return true;
     }
     if (event.deviceClass == this->buttonHolder->deviceClass) {
-        return true;
+        // Windows also reports movements of a mouse that stays where it is
+        return !(event.deviceClass == INPUT_DEVICE_MOUSE && event.type == MOTION_EVENT && isButtonFromPen());
     }
     if (event.button == 3) {
         // The same button, reported by both devices
@@ -252,12 +253,13 @@ void InputContext::moveButtonToPen(InputEvent& event) {
                 this->penEvent = event;
                 this->mouseStart.reset();
                 this->mouseMoved = false;
+                if (this->buttonOrigin == ButtonOrigin::UNKNOWN ||
+                    (event.type == BUTTON_PRESS_EVENT && event.button == 3)) {
+                    this->buttonOrigin = ButtonOrigin::PEN;
+                }
                 break;
             default:
                 break;
-        }
-        if (event.type == BUTTON_PRESS_EVENT && event.button == 3) {
-            this->buttonFromPen = true;
         }
         return;
     }
@@ -269,11 +271,17 @@ void InputContext::moveButtonToPen(InputEvent& event) {
             this->mouseStart = event.absolute;
         }
         this->mouseMoved = this->mouseMoved || this->mouseStart->distance(event.absolute) > MOUSE_MOVED;
+        if (this->mouseMoved && this->buttonOrigin == ButtonOrigin::UNKNOWN) {
+            this->buttonOrigin = ButtonOrigin::MOUSE;
+        }
     } else if (event.button == 3) {
         if (event.type == BUTTON_PRESS_EVENT) {
-            this->buttonFromPen = zournal::win32::isPenInUse() && !this->mouseMoved;
+            const bool pen = this->penEvent && zournal::win32::isPenInUse() && !this->mouseMoved;
+            this->buttonOrigin = pen ? ButtonOrigin::PEN : ButtonOrigin::UNKNOWN;
+            this->mouseStart = event.absolute;
+            this->mouseMoved = false;
         }
-        if (this->buttonFromPen && this->penEvent) {
+        if (isButtonFromPen() && this->penEvent) {
             event.absolute = this->penEvent->absolute;
             event.relative = this->penEvent->relative;
         }
