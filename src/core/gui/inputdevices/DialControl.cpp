@@ -153,7 +153,8 @@ bool DialControl::advance() {
         return false;
     }
     const gint64 now = g_get_monotonic_time();
-    const double seconds = std::clamp(static_cast<double>(now - lastTick) / 1e6, 0.001, 0.05);
+    // If pictures take long, the steps get larger, so that the page does not fall behind the dial
+    const double seconds = std::clamp(static_cast<double>(now - lastTick) / 1e6, 0.001, 0.25);
     lastTick = now;
 
     bool moving = false;
