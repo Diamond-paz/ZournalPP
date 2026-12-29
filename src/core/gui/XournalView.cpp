@@ -50,6 +50,7 @@
 #include "util/gtk4_helper.h"                    // for gtk_scrolled_window_set_child
 #include "util/safe_casts.h"                     // for round_cast
 
+#include "EraserCursor.h"     // for EraserCursor
 #include "Layout.h"           // for Layout
 #include "PageView.h"         // for XojPageView
 #include "RepaintHandler.h"   // for RepaintHandler
@@ -84,6 +85,9 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
     this->widget = gtk_xournal_new(this, inputContext);
     g_object_ref_sink(this->widget);  // take ownership without increasing the ref count
 
+    this->eraserCursor = std::make_unique<EraserCursor>(this->widget, scrollHandling->getHorizontal(),
+                                                        scrollHandling->getVertical());
+
     gtk_container_add(GTK_CONTAINER(parent), this->widget);
     gtk_widget_show(this->widget);
 
@@ -117,6 +121,7 @@ XournalView::~XournalView() {
         g_source_remove(this->heldFrameTimeout);
     }
 
+    this->eraserCursor.reset();
     gtk_widget_destroy(this->widget);
     this->widget = nullptr;
 }

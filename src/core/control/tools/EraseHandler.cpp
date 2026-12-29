@@ -43,17 +43,17 @@ EraseHandler::~EraseHandler() {
 /**
  * Handle eraser event: "Delete Stroke" and "Standard", Whiteout is not handled here
  */
-void EraseHandler::erase(double x, double y) {
+void EraseHandler::erase(double x, double y, bool round) {
     this->halfEraserSize = this->handler->getThickness();
-    GdkRectangle eraserRect = {gint(x - halfEraserSize), gint(y - halfEraserSize), gint(halfEraserSize * 2),
-                               gint(halfEraserSize * 2)};
+    this->round = round;
 
     Range range(x, y);
 
     Layer* l = page->getSelectedLayer();
 
     for (Element* e: xoj::refElementContainer(l->getElements())) {
-        if (e->getType() == ELEMENT_STROKE && e->intersectsArea(&eraserRect)) {
+        if (e->getType() == ELEMENT_STROKE &&
+            e->intersectsArea(x - halfEraserSize, y - halfEraserSize, 2 * halfEraserSize, 2 * halfEraserSize)) {
             eraseStroke(l, dynamic_cast<Stroke*>(e), x, y, range);
         }
     }
@@ -65,8 +65,8 @@ void EraseHandler::eraseStroke(Layer* l, Stroke* s, double x, double y, Range& r
     ErasableStroke* erasable = s->getErasable();
     if (!erasable) {
         if (this->handler->getEraserType() == ERASER_TYPE_DELETE_STROKE) {
-            if (!s->intersects(x, y, halfEraserSize)) {
-                // The stroke does not intersect the eraser square
+            if (round ? s->distanceTo(x, y) > halfEraserSize : !s->intersects(x, y, halfEraserSize)) {
+                // The stroke does not intersect the eraser
                 return;
             }
 
@@ -98,11 +98,12 @@ void EraseHandler::eraseStroke(Layer* l, Stroke* s, double x, double y, Range& r
             }
 
             const double paddingCoeff = PADDING_COEFFICIENT_CAP[s->getStrokeCapStyle()];
-            const PaddedBox paddedEraserBox{{x, y}, halfEraserSize, halfEraserSize + paddingCoeff * s->getWidth()};
+            const PaddedBox paddedEraserBox{{x, y}, halfEraserSize, halfEraserSize + paddingCoeff * s->getWidth(),
+                                             round};
             auto intersectionParameters = s->intersectWithPaddedBox(paddedEraserBox);
 
             if (intersectionParameters.empty()) {
-                // The stroke does not intersect the eraser square
+                // The stroke does not intersect the eraser
                 return;
             }
 
@@ -130,7 +131,8 @@ void EraseHandler::eraseStroke(Layer* l, Stroke* s, double x, double y, Range& r
             return;
         }
         const double paddingCoeff = PADDING_COEFFICIENT_CAP[s->getStrokeCapStyle()];
-        const PaddedBox paddedEraserBox{{x, y}, halfEraserSize, halfEraserSize + paddingCoeff * s->getWidth()};
+        const PaddedBox paddedEraserBox{{x, y}, halfEraserSize, halfEraserSize + paddingCoeff * s->getWidth(),
+                                         round};
         erasable->erase(paddedEraserBox, range);
     }
 }

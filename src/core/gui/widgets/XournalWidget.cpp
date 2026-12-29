@@ -11,6 +11,7 @@
 #include "control/Control.h"                // for Control
 #include "control/settings/Settings.h"      // for Settings
 #include "control/tools/EditSelection.h"    // for EditSelection
+#include "gui/EraserCursor.h"               // for EraserCursor
 #include "gui/Layout.h"                     // for Layout
 #include "gui/LegacyRedrawable.h"           // for Redrawable
 #include "gui/PageView.h"                   // for XojPageView
@@ -265,6 +266,9 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
     if (!view->paintHeldFrame(cr)) {
         gtk_xournal_paint_pages(widget, cr);
         view->traceFirstPictures();
+    }
+    if (auto* eraserCursor = view->getEraserCursor()) {
+        eraserCursor->paint(cr);
     }
     return true;
 }

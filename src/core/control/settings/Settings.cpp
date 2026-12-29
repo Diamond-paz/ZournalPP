@@ -110,6 +110,7 @@ void Settings::loadDefault() {
 
     this->stylusCursorType = STYLUS_CURSOR_DOT;
     this->eraserVisibility = ERASER_VISIBILITY_ALWAYS;
+    this->eraserCursorStyle = ERASER_CURSOR_ROUND;
     this->iconTheme = ICON_THEME_COLOR;
     this->themeVariant = THEME_VARIANT_FORCE_DARK;
     this->highlightPosition = false;
@@ -482,6 +483,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->stylusCursorType = stylusCursorTypeFromString(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("eraserVisibility")) == 0) {
         this->eraserVisibility = eraserVisibilityFromString(reinterpret_cast<const char*>(value));
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("eraserCursorStyle")) == 0) {
+        this->eraserCursorStyle = eraserCursorStyleFromString(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("iconTheme")) == 0) {
         this->iconTheme = iconThemeFromString(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themeVariant")) == 0) {
@@ -1060,6 +1063,7 @@ void Settings::save() {
     ATTACH_COMMENT("The cursor icon used with a stylus, allowed values are \"none\", \"dot\", \"big\", \"arrow\"");
 
     xmlNode = saveProperty("eraserVisibility", eraserVisibilityToString(this->eraserVisibility), root);
+    xmlNode = saveProperty("eraserCursorStyle", eraserCursorStyleToString(this->eraserCursorStyle), root);
     ATTACH_COMMENT("The eraser cursor visibility used with a stylus, allowed values are \"never\", \"always\", "
                    "\"hover\", \"touch\"");
 
@@ -1496,6 +1500,16 @@ void Settings::setEraserVisibility(EraserVisibility eraserVisibility) {
 
     this->eraserVisibility = eraserVisibility;
 
+    save();
+}
+
+auto Settings::getEraserCursorStyle() const -> EraserCursorStyle { return this->eraserCursorStyle; }
+
+void Settings::setEraserCursorStyle(EraserCursorStyle style) {
+    if (this->eraserCursorStyle == style) {
+        return;
+    }
+    this->eraserCursorStyle = style;
     save();
 }
 

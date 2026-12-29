@@ -36,6 +36,17 @@ auto eraserVisibilityFromString(const std::string& eraserVisibility) -> EraserVi
     return ERASER_VISIBILITY_ALWAYS;
 }
 
+auto eraserCursorStyleFromString(const std::string& style) -> EraserCursorStyle {
+    if (style == "round") {
+        return ERASER_CURSOR_ROUND;
+    }
+    if (style == "square") {
+        return ERASER_CURSOR_SQUARE;
+    }
+    g_warning("Settings::Unknown eraser cursor style: %s\n", style.c_str());
+    return ERASER_CURSOR_ROUND;
+}
+
 auto iconThemeFromString(const std::string& iconThemeStr) -> IconTheme {
     if (iconThemeStr == "iconsColor") {
         return ICON_THEME_COLOR;

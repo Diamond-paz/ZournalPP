@@ -37,10 +37,17 @@ public:
     StylePopoverFactory(Action styleAction, std::vector<Entry> entries);
     ~StylePopoverFactory() override = default;
 
+    /// Add more entries, for another action, below the ones that are there
+    StylePopoverFactory& addSection(std::string title, Action action, std::vector<Entry> entries);
+
     GtkWidget* createPopover() const override;
 
 private:
-    std::vector<Entry> entries;
-    /// The action activated when an entry in the popover is clicked
-    Action styleAction;
+    struct Section {
+        std::string title;
+        /// The action activated when an entry of the section is clicked
+        Action action;
+        std::vector<Entry> entries;
+    };
+    std::vector<Section> sections;
 };

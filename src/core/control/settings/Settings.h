@@ -332,6 +332,9 @@ public:
     EraserVisibility getEraserVisibility() const;
     void setEraserVisibility(EraserVisibility eraserVisibility);
 
+    EraserCursorStyle getEraserCursorStyle() const;
+    void setEraserCursorStyle(EraserCursorStyle style);
+
     IconTheme getIconTheme() const;
     void setIconTheme(IconTheme iconTheme);
 
@@ -676,6 +679,8 @@ private:
      * Visibility of eraser cursor
      */
     EraserVisibility eraserVisibility;
+
+    EraserCursorStyle eraserCursorStyle = ERASER_CURSOR_ROUND;
 
     /**
      * Icon Theme

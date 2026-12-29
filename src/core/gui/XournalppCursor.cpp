@@ -20,7 +20,8 @@
 #include "util/Color.h"                      // for argb_to_GdkRGBA, rgb_to_...
 #include "util/safe_casts.h"                 // for ceil_cast
 
-#include "XournalView.h"  // for XournalView
+#include "EraserCursor.h"  // for EraserCursor
+#include "XournalView.h"   // for XournalView
 
 
 // NOTE:  Every cursor change must result in the setting of this->currentCursor to the new cursor type even for custom
@@ -221,7 +222,7 @@ void XournalppCursor::updateCursor() {
     }
 
     GdkCursor* cursor = nullptr;
-
+    bool roundEraser = false;
 
     if (this->busy) {
         setCursor(CRSR_BUSY);
@@ -297,6 +298,9 @@ void XournalppCursor::updateCursor() {
                 (visibility == ERASER_VISIBILITY_NEVER || (visibility == ERASER_VISIBILITY_HOVER && this->mouseDown) ||
                  (visibility == ERASER_VISIBILITY_TOUCH && !this->mouseDown))) {
                 setCursor(CRSR_BLANK_CURSOR);
+            } else if (control->getSettings()->getEraserCursorStyle() == ERASER_CURSOR_ROUND) {
+                roundEraser = true;
+                setCursor(CRSR_BLANK_CURSOR);
             } else {
                 cursor = getEraserCursor();
             }
@@ -323,6 +327,17 @@ void XournalppCursor::updateCursor() {
         } else  // other selections are handled before anyway, because you can move a selection with every tool
         {
             setCursor(CRSR_TCROSS);
+        }
+    }
+
+    if (auto* overlay = xournal->getEraserCursor()) {
+        if (roundEraser) {
+            const ToolHandler* handler = control->getToolHandler();
+            // Whiteout draws a line of this thickness, the other erasers reach that far in each direction
+            const double radius = handler->getThickness() * (handler->getEraserType() == ERASER_TYPE_WHITEOUT ? .5 : 1);
+            overlay->show(radius * control->getZoomControl()->getZoom(), this->mouseDown);
+        } else {
+            overlay->hide();
         }
     }
 

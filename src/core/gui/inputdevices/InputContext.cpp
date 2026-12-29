@@ -22,6 +22,7 @@
 #include "gui/inputdevices/MouseInputHandler.h"         // for MouseInputHan...
 #include "gui/inputdevices/PenTablet.h"                 // for getPenTabletAt
 #include "gui/inputdevices/StylusInputHandler.h"        // for StylusInputHa...
+#include "gui/EraserCursor.h"                          // for EraserCursor
 #include "gui/inputdevices/TouchDrawingInputHandler.h"  // for TouchDrawingI...
 #include "gui/inputdevices/TouchInputHandler.h"         // for TouchInputHan...
 #include "util/Assert.h"                                // for xoj_assert
@@ -218,8 +219,33 @@ bool InputContext::redirectToButtonHolder(InputEvent& event) {
     return true;
 }
 
+/// Keep the round cursor of the eraser under the pointer
+static void moveEraserCursor(EraserCursor* cursor, const InputEvent& event) {
+    if (!cursor || (event.deviceClass != INPUT_DEVICE_PEN && event.deviceClass != INPUT_DEVICE_ERASER &&
+                    event.deviceClass != INPUT_DEVICE_MOUSE)) {
+        return;
+    }
+    switch (event.type) {
+        case LEAVE_EVENT:
+        case PROXIMITY_OUT_EVENT:
+            cursor->pointerLeft();
+            break;
+        case ENTER_EVENT:
+        case MOTION_EVENT:
+        case BUTTON_PRESS_EVENT:
+        case BUTTON_RELEASE_EVENT:
+            cursor->setPointer(event.relative.x, event.relative.y);
+            break;
+        default:
+            break;
+    }
+}
+
 auto InputContext::dispatch(InputEvent event) -> bool {
     const InputDeviceClass actualDeviceClass = event.deviceClass;
+    if (this->view) {
+        moveEraserCursor(this->view->getEraserCursor(), event);
+    }
     if (event.deviceClass == INPUT_DEVICE_PEN || event.deviceClass == INPUT_DEVICE_ERASER) {
         zournal::win32::recordPenActivity();
     }

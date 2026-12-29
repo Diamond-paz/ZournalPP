@@ -2828,6 +2828,7 @@ void Control::setEraserType(EraserType type) {
         }
     }
     this->toolHandler->setEraserType(type);
+    getCursor()->updateCursor();  // The size of what it erases has changed
 }
 
 void Control::setToolSize(ToolSize size) {

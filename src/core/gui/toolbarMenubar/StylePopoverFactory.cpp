@@ -9,8 +9,14 @@
 #include "util/gtk4_helper.h"
 
 
-StylePopoverFactory::StylePopoverFactory(Action styleAction, std::vector<Entry> entries):
-        entries(std::move(entries)), styleAction(styleAction) {}
+StylePopoverFactory::StylePopoverFactory(Action styleAction, std::vector<Entry> entries) {
+    this->addSection({}, styleAction, std::move(entries));
+}
+
+StylePopoverFactory& StylePopoverFactory::addSection(std::string title, Action action, std::vector<Entry> entries) {
+    this->sections.push_back({std::move(title), action, std::move(entries)});
+    return *this;
+}
 
 GtkWidget* StylePopoverFactory::createPopover() const {
     GtkWidget* popover = gtk_popover_new();
@@ -19,7 +25,7 @@ GtkWidget* StylePopoverFactory::createPopover() const {
 
 #if GTK_MAJOR_VERSION == 3
     GtkRadioButton* group = nullptr;
-    const char* actionName = Action_toString(styleAction);
+    const char* actionName = nullptr;
     auto appendItem = [&](const StylePopoverFactory::Entry& e) {
         GtkWidget* btn = gtk_radio_button_new_from_widget(group);
         group = GTK_RADIO_BUTTON(btn);
@@ -48,8 +54,19 @@ GtkWidget* StylePopoverFactory::createPopover() const {
         gtk_box_append(GTK_BOX(box), btn);
     };
 
-    for (const auto& e: entries) {
-        appendItem(e);
+    for (const auto& section: sections) {
+        if (!section.title.empty()) {
+            gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+            GtkWidget* title = gtk_label_new(section.title.c_str());
+            gtk_widget_set_halign(title, GTK_ALIGN_START);
+            gtk_style_context_add_class(gtk_widget_get_style_context(title), "dim-label");
+            gtk_box_append(GTK_BOX(box), title);
+        }
+        actionName = Action_toString(section.action);
+        group = nullptr;
+        for (const auto& e: section.entries) {
+            appendItem(e);
+        }
     }
 
     gtk_widget_show_all(box);

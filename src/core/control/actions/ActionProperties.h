@@ -20,6 +20,7 @@
 #include "gui/XournalView.h"
 #include "gui/dialog/RenameLayerDialog.h"
 #include "gui/toolbarMenubar/ToolMenuHandler.h"
+#include "gui/XournalppCursor.h"
 #include "model/Document.h"
 #include "model/Font.h"
 #include "model/StrokeStyle.h"
@@ -725,6 +726,18 @@ struct ActionProperties<Action::TOOL_ERASER_TYPE> {
         g_simple_action_set_state(ga, p);
         EraserType type = getGVariantValue<EraserType>(p);
         ctrl->setEraserType(type);
+    }
+};
+
+template <>
+struct ActionProperties<Action::TOOL_ERASER_CURSOR> {
+    using state_type = EraserCursorStyle;
+    using parameter_type = state_type;
+    static state_type initialState(Control* ctrl) { return ctrl->getSettings()->getEraserCursorStyle(); }
+    static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
+        g_simple_action_set_state(ga, p);
+        ctrl->getSettings()->setEraserCursorStyle(getGVariantValue<EraserCursorStyle>(p));
+        ctrl->getCursor()->updateCursor();
     }
 };
 

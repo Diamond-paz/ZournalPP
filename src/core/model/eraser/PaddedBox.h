@@ -1,7 +1,7 @@
 /**
  * Xournal++
  *
- * @brief Small structure for a square with a padding
+ * @brief Small structure for a square or a circle with a padding
  *
  * @author Xournal++ Team
  * https://github.com/xournalpp/xournalpp
@@ -18,6 +18,7 @@ struct PaddedBox {
     Point center;
     double halfSize;
     double halfSizeWithPadding;
+    bool round = false;  ///< A circle with the radius halfSize instead of a square
 
     xoj::util::Rectangle<double> getInnerRectangle() const {
         return {center.x - halfSize, center.y - halfSize, 2 * halfSize, 2 * halfSize};

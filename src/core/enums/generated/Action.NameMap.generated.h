@@ -83,6 +83,7 @@ constexpr const char* ACTION_NAMES[] = {  // Action to string conversion map
         "tool-pen-fill-opacity",
         "tool-eraser-size",
         "tool-eraser-type",
+        "tool-eraser-cursor",
         "tool-highlighter-size",
         "tool-highlighter-fill",
         "tool-highlighter-fill-opacity",

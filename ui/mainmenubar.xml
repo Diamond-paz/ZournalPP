@@ -767,6 +767,18 @@
        <attribute name="target" type="t">3</attribute> <!-- ERASER_TYPE_DELETE_STROKE -->
       </item>
      </section>
+     <section>
+      <item>
+       <attribute name="label" translatable="yes">_round cursor</attribute>
+       <attribute name="action">win.tool-eraser-cursor</attribute>
+       <attribute name="target" type="t">0</attribute> <!-- ERASER_CURSOR_ROUND -->
+      </item>
+      <item>
+       <attribute name="label" translatable="yes">_legacy cursor (square)</attribute>
+       <attribute name="action">win.tool-eraser-cursor</attribute>
+       <attribute name="target" type="t">1</attribute> <!-- ERASER_CURSOR_SQUARE -->
+      </item>
+     </section>
     </submenu>
     <submenu>
      <attribute name="label" translatable="yes">Highlighter Opti_ons</attribute>

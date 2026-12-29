@@ -500,10 +500,14 @@ auto Stroke::intersects(double x, double y, double halfEraserSize) const -> bool
 }
 
 double Stroke::distanceTo(double x, double y) const {
+    if (this->points.size() == 1) {
+        return std::max(std::hypot(x - this->points[0].x, y - this->points[0].y) - .5 * this->width, 0.);
+    }
     double distance = std::numeric_limits<double>::max();
     for (auto&& [p1, p2]: PairView(this->points)) {
         xoj::util::Point<double> v(p2.x - p1.x, p2.y - p1.y);
-        double ratio = std::clamp(((x - p1.x) * v.x + (y - p1.y) * v.y) / (v.x * v.x + v.y * v.y), 0., 1.);
+        const double norm = v.x * v.x + v.y * v.y;
+        double ratio = norm > 0. ? std::clamp(((x - p1.x) * v.x + (y - p1.y) * v.y) / norm, 0., 1.) : 0.;
         /// Projection of (x,y) onto the segment [p1,p2]
         xoj::util::Point<double> projection(p1.x + ratio * v.x, p1.y + ratio * v.y);
         double width = p1.z == Point::NO_PRESSURE ? this->width : p1.z;
@@ -558,13 +562,52 @@ static std::optional<Interval<double>> intersectLineWithRectangle(const Point& p
     return verticalIntersections.intersect(horizontalIntersections);
 }
 
+/// Same as intersectLineWithRectangle, for a circle
+static std::optional<Interval<double>> intersectLineWithCircle(const Point& p, const Point& q, const Point& center,
+                                                               double radius) {
+    const double dx = q.x - p.x;
+    const double dy = q.y - p.y;
+    const double a = dx * dx + dy * dy;
+    if (a == 0.0) {
+        // Single dot
+        return std::nullopt;
+    }
+    const double cx = p.x - center.x;
+    const double cy = p.y - center.y;
+    const double b = cx * dx + cy * dy;
+    const double discriminant = b * b - a * (cx * cx + cy * cy - radius * radius);
+    if (discriminant <= 0.0) {
+        return std::nullopt;
+    }
+    const double root = std::sqrt(discriminant);
+    return Interval<double>((-b - root) / a, (-b + root) / a);
+}
+
+namespace {
+/// The area of the eraser: a square or a circle
+struct EraserArea {
+    Point center;
+    double halfSize;
+    bool round;
+
+    bool contains(const Point& p) const {
+        return round ? std::hypot(p.x - center.x, p.y - center.y) <= halfSize : p.isInside(rectangle());
+    }
+    std::optional<Interval<double>> intersectLine(const Point& p, const Point& q) const {
+        return round ? intersectLineWithCircle(p, q, center, halfSize) : intersectLineWithRectangle(p, q, rectangle());
+    }
+    Rectangle<double> rectangle() const {
+        return {center.x - halfSize, center.y - halfSize, 2 * halfSize, 2 * halfSize};
+    }
+};
+}  // namespace
+
 /**
- * Same as intersectLineWithRectangle but only returns parameters between 0 and 1
+ * Same as EraserArea::intersectLine but only returns parameters between 0 and 1
  * (corresponding to points between p and q)
  */
-static TinyVector<double, 2> intersectLineSegmentWithRectangle(const Point& p, const Point& q,
-                                                               const Rectangle<double>& rectangle) {
-    std::optional<Interval<double>> intersections = intersectLineWithRectangle(p, q, rectangle);
+static TinyVector<double, 2> intersectLineSegmentWithArea(const Point& p, const Point& q, const EraserArea& area) {
+    std::optional<Interval<double>> intersections = area.intersectLine(p, q);
 
     if (intersections) {
         TinyVector<double, 2> result;
@@ -583,7 +626,7 @@ static TinyVector<double, 2> intersectLineSegmentWithRectangle(const Point& p, c
 auto Stroke::intersectWithPaddedBox(const PaddedBox& box) const -> IntersectionParametersContainer {
     auto pointCount = this->points.size();
     if (pointCount < 2) {
-        if (pointCount == 1 && this->points.back().isInside(box.getInnerRectangle())) {
+        if (pointCount == 1 && EraserArea{box.center, box.halfSize, box.round}.contains(this->points.back())) {
             IntersectionParametersContainer result;
             result.emplace_back(0U, 0.0);
             result.emplace_back(0U, 0.0);
@@ -598,8 +641,8 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
         -> IntersectionParametersContainer {
     xoj_assert(firstIndex <= lastIndex && lastIndex < this->points.size() - 1);
 
-    const auto innerBox = box.getInnerRectangle();
-    const auto outerBox = box.getOuterRectangle();
+    const EraserArea innerBox{box.center, box.halfSize, box.round};
+    const EraserArea outerBox{box.center, box.halfSizeWithPadding, box.round};
 
     struct Flags {
         bool isInsideOuter;
@@ -609,11 +652,11 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
 
     auto initializeFlagsFromHalfTangentAtFirstKnot =
             [&outerBox, &innerBox](const Point& firstKnot, const Point& halfTangentControlPoint) -> Flags {
-        if (firstKnot.isInside(innerBox)) {
+        if (innerBox.contains(firstKnot)) {
             return {true, true, false};
-        } else if (firstKnot.isInside(outerBox)) {
+        } else if (outerBox.contains(firstKnot)) {
             std::optional<Interval<double>> innerLineIntersections =
-                    intersectLineWithRectangle(firstKnot, halfTangentControlPoint, innerBox);
+                    innerBox.intersectLine(firstKnot, halfTangentControlPoint);
             // If the half tangent goes towards to inner box, say we've been inside the inner box
             return {true, innerLineIntersections && innerLineIntersections.value().max <= 0.0, false};
         }
@@ -652,10 +695,10 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
                                  << std::setprecision(17);  // High precision to detect numerical inaccuracy
         )
 
-        auto outerIntersections = intersectLineSegmentWithRectangle(firstKnot, secondKnot, outerBox);
-        if (!outerIntersections.empty() || firstKnot.isInside(outerBox) || secondKnot.isInside(outerBox)) {
+        auto outerIntersections = intersectLineSegmentWithArea(firstKnot, secondKnot, outerBox);
+        if (!outerIntersections.empty() || outerBox.contains(firstKnot) || outerBox.contains(secondKnot)) {
             // Some part of the segment lies inside the padded box
-            auto innerIntersections = intersectLineSegmentWithRectangle(firstKnot, secondKnot, innerBox);
+            auto innerIntersections = intersectLineSegmentWithArea(firstKnot, secondKnot, innerBox);
             auto itInner = innerIntersections.begin();
             auto itInnerEnd = innerIntersections.end();
 
@@ -675,7 +718,7 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
                     double t = 0.5 * outerIntersections.front();
                     p = firstKnot.relativeLineTo(secondKnot, t);
                 }
-                if (p.isInside(outerBox) != (result.size() % 2 != 0)) {
+                if (outerBox.contains(p) != (result.size() % 2 != 0)) {
                     // The stroke bounced back on the box border and never got in or out
                     // Remove the last intersection point
                     xoj_assert(!result.empty());
@@ -726,9 +769,9 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
 
     auto isHalfTangentAtLastKnotGoingTowardInnerBox =
             [&innerBox, &outerBox](const Point& lastKnot, const Point& halfTangentControlPoint) -> bool {
-        xoj_assert(lastKnot.isInside(outerBox));
+        xoj_assert(outerBox.contains(lastKnot));
         std::optional<Interval<double>> innerLineIntersections =
-                intersectLineWithRectangle(lastKnot, halfTangentControlPoint, innerBox);
+                innerBox.intersectLine(lastKnot, halfTangentControlPoint);
         return innerLineIntersections && innerLineIntersections.value().max < 0.0;
     };
 
@@ -745,7 +788,7 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
 
         DEBUG_ERASER(debugstream << "|  |  Odd number of intersection points" << std::endl;)
 
-        if (lastPoint.isInside(outerBox)) {
+        if (outerBox.contains(lastPoint)) {
             if (flags.wentInsideInner || isHalfTangentAtLastKnotGoingTowardInnerBox(lastPoint, segmentIt.first())) {
                 result.emplace_back(index - 1, 1.0);
                 DEBUG_ERASER(debugstream << "|  |  ** pushing   (" << std::setw(3) << result.back().index << ","
@@ -779,7 +822,7 @@ auto Stroke::intersectWithPaddedBox(const PaddedBox& box, size_t firstIndex, siz
                 DEBUG_ERASER(debugstream << "| -------- getting point (" << (paramStart.index + paramLast.index + 1) / 2
                                          << " ; 0.0)" << std::endl;)
             }
-            if (!testPoint.isInside(outerBox)) {
+            if (!outerBox.contains(testPoint)) {
                 DEBUG_ERASER(debugstream << "| --------- It is not in !!" << std::endl;)
                 return true;
             }

@@ -397,6 +397,10 @@ void ToolMenuHandler::initToolItems() {
             std::vector<StylePopoverFactory::Entry>{{_("standard"), ERASER_TYPE_DEFAULT},
                                                     {_("whiteout"), ERASER_TYPE_WHITEOUT},
                                                     {_("delete stroke"), ERASER_TYPE_DELETE_STROKE}});
+    this->eraserTypePopover->addSection(
+            _("Cursor"), Action::TOOL_ERASER_CURSOR,
+            std::vector<StylePopoverFactory::Entry>{{_("round"), ERASER_CURSOR_ROUND},
+                                                    {_("legacy (square)"), ERASER_CURSOR_SQUARE}});
     emplaceCustomItemWithTargetAndMenu("ERASER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_ERASER, "tool-eraser",
                                        _("Eraser"), this->eraserTypePopover.get());
 

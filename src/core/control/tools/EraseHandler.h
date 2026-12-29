@@ -30,7 +30,8 @@ public:
     virtual ~EraseHandler();
 
 public:
-    void erase(double x, double y);
+    /// @param round Erase what a circle touches, instead of a square
+    void erase(double x, double y, bool round);
     void finalize();
 
 private:
@@ -47,6 +48,7 @@ private:
     EraseUndoAction* eraseUndoAction;
 
     double halfEraserSize;
+    bool round = false;
 
 private:
     /**

@@ -82,6 +82,12 @@ enum EraserVisibility {
     ERASER_VISIBILITY_TOUCH = 3,
 };
 
+/// The look of the eraser, and the shape of the area that it erases
+enum EraserCursorStyle {
+    ERASER_CURSOR_ROUND = 0,
+    ERASER_CURSOR_SQUARE = 1,
+};
+
 enum IconTheme {
     ICON_THEME_COLOR = 0,
     ICON_THEME_LUCIDE = 1,
@@ -161,6 +167,17 @@ constexpr auto eraserVisibilityToString(EraserVisibility eraserVisibility) -> co
     }
 }
 
+constexpr auto eraserCursorStyleToString(EraserCursorStyle style) -> const char* {
+    switch (style) {
+        case ERASER_CURSOR_ROUND:
+            return "round";
+        case ERASER_CURSOR_SQUARE:
+            return "square";
+        default:
+            return "unknown";
+    }
+}
+
 constexpr auto iconThemeToString(IconTheme iconTheme) -> const char* {
     switch (iconTheme) {
         case ICON_THEME_COLOR:
@@ -200,6 +217,7 @@ constexpr auto emptyLastPageAppendToString(EmptyLastPageAppendType appendType) -
 
 StylusCursorType stylusCursorTypeFromString(const std::string& stylusCursorTypeStr);
 EraserVisibility eraserVisibilityFromString(const std::string& eraserVisibilityStr);
+EraserCursorStyle eraserCursorStyleFromString(const std::string& style);
 IconTheme iconThemeFromString(const std::string& iconThemeStr);
 ThemeVariant themeVariantFromString(const std::string& themeVariantStr);
 EmptyLastPageAppendType emptyLastPageAppendFromString(const std::string& str);
