@@ -88,6 +88,12 @@ enum EraserCursorStyle {
     ERASER_CURSOR_SQUARE = 1,
 };
 
+/// The look of the highlighter
+enum HighlighterCursorStyle {
+    HIGHLIGHTER_CURSOR_BOX = 0,
+    HIGHLIGHTER_CURSOR_ROUND = 1,
+};
+
 enum IconTheme {
     ICON_THEME_COLOR = 0,
     ICON_THEME_LUCIDE = 1,
@@ -178,6 +184,17 @@ constexpr auto eraserCursorStyleToString(EraserCursorStyle style) -> const char*
     }
 }
 
+constexpr auto highlighterCursorStyleToString(HighlighterCursorStyle style) -> const char* {
+    switch (style) {
+        case HIGHLIGHTER_CURSOR_BOX:
+            return "box";
+        case HIGHLIGHTER_CURSOR_ROUND:
+            return "round";
+        default:
+            return "unknown";
+    }
+}
+
 constexpr auto iconThemeToString(IconTheme iconTheme) -> const char* {
     switch (iconTheme) {
         case ICON_THEME_COLOR:
@@ -218,6 +235,7 @@ constexpr auto emptyLastPageAppendToString(EmptyLastPageAppendType appendType) -
 StylusCursorType stylusCursorTypeFromString(const std::string& stylusCursorTypeStr);
 EraserVisibility eraserVisibilityFromString(const std::string& eraserVisibilityStr);
 EraserCursorStyle eraserCursorStyleFromString(const std::string& style);
+HighlighterCursorStyle highlighterCursorStyleFromString(const std::string& style);
 IconTheme iconThemeFromString(const std::string& iconThemeStr);
 ThemeVariant themeVariantFromString(const std::string& themeVariantStr);
 EmptyLastPageAppendType emptyLastPageAppendFromString(const std::string& str);

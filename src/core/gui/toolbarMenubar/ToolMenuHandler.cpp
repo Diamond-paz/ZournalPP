@@ -416,8 +416,12 @@ void ToolMenuHandler::initToolItems() {
                                 _("dotted"));
 
 
-    emplaceCustomItemWithTarget("HIGHLIGHTER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_HIGHLIGHTER, "tool-highlighter",
-                                _("Highlighter"));
+    this->highlighterCursorPopover = std::make_unique<StylePopoverFactory>(
+            Action::TOOL_HIGHLIGHTER_CURSOR,
+            std::vector<StylePopoverFactory::Entry>{{_("box cursor, for lines of text"), HIGHLIGHTER_CURSOR_BOX},
+                                                    {_("round cursor (legacy)"), HIGHLIGHTER_CURSOR_ROUND}});
+    emplaceCustomItemWithTargetAndMenu("HIGHLIGHTER", Cat::TOOLS, Action::SELECT_TOOL, TOOL_HIGHLIGHTER,
+                                       "tool-highlighter", _("Highlighter"), this->highlighterCursorPopover.get());
 
     emplaceCustomItemWithTarget("TEXT", Cat::TOOLS, Action::SELECT_TOOL, TOOL_TEXT, "tool-text", _("Text"));
     emplaceCustomItem("MATH_TEX", Cat::TOOLS, Action::TEX, "tool-math-tex", _("Add/Edit TeX"));

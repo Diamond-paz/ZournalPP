@@ -48,7 +48,7 @@ template <class T>
 class Rectangle;
 }  // namespace xoj::util
 
-class EraserCursor;
+class CanvasCursor;
 namespace zournal {
 class DialControl;
 }
@@ -120,7 +120,7 @@ public:
     RepaintHandler* getRepaintHandler() const;
     GtkWidget* getWidget() const;
     XournalppCursor* getCursor() const;
-    EraserCursor* getEraserCursor() const { return eraserCursor.get(); }
+    CanvasCursor* getCanvasCursor() const { return canvasCursor.get(); }
     Layout* getLayout() const;
 
     xoj::util::Rectangle<double>* getVisibleRect(size_t page) const;
@@ -241,7 +241,7 @@ private:
     ScrollHandling* scrollHandling = nullptr;
 
     GtkWidget* widget = nullptr;
-    std::unique_ptr<EraserCursor> eraserCursor;
+    std::unique_ptr<CanvasCursor> canvasCursor;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

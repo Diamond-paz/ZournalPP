@@ -47,6 +47,17 @@ auto eraserCursorStyleFromString(const std::string& style) -> EraserCursorStyle 
     return ERASER_CURSOR_ROUND;
 }
 
+auto highlighterCursorStyleFromString(const std::string& style) -> HighlighterCursorStyle {
+    if (style == "box") {
+        return HIGHLIGHTER_CURSOR_BOX;
+    }
+    if (style == "round") {
+        return HIGHLIGHTER_CURSOR_ROUND;
+    }
+    g_warning("Settings::Unknown highlighter cursor style: %s\n", style.c_str());
+    return HIGHLIGHTER_CURSOR_BOX;
+}
+
 auto iconThemeFromString(const std::string& iconThemeStr) -> IconTheme {
     if (iconThemeStr == "iconsColor") {
         return ICON_THEME_COLOR;

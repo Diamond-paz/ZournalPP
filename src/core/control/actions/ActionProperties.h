@@ -775,6 +775,18 @@ struct ActionProperties<Action::TOOL_HIGHLIGHTER_FILL_OPACITY> {
 };
 
 template <>
+struct ActionProperties<Action::TOOL_HIGHLIGHTER_CURSOR> {
+    using state_type = HighlighterCursorStyle;
+    using parameter_type = state_type;
+    static state_type initialState(Control* ctrl) { return ctrl->getSettings()->getHighlighterCursorStyle(); }
+    static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
+        g_simple_action_set_state(ga, p);
+        ctrl->getSettings()->setHighlighterCursorStyle(getGVariantValue<HighlighterCursorStyle>(p));
+        ctrl->getCursor()->updateCursor();
+    }
+};
+
+template <>
 struct ActionProperties<Action::TOOL_SELECT_PDF_TEXT_MARKER_OPACITY> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->selectAlpha(OPACITY_SELECT_PDF_TEXT_MARKER);

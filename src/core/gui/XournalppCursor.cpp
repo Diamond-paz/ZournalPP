@@ -20,7 +20,7 @@
 #include "util/Color.h"                      // for argb_to_GdkRGBA, rgb_to_...
 #include "util/safe_casts.h"                 // for ceil_cast
 
-#include "EraserCursor.h"  // for EraserCursor
+#include "CanvasCursor.h"  // for CanvasCursor
 #include "XournalView.h"   // for XournalView
 
 
@@ -118,14 +118,14 @@ constexpr auto RESIZE_CURSOR_HASH_PRECISION = 1000;
 /// Cursors of the pen and the highlighter are as large as the line, but thin lines would make them invisible. In pixels
 constexpr double MIN_PEN_CURSOR = 5;
 constexpr double MIN_HIGHLIGHTER_CURSOR = 10;
+constexpr double MIN_HIGHLIGHTER_BOX = 13;
 /// Added for each size, so that the thin ones can still be told apart
 constexpr double MIN_PEN_CURSOR_STEP = 1;
 constexpr double MIN_HIGHLIGHTER_CURSOR_STEP = 2;
 
-static double getVisibleCursorSize(ToolSize toolSize, double lineSize, bool highlighter) {
+static double getVisibleCursorSize(ToolSize toolSize, double lineSize, double min, double stepSize) {
     const int step = toolSize < TOOL_SIZE_NONE ? toolSize : TOOL_SIZE_MEDIUM;
-    return std::max(lineSize, highlighter ? MIN_HIGHLIGHTER_CURSOR + step * MIN_HIGHLIGHTER_CURSOR_STEP :
-                                            MIN_PEN_CURSOR + step * MIN_PEN_CURSOR_STEP);
+    return std::max(lineSize, min + step * stepSize);
 }
 
 
@@ -236,6 +236,7 @@ void XournalppCursor::updateCursor() {
 
     GdkCursor* cursor = nullptr;
     bool roundEraser = false;
+    bool highlighterBox = false;
 
     if (this->busy) {
         setCursor(CRSR_BUSY);
@@ -294,7 +295,10 @@ void XournalppCursor::updateCursor() {
             }
         } else if (type == TOOL_PEN || type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_PEN ||
                    type == TOOL_LASER_POINTER_HIGHLIGHTER) {
-            if (this->inputDevice == INPUT_DEVICE_MOUSE && !this->mouseDown) {
+            if (type != TOOL_PEN && type != TOOL_LASER_POINTER_PEN && this->hasHighlighterBox()) {
+                highlighterBox = true;
+                setCursor(CRSR_BLANK_CURSOR);
+            } else if (this->inputDevice == INPUT_DEVICE_MOUSE && !this->mouseDown) {
                 // mouse and not pressed
                 setCursor(CRSR_ARROW);
             } else {
@@ -343,12 +347,18 @@ void XournalppCursor::updateCursor() {
         }
     }
 
-    if (auto* overlay = xournal->getEraserCursor()) {
+    if (auto* overlay = xournal->getCanvasCursor()) {
+        const ToolHandler* handler = control->getToolHandler();
+        const double zoom = control->getZoomControl()->getZoom();
         if (roundEraser) {
-            const ToolHandler* handler = control->getToolHandler();
             // Whiteout draws a line of this thickness, the other erasers reach that far in each direction
             const double radius = handler->getThickness() * (handler->getEraserType() == ERASER_TYPE_WHITEOUT ? .5 : 1);
-            overlay->show(radius * control->getZoomControl()->getZoom(), this->mouseDown);
+            overlay->showCircle(radius * zoom, this->mouseDown);
+        } else if (highlighterBox) {
+            overlay->showBox(getVisibleCursorSize(handler->getSize(), handler->getThickness() * zoom, MIN_HIGHLIGHTER_BOX,
+                                                  MIN_HIGHLIGHTER_CURSOR_STEP),
+                             zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(handler->getColor(),
+                                                                                                     true));
         } else {
             overlay->hide();
         }
@@ -442,6 +452,14 @@ auto XournalppCursor::getEraserCursor() -> GdkCursor* {
 }
 
 
+bool XournalppCursor::hasHighlighterBox() const {
+    const auto* settings = control->getSettings();
+    const bool pen = this->inputDevice == INPUT_DEVICE_PEN || this->inputDevice == INPUT_DEVICE_ERASER;
+    // The other cursors show things that the box cannot: the directions for drawing, and the position for an audience
+    return settings->getHighlighterCursorStyle() == HIGHLIGHTER_CURSOR_BOX && !this->drawDirActive &&
+           !settings->isHighlightPosition() && !(pen && settings->getStylusCursorType() == STYLUS_CURSOR_NONE);
+}
+
 auto XournalppCursor::getHighlighterCursor() -> GdkCursor* {
     if (this->drawDirActive) {
         return createCustomDrawDirCursor(48, this->drawDirShift, this->drawDirCtrl);
@@ -478,8 +496,10 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     auto cursor = (cursorType == STYLUS_CURSOR_NONE) ? CRSR_BLANK_CURSOR : CRSR_PENORHIGHLIGHTER;
     bool bright = control->getSettings()->isHighlightPosition();
     const double lineSize = control->getToolHandler()->getThickness() * control->getZoomControl()->getZoom();
-    const double cursorSize =
-            std::min(90., getVisibleCursorSize(control->getToolHandler()->getSize(), lineSize, highlighter));
+    const double visibleSize = getVisibleCursorSize(control->getToolHandler()->getSize(), lineSize,
+                                                    highlighter ? MIN_HIGHLIGHTER_CURSOR : MIN_PEN_CURSOR,
+                                                    highlighter ? MIN_HIGHLIGHTER_CURSOR_STEP : MIN_PEN_CURSOR_STEP);
+    const double cursorSize = std::min(90., visibleSize);
     // Such a small dot needs an edge to stand out from the page
     const bool withEdge = !highlighter && cursorSize > lineSize;
     const Color edgeColor = zournal::themes::PdfThemeRegistry::getActiveScreenTheme().fg;

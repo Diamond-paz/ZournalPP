@@ -336,6 +336,9 @@ public:
     EraserCursorStyle getEraserCursorStyle() const;
     void setEraserCursorStyle(EraserCursorStyle style);
 
+    HighlighterCursorStyle getHighlighterCursorStyle() const;
+    void setHighlighterCursorStyle(HighlighterCursorStyle style);
+
     IconTheme getIconTheme() const;
     void setIconTheme(IconTheme iconTheme);
 
@@ -682,6 +685,7 @@ private:
     EraserVisibility eraserVisibility;
 
     EraserCursorStyle eraserCursorStyle = ERASER_CURSOR_ROUND;
+    HighlighterCursorStyle highlighterCursorStyle = HIGHLIGHTER_CURSOR_BOX;
 
     /**
      * Icon Theme

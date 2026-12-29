@@ -23,7 +23,7 @@
 #include "gui/inputdevices/MouseInputHandler.h"         // for MouseInputHan...
 #include "gui/inputdevices/PenTablet.h"                 // for getPenTabletAt
 #include "gui/inputdevices/StylusInputHandler.h"        // for StylusInputHa...
-#include "gui/EraserCursor.h"                          // for EraserCursor
+#include "gui/CanvasCursor.h"                          // for CanvasCursor
 #include "gui/inputdevices/TouchDrawingInputHandler.h"  // for TouchDrawingI...
 #include "gui/inputdevices/TouchInputHandler.h"         // for TouchInputHan...
 #include "util/Assert.h"                                // for xoj_assert
@@ -224,8 +224,8 @@ bool InputContext::redirectToButtonHolder(InputEvent& event) {
     return true;
 }
 
-/// Keep the round cursor of the eraser under the pointer
-static void moveEraserCursor(EraserCursor* cursor, const InputEvent& event) {
+/// Keep the cursor that is painted on the canvas under the pointer
+static void moveCanvasCursor(CanvasCursor* cursor, const InputEvent& event) {
     if (!cursor || (event.deviceClass != INPUT_DEVICE_PEN && event.deviceClass != INPUT_DEVICE_ERASER &&
                     event.deviceClass != INPUT_DEVICE_MOUSE)) {
         return;
@@ -318,7 +318,7 @@ auto InputContext::dispatch(InputEvent event) -> bool {
         handled = process(e);
     }
     if (events.empty()) {
-        moveEraserCursor(this->view->getEraserCursor(), event);
+        moveCanvasCursor(this->view->getCanvasCursor(), event);
     }
     if (this->heldContact.isWaiting() && !this->heldContactTimer) {
         this->heldContactTimer = g_timeout_add(
@@ -347,7 +347,7 @@ auto InputContext::process(InputEvent event) -> bool {
     const InputDeviceClass actualDeviceClass = event.deviceClass;
     if (this->view) {
         moveButtonToPen(event);
-        moveEraserCursor(this->view->getEraserCursor(), event);
+        moveCanvasCursor(this->view->getCanvasCursor(), event);
         trackTip(event);
     }
     if (event.deviceClass == INPUT_DEVICE_PEN || event.deviceClass == INPUT_DEVICE_ERASER) {

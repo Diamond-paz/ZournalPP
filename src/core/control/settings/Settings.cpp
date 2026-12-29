@@ -111,6 +111,7 @@ void Settings::loadDefault() {
     this->stylusCursorType = STYLUS_CURSOR_DOT;
     this->eraserVisibility = ERASER_VISIBILITY_ALWAYS;
     this->eraserCursorStyle = ERASER_CURSOR_ROUND;
+    this->highlighterCursorStyle = HIGHLIGHTER_CURSOR_BOX;
     this->iconTheme = ICON_THEME_COLOR;
     this->themeVariant = THEME_VARIANT_FORCE_DARK;
     this->highlightPosition = false;
@@ -484,6 +485,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->eraserVisibility = eraserVisibilityFromString(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("eraserCursorStyle")) == 0) {
         this->eraserCursorStyle = eraserCursorStyleFromString(reinterpret_cast<const char*>(value));
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("highlighterCursorStyle")) == 0) {
+        this->highlighterCursorStyle = highlighterCursorStyleFromString(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("iconTheme")) == 0) {
         this->iconTheme = iconThemeFromString(reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("themeVariant")) == 0) {
@@ -1062,9 +1065,12 @@ void Settings::save() {
     ATTACH_COMMENT("The cursor icon used with a stylus, allowed values are \"none\", \"dot\", \"big\", \"arrow\"");
 
     xmlNode = saveProperty("eraserVisibility", eraserVisibilityToString(this->eraserVisibility), root);
-    xmlNode = saveProperty("eraserCursorStyle", eraserCursorStyleToString(this->eraserCursorStyle), root);
     ATTACH_COMMENT("The eraser cursor visibility used with a stylus, allowed values are \"never\", \"always\", "
                    "\"hover\", \"touch\"");
+    xmlNode = saveProperty("eraserCursorStyle", eraserCursorStyleToString(this->eraserCursorStyle), root);
+    ATTACH_COMMENT("The shape of the eraser, allowed values are \"round\", \"square\"");
+    xmlNode = saveProperty("highlighterCursorStyle", highlighterCursorStyleToString(this->highlighterCursorStyle), root);
+    ATTACH_COMMENT("The cursor of the highlighter, allowed values are \"box\", \"round\"");
 
     xmlNode = saveProperty("iconTheme", iconThemeToString(this->iconTheme), root);
     ATTACH_COMMENT("The icon theme, allowed values are \"iconsColor\", \"iconsLucide\"");
@@ -1509,6 +1515,16 @@ void Settings::setEraserCursorStyle(EraserCursorStyle style) {
         return;
     }
     this->eraserCursorStyle = style;
+    save();
+}
+
+auto Settings::getHighlighterCursorStyle() const -> HighlighterCursorStyle { return this->highlighterCursorStyle; }
+
+void Settings::setHighlighterCursorStyle(HighlighterCursorStyle style) {
+    if (this->highlighterCursorStyle == style) {
+        return;
+    }
+    this->highlighterCursorStyle = style;
     save();
 }
 

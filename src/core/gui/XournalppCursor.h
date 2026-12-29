@@ -46,6 +46,8 @@ private:
 
     GdkCursor* getEraserCursor();
     GdkCursor* getHighlighterCursor();
+    /// Whether the highlighter has the box that is painted on the canvas, instead of a cursor image
+    bool hasHighlighterBox() const;
     GdkCursor* getResizeCursor(double deltaAngle);
     GdkCursor* getZoomCursor();
 

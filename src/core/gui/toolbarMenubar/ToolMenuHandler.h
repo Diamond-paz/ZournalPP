@@ -130,6 +130,7 @@ private:
     std::unique_ptr<PageTypeSelectionPopover> pageTypeSelectionPopup;
     std::unique_ptr<StylePopoverFactory> penLineStylePopover;
     std::unique_ptr<StylePopoverFactory> eraserTypePopover;
+    std::unique_ptr<StylePopoverFactory> highlighterCursorPopover;
 
     xoj::util::GObjectSPtr<GSimpleAction> gAction;
 };

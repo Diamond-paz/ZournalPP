@@ -819,6 +819,18 @@
              <attribute name="action">win.tool-highlighter-fill-opacity</attribute>
          </item>
      </section>
+     <section>
+         <item>
+             <attribute name="label" translatable="yes">_box cursor</attribute>
+             <attribute name="action">win.tool-highlighter-cursor</attribute>
+             <attribute name="target" type="t">0</attribute> <!-- HIGHLIGHTER_CURSOR_BOX -->
+         </item>
+         <item>
+             <attribute name="label" translatable="yes">_legacy cursor (round)</attribute>
+             <attribute name="action">win.tool-highlighter-cursor</attribute>
+             <attribute name="target" type="t">1</attribute> <!-- HIGHLIGHTER_CURSOR_ROUND -->
+         </item>
+     </section>
     </submenu>
     <submenu>
       <attribute name="label" translatable="yes">Select PDF Text Options</attribute>
