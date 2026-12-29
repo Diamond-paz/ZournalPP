@@ -49,6 +49,9 @@ class Rectangle;
 }  // namespace xoj::util
 
 class EraserCursor;
+namespace zournal {
+class DialControl;
+}
 
 class XournalView: public DocumentListener, public ZoomListener {
 public:
@@ -144,6 +147,8 @@ public:
      */
     ScrollHandling* getScrollHandling() const;
 
+    zournal::DialControl* getDialControl() const { return dialControl.get(); }
+
 public:
     // ZoomListener interface
     void zoomChanged() override;
@@ -184,6 +189,7 @@ public:
 
     // Zournal++ smooth VSync wheel & keyboard scroll animator
     void smoothScrollBy(double dx, double dy, double tauSec = 0.028);
+    /// Also ends the movement of the dial
     void stopSmoothScroll();
     static gboolean onSmoothScrollTick(GtkWidget* widget, GdkFrameClock* clock, gpointer data);
 
@@ -285,6 +291,8 @@ private:
     double smoothTauSec = 0.028;
     guint smoothTickId = 0;
     gint64 smoothLastTickUs = 0;
+
+    std::unique_ptr<zournal::DialControl> dialControl;
 
     friend class Layout;
 };

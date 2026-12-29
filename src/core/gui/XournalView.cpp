@@ -27,6 +27,7 @@
 #include "gui/FloatingToolbox.h"
 #include "gui/MainWindow.h"                      // for MainWindow
 #include "gui/PdfFloatingToolbox.h"              // for PdfFloatingToolbox
+#include "gui/inputdevices/DialControl.h"        // for DialControl
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
 #include "gui/inputdevices/HandRecognition.h"    // for HandRecognition
 #include "gui/inputdevices/InputContext.h"       // for InputContext
@@ -86,6 +87,7 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
     this->widget = gtk_xournal_new(this, inputContext);
     g_object_ref_sink(this->widget);  // take ownership without increasing the ref count
 
+    this->dialControl = std::make_unique<zournal::DialControl>(this);
     this->eraserCursor = std::make_unique<EraserCursor>(this->widget, scrollHandling->getHorizontal(),
                                                         scrollHandling->getVertical());
 
@@ -117,6 +119,8 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
 
 XournalView::~XournalView() {
     stopSmoothScroll();
+    zournal::win32::installDial(nullptr, nullptr);
+    this->dialControl.reset();
     g_source_remove(this->cleanupTimeout);
     if (this->heldFrameTimeout) {
         g_source_remove(this->heldFrameTimeout);
@@ -607,6 +611,9 @@ void XournalView::smoothScrollBy(double dx, double dy, double tauSec) {
 }
 
 void XournalView::stopSmoothScroll() {
+    if (this->dialControl) {
+        this->dialControl->stop();
+    }
     this->smoothRemX = 0.0;
     this->smoothRemY = 0.0;
     if (this->smoothTickId != 0) {

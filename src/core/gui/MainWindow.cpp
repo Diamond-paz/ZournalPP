@@ -24,6 +24,7 @@
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
+#include "gui/inputdevices/DialControl.h"               // for installDial
 #include "gui/inputdevices/InputContext.h"              // for InputContext
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUC...
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
@@ -475,6 +476,7 @@ void MainWindow::initXournalWidget() {
     g_signal_connect(winXournal, "popup-menu", suppressPopup, nullptr);
     g_signal_connect(vpXournal, "popup-menu", suppressPopup, nullptr);
     zournal::win32::installCanvasContextMenuGuard(this->window, this->xournal->getWidget());
+    zournal::win32::installDial(this->window, this->xournal->getDialControl());
 
     control->getZoomControl()->initZoomHandler(this->window, winXournal, xournal.get(), control);
     gtk_widget_show_all(winXournal);

@@ -14,7 +14,8 @@
 #include <dwmapi.h>
 #include <gdk/gdkwin32.h>
 
-#include "gui/inputdevices/PenTablet.h"  // for recordPenTablet
+#include "gui/inputdevices/DialControl.h"  // for handleDialMessage
+#include "gui/inputdevices/PenTablet.h"    // for recordPenTablet
 
 namespace zournal::win32 {
 
@@ -90,6 +91,9 @@ LRESULT CALLBACK menuGuardWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
     }
 
     trackPen(msg, wParam);
+    if (handleDialMessage(hwnd, msg, wParam, lParam)) {
+        return 0;
+    }
 
     if (msg == WM_CONTEXTMENU) {
         const int sx = GET_X_LPARAM(lParam);

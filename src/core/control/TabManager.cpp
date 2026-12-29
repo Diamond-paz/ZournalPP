@@ -194,6 +194,9 @@ void TabManager::stashActiveTab() {
     }
 
     control_->clearSelectionEndText();
+    if (auto* win = control_->getWindow(); win && win->getXournal()) {
+        win->getXournal()->stopSmoothScroll();  // It must not go on in the other document
+    }
 
     if (!tab->stashedDoc) {
         tab->stashedDoc = std::make_unique<Document>(&tabStashHandler());
