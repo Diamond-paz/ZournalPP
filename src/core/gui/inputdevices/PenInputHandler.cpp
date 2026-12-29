@@ -489,7 +489,7 @@ bool PenInputHandler::handleSyncTexClick(InputEvent const& event) {
 
     constexpr auto MODIFIERS = GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_MOD1_MASK;
     XournalView* view = this->inputContext->getView();
-    if (event.type != BUTTON_PRESS_EVENT || event.button != 1 || (event.state & MODIFIERS) != GDK_CONTROL_MASK ||
+    if (event.type != BUTTON_PRESS_EVENT || event.button != 1 || (event.state & MODIFIERS) != GDK_MOD1_MASK ||
         this->syncTexRefused || view->isSpaceHeld() || view->isMagnifyingGlassActive()) {
         return false;
     }

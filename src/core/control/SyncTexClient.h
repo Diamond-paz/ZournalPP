@@ -1,7 +1,7 @@
 /*
  * Zournal++ (Xournal++ fork)
  *
- * SyncTeX reverse search client (Ctrl+Left Click on PDF-backed pages -> .tex line).
+ * SyncTeX reverse search client (Alt+Left Click on PDF-backed pages -> .tex line).
  * Uses `synctex edit -o "<pageno>:<x_pt>:<y_pt>:<sourcePdfPath>"` and delivers the
  * result to the active IDE via loopback WebSocket (ws://127.0.0.1:41937), with a
  * fallback to `code -r -g "<file>:<line>"`.

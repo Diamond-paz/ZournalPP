@@ -109,7 +109,7 @@ protected:
     guint32 zoomButton = 0;    ///< The button that has to stay down for the Magnifying Glass
     bool zoomPrepared = false;  ///< Stylus Button 2 is held with Space: the tip works as Magnifying Glass
 
-    /// Ctrl + click, unless the pointer moves before the button is released
+    /// Alt + click, unless the pointer moves before the button is released
     std::optional<InputEvent> syncTexPress;
     bool syncTexRefused = false;
 
@@ -179,7 +179,7 @@ protected:
     bool handleMagnifyingGlass(InputEvent const& event);
 
     /**
-     * Ctrl + click jumps to the source of what is below the pointer
+     * Alt + click jumps to the source of what is below the pointer
      * @return whether the event was used
      */
     bool handleSyncTexClick(InputEvent const& event);
