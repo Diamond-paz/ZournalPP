@@ -117,7 +117,7 @@ std::string getShortcutForItemId(const std::string& itemId) {
             // View & Navigation
             {"PRESENTATION_MODE", "Ctrl+Shift+P"},
             {"FULLSCREEN", "F11"},
-            {"SHOW_SIDEBAR", "F12"},
+            {"SHOW_SIDEBAR", "X"},
             {"ZOOM_IN", "Ctrl++"},
             {"ZOOM_OUT", "Ctrl+-"},
             {"GOTO_FIRST", "Ctrl+Home"},
@@ -151,6 +151,12 @@ std::string getShortcutForItemId(const std::string& itemId) {
             {"DRAW_COORDINATE_SYSTEM", "Ctrl+6"},
             {"RULER", "Ctrl+7"},
             {"DRAW_SPLINE", "Ctrl+8"},
+
+            {"VERY_FINE", "B"},
+            {"FINE", "B"},
+            {"MEDIUM", "B"},
+            {"THICK", "B"},
+            {"VERY_THICK", "B"},
 
             // The four ink colors
             {"COLOR(0)", "1"},

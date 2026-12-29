@@ -97,6 +97,8 @@ public:
     void setTabBarVisible(bool visible);
     bool focusLeftToolbarForKeyboard();
     bool isLeftToolbarFocused() const;
+    /// Whether keys are text for a field of the window, e.g. of the search bar
+    bool isTextFieldFocused() const;
 
     Control* getControl() const;
 
@@ -144,6 +146,8 @@ public:
 
 private:
     void initXournalWidget();
+    /// A key without modifier that no widget has used
+    bool handleUnusedKey(guint keyval, GdkEvent* event);
 
     void createToolbar();
 

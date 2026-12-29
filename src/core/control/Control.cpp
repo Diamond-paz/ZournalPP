@@ -2248,6 +2248,16 @@ void Control::cycleInkSlots() {
     }
 }
 
+void Control::cycleToolSize() {
+    if (!this->actionDB->isActionEnabled(Action::TOOL_SIZE)) {
+        return;  // The active tool has no size
+    }
+    const ToolSize current = this->toolHandler->getSize();
+    const ToolSize next =
+            current < TOOL_SIZE_NONE ? static_cast<ToolSize>((current + 1) % TOOL_SIZE_NONE) : TOOL_SIZE_MEDIUM;
+    this->actionDB->fireChangeActionState(Action::TOOL_SIZE, next);
+}
+
 void Control::showInkSlotDialog(size_t slot) {
     // Start with the color that is visible now. The theme may show another one than the document has.
     const Color shown =

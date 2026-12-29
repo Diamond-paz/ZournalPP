@@ -163,17 +163,30 @@ auto XournalView::getCurrentPage() const -> size_t { return currentPage; }
 
 const int scrollKeySize = 30;
 
-auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
-    size_t p = getCurrentPage();
-    if (p != npos && p < this->viewPages.size()) {
-        auto& v = this->viewPages[p];
-        if (v->onKeyPressEvent(event)) {
-            return true;
+auto XournalView::getPageForKeys() const -> XojPageView* {
+    // Text that is being written gets the keys, even if most of the window shows another page by now
+    for (auto&& page: this->viewPages) {
+        if (page->getTextEditor()) {
+            return page.get();
         }
+    }
+    const size_t p = getCurrentPage();
+    return p < this->viewPages.size() ? this->viewPages[p].get() : nullptr;
+}
+
+auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
+    if (auto* v = getPageForKeys(); v && v->onKeyPressEvent(event)) {
+        return true;
     }
 
     auto keyval = event.keyval;
     auto state = event.state;
+    if (getTextEditor() && !(state & (GDK_CONTROL_MASK | GDK_MOD1_MASK))) {
+        if (const auto c = gdk_keyval_to_unicode(keyval); c && !g_unichar_iscntrl(c)) {
+            // While text is being written a character is never a shortcut, even if the text could not use it
+            return true;
+        }
+    }
     if (auto* tool = getControl()->getWindow()->getPdfToolbox(); tool->hasSelection()) {
         if ((keyval == GDK_KEY_c && state == GDK_CONTROL_MASK) || keyval == GDK_KEY_Copy) {
             // Shortcut to get selected PDF text.
@@ -309,6 +322,14 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             control->cycleInkSlots();
             return true;
         }
+        if (keyval == GDK_KEY_b || keyval == GDK_KEY_B) {
+            control->cycleToolSize();
+            return true;
+        }
+        if (keyval == GDK_KEY_x || keyval == GDK_KEY_X) {
+            control->getActionDatabase()->fireActivateAction(Action::SHOW_SIDEBAR);
+            return true;
+        }
         if (keyval == GDK_KEY_Page_Down || keyval == GDK_KEY_KP_Page_Down) {
             if (control->getSettings()->isPresentationMode()) {
                 control->getScrollHandler()->goToNextPage();
@@ -430,12 +451,8 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
 auto XournalView::getRepaintHandler() const -> RepaintHandler* { return this->repaintHandler.get(); }
 
 auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
-    size_t p = getCurrentPage();
-    if (p != npos && p < this->viewPages.size()) {
-        auto& v = this->viewPages[p];
-        if (v->onKeyReleaseEvent(event)) {
-            return true;
-        }
+    if (auto* v = getPageForKeys(); v && v->onKeyReleaseEvent(event)) {
+        return true;
     }
 
     if (event.keyval == GDK_KEY_space && this->spaceTempHandActive) {

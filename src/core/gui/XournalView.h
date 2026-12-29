@@ -203,6 +203,7 @@ public:
     void stylusButton1Up();
     void setEyeglassMode(bool active, bool restorePrev = true);
     void notifySpacePanOrZoomUsed();
+    XojPageView* getPageForKeys() const;
     void rememberNonEraserTool(ToolType tool);
     ToolType getLastNonEraserTool() const;
     void rememberNonSelectTool(ToolType tool);

@@ -351,6 +351,8 @@ public:
     void resetInkSlotColor(size_t slot);
     /// Give the active tool the next one of the four colors
     void cycleInkSlots();
+    /// Give the active tool the next brush size. Each tool has its own.
+    void cycleToolSize();
     /// Let the user choose another color for the slot, or restore the default
     void showInkSlotDialog(size_t slot);
 

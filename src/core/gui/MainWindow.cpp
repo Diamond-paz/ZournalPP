@@ -66,6 +66,13 @@ using std::string;
 
 static void themeCallback(GObject*, GParamSpec*, gpointer data) { static_cast<MainWindow*>(data)->updateColorscheme(); }
 
+/// Keys without modifier that select or change a tool
+static bool isToolKey(guint keyval) {
+    static constexpr std::string_view KEYS = "pelhsgwztcbx1234";
+    const guint c = gdk_keyval_to_unicode(gdk_keyval_to_lower(keyval));
+    return c != 0 && c < 0x80 && KEYS.find(static_cast<char>(c)) != std::string_view::npos;
+}
+
 MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkApplication* parent):
         GladeGui(gladeSearchPath, "main.glade", "mainWindow"),
         control(control),
@@ -140,7 +147,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
             }
         }
 
-        if (self && self->isLeftToolbarFocused()) {
+        if (self && self->isLeftToolbarFocused() && !self->isTextFieldFocused()) {
             if (kv == GDK_KEY_Escape) {
                 self->xournal->requestFocus();
                 return TRUE;
@@ -152,13 +159,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                 self->xournal->requestFocus();
                 return TRUE;
             }
-            if (mods == 0 && (kv == GDK_KEY_p || kv == GDK_KEY_P || kv == GDK_KEY_e || kv == GDK_KEY_E ||
-                              kv == GDK_KEY_l || kv == GDK_KEY_L || kv == GDK_KEY_h || kv == GDK_KEY_H ||
-                              kv == GDK_KEY_s || kv == GDK_KEY_S || kv == GDK_KEY_g || kv == GDK_KEY_G ||
-                              kv == GDK_KEY_w || kv == GDK_KEY_W || kv == GDK_KEY_z || kv == GDK_KEY_Z ||
-                              kv == GDK_KEY_t || kv == GDK_KEY_T || kv == GDK_KEY_c || kv == GDK_KEY_C ||
-                              (kv >= GDK_KEY_1 && kv <= GDK_KEY_4) || kv == GDK_KEY_space ||
-                              kv == GDK_KEY_BackSpace)) {
+            if (mods == 0 && (isToolKey(kv) || kv == GDK_KEY_space || kv == GDK_KEY_BackSpace)) {
                 KeyEvent wrapped{kv, static_cast<GdkModifierType>(0), e};
                 if (self->xournal->onKeyPressEvent(wrapped)) {
                     return TRUE;
@@ -166,7 +167,10 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
             }
         }
 
-        return gtk_window_propagate_key_event(GTK_WINDOW(w), ke);
+        if (gtk_window_propagate_key_event(GTK_WINDOW(w), ke)) {
+            return TRUE;
+        }
+        return self && mods == 0 && self->handleUnusedKey(kv, e);
     };
     auto keyReleaseHandler = +[](GtkWidget* w, GdkEvent* e, gpointer data) -> gboolean {
         auto* self = static_cast<MainWindow*>(data);
@@ -796,6 +800,25 @@ bool MainWindow::focusLeftToolbarForKeyboard() {
     if (target) {
         gtk_widget_grab_focus(target);
         return true;
+    }
+    return false;
+}
+
+bool MainWindow::isTextFieldFocused() const {
+    GtkWidget* focused = gtk_window_get_focus(GTK_WINDOW(this->window));
+    return focused && (GTK_IS_EDITABLE(focused) || GTK_IS_TEXT_VIEW(focused));
+}
+
+bool MainWindow::handleUnusedKey(guint keyval, GdkEvent* event) {
+    if (this->isTextFieldFocused()) {
+        return false;
+    }
+    GtkWidget* focused = gtk_window_get_focus(GTK_WINDOW(this->window));
+    GtkWidget* grab = gtk_grab_get_current();
+
+    // The same keys as on the page, e.g. after a click on a page preview. The page itself has already seen them.
+    if (!grab && focused != this->xournal->getWidget() && isToolKey(keyval)) {
+        return this->xournal->onKeyPressEvent(KeyEvent{keyval, static_cast<GdkModifierType>(0), event});
     }
     return false;
 }
