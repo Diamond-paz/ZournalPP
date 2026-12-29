@@ -129,7 +129,7 @@ const char* TOOLBAR_INI_HEADER =
         "\n"
         " Non-menu items: SELECT,DRAW,PDF_TOOL\n"
         "\n"
-        " Tool configuration: VERY_FINE,FINE,MEDIUM,THICK,VERY_THICK\n"
+        " Tool configuration: BRUSH_SIZE,VERY_FINE,FINE,MEDIUM,THICK,VERY_THICK\n"
         "\n"
         " Item separation: SEPARATOR,SPACER\n"
         "\n";

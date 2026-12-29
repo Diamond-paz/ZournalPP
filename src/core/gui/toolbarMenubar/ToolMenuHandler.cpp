@@ -28,6 +28,7 @@
 #include "util/i18n.h"  // for _
 
 #include "AbstractToolItem.h"            // for AbstractToolItem
+#include "BrushSizeItem.h"               // for BrushSizeItem
 #include "ColorSelectorToolItem.h"       // for ColorSelectorToolItem
 #include "ColorToolItem.h"               // for ColorToolItem
 #include "DrawingTypeComboToolButton.h"  // for DrawingTypeComboToolButton
@@ -507,6 +508,7 @@ void ToolMenuHandler::initToolItems() {
     emplaceItem<ColorSelectorToolItem>(*control->getActionDatabase());
     emplaceItem<ThemeSwitcherItem>(this->control);
     emplaceItem<GridOverlayItem>(this->control);
+    emplaceItem<BrushSizeItem>(this->control);
 
     bool hideAudio = !this->control->getAudioController();
     emplaceItem<ToolSelectCombocontrol>("SELECT", this->iconNameHelper, *this->control->getActionDatabase(), hideAudio);

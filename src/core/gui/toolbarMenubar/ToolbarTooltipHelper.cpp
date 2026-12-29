@@ -152,6 +152,7 @@ std::string getShortcutForItemId(const std::string& itemId) {
             {"RULER", "Ctrl+7"},
             {"DRAW_SPLINE", "Ctrl+8"},
 
+            {"BRUSH_SIZE", "B"},
             {"VERY_FINE", "B"},
             {"FINE", "B"},
             {"MEDIUM", "B"},

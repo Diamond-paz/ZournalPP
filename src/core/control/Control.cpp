@@ -65,6 +65,7 @@
 #include "gui/inputdevices/SetsquareInputHandler.h"              // for Sets...
 #include "gui/menus/menubar/Menubar.h"                           // for Menubar
 #include "gui/sidebar/Sidebar.h"                                 // for Sidebar
+#include "gui/toolbarMenubar/BrushSizeItem.h"                    // for BrushSizeItem
 #include "gui/toolbarMenubar/GridOverlayItem.h"                  // for GridOverlayItem
 #include "gui/toolbarMenubar/ThemeSwitcherItem.h"                // for ThemeSwitcherItem
 #include "gui/toolbarMenubar/ToolMenuHandler.h"                  // for Tool...
@@ -1378,6 +1379,8 @@ void Control::toolChanged() {
     this->actionDB->enableAction(Action::TOOL_SIZE, enableSize);
     if (enableSize) {
         toolSizeChanged();
+    } else {
+        BrushSizeItem::refreshAllWidgets(this);
     }
 
     // Set or reset the lineStyle
@@ -1431,6 +1434,7 @@ void Control::toolSizeChanged() {
     }
 
     this->actionDB->setActionState(Action::TOOL_SIZE, toolHandler->getSize());
+    BrushSizeItem::refreshAllWidgets(this);
 
     getCursor()->updateCursor();
 }
@@ -2887,6 +2891,7 @@ void Control::setEraserType(EraserType type) {
     }
     this->toolHandler->setEraserType(type);
     getCursor()->updateCursor();  // The size of what it erases has changed
+    BrushSizeItem::refreshAllWidgets(this);
 }
 
 void Control::setToolSize(ToolSize size) {
