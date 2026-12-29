@@ -310,6 +310,10 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             control->cycleQuickPdfTheme();
             return true;
         }
+        if (keyval == GDK_KEY_c || keyval == GDK_KEY_C) {
+            control->cycleInkSlots();
+            return true;
+        }
         if (keyval == GDK_KEY_Page_Down || keyval == GDK_KEY_KP_Page_Down) {
             if (control->getSettings()->isPresentationMode()) {
                 control->getScrollHandler()->goToNextPage();
@@ -417,13 +421,11 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
-    // Switch color on number key
-    auto& colors = control->getWindow()->getToolMenuHandler()->getColorToolItems();
-    if (!state && (keyval >= GDK_KEY_0) && (keyval < GDK_KEY_0 + std::min((std::size_t)10, colors.size()))) {
-        std::size_t index = std::min(colors.size() - 1, (std::size_t)(9 + (keyval - GDK_KEY_0)) % 10);
-        const auto& colorToolItem = colors.at(index);
+    // 1 to 4 select one of the four ink colors
+    if (const auto& slots = control->getInkSlotColors();
+        !state && keyval >= GDK_KEY_1 && keyval < GDK_KEY_1 + slots.size()) {
         if (auto* db = control->getActionDatabase(); db->isActionEnabled(Action::TOOL_COLOR)) {
-            control->getActionDatabase()->fireChangeActionState(Action::TOOL_COLOR, colorToolItem->getColor());
+            db->fireChangeActionState(Action::TOOL_COLOR, slots[keyval - GDK_KEY_1]);
         }
         return true;
     }

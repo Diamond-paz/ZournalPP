@@ -37,7 +37,12 @@ auto newGdkPixbuf(Color color, int size, bool circle, std::optional<Color> secon
     }
     cairo_fill_preserve(cr.get());
 
-    cairo_set_source_rgba(cr.get(), 0, 0, 0, 1);
+    // Dark colors need a light rim to stand out from a dark toolbar
+    if (0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue < 90) {
+        cairo_set_source_rgba(cr.get(), 1, 1, 1, 0.6);
+    } else {
+        cairo_set_source_rgba(cr.get(), 0, 0, 0, 1);
+    }
     cairo_set_line_width(cr.get(), 1);
     cairo_stroke(cr.get());
 

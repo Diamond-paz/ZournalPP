@@ -15,6 +15,8 @@
 #include "util/Color.h"
 #include "util/Recolor.h"
 
+#include "InkSlots.h"
+
 class Settings;
 
 namespace zournal::themes {
@@ -30,7 +32,10 @@ struct PdfThemeDefinition {
     Color surroundBg = Color(0xDCDCDC);
     Color borderColor = Color(0xFF0000);
     Color selectionColor = Color(0x6495ED);
-    std::string paletteFilename = "xournal.gpl";
+    // What the theme makes of the other three ink slots. fg is the black one.
+    Color red = DEFAULT_INK_SLOT_COLORS[INK_RED];
+    Color blue = DEFAULT_INK_SLOT_COLORS[INK_BLUE];
+    Color yellow = DEFAULT_INK_SLOT_COLORS[INK_YELLOW];
 };
 
 struct ScreenRenderTheme {
@@ -38,9 +43,11 @@ struct ScreenRenderTheme {
     bool isDark = false;
     Color bg = Colors::white;
     Color fg = Colors::black;
+    InkSlotColors inks = DEFAULT_INK_SLOT_COLORS;
     Recolor recolor{};
 
-    Color adaptInkColor(Color c) const;
+    /// The color to draw with for a color of the document
+    Color adaptInkColor(Color c, bool highlighter = false) const;
     cairo_operator_t highlighterOperator() const;
     double highlighterAlpha(double baseAlpha) const;
 };

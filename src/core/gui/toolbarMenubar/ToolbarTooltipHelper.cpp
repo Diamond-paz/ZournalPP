@@ -152,17 +152,11 @@ std::string getShortcutForItemId(const std::string& itemId) {
             {"RULER", "Ctrl+7"},
             {"DRAW_SPLINE", "Ctrl+8"},
 
-            // Palette colors (1..9, 0)
+            // The four ink colors
             {"COLOR(0)", "1"},
             {"COLOR(1)", "2"},
             {"COLOR(2)", "3"},
             {"COLOR(3)", "4"},
-            {"COLOR(4)", "5"},
-            {"COLOR(5)", "6"},
-            {"COLOR(6)", "7"},
-            {"COLOR(7)", "8"},
-            {"COLOR(8)", "9"},
-            {"COLOR(9)", "0"},
     };
 
     if (auto it = kShortcuts.find(itemId); it != kShortcuts.end()) {

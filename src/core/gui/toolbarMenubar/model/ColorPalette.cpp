@@ -56,6 +56,17 @@ auto Palette::load_default() -> void {
     }
 }
 
+void Palette::setInkSlots(const zournal::themes::InkSlotColors& colors) {
+    for (size_t i = 0; i < colors.size(); ++i) {
+        NamedColor color(i, zournal::themes::getInkSlotName(i), colors[i]);
+        if (i < namedColors.size()) {
+            namedColors[i] = std::move(color);
+        } else {
+            namedColors.emplace_back(std::move(color));
+        }
+    }
+}
+
 auto Palette::getHeader(const std::string& attr) const -> std::string {
     if (header.find(attr) == header.end()) {
         return std::string{};

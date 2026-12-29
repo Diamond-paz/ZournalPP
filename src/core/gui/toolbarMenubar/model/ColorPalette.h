@@ -7,7 +7,8 @@
 #include <string>     // for string, basic_string
 #include <vector>     // for vector
 
-#include "util/NamedColor.h"  // for NamedColor
+#include "control/themes/InkSlots.h"  // for InkSlotColors
+#include "util/NamedColor.h"          // for NamedColor
 
 #include "filesystem.h"  // for path
 
@@ -104,6 +105,11 @@ struct Palette {
      *
      */
     void load_default();
+
+    /**
+     * @brief Put the four ink slots of the toolbar at the start, in place of the first colors of the file
+     */
+    void setInkSlots(const zournal::themes::InkSlotColors& colors);
 
     /**
      * @brief Show a Dialog with only an OK button

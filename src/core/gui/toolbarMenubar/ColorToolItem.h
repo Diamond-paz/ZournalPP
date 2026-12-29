@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <optional>
+#include <string>
 #include <vector>
 
 #include <gtk/gtk.h>  // for GtkWidget
@@ -19,15 +19,14 @@
 #include "gui/toolbarMenubar/model/ColorPalette.h"
 #include "util/Color.h"       // for Color
 #include "util/NamedColor.h"  // for NamedColor
-#include "util/Recolor.h"     // for Recolor
 
 #include "AbstractToolItem.h"  // for AbstractToolItem
 
-class ActionDatabase;
+class Control;
 
 class ColorToolItem: public AbstractToolItem {
 public:
-    ColorToolItem(NamedColor namedColor, const std::optional<Recolor>& recolor);
+    ColorToolItem(Control* control, NamedColor namedColor);
     ColorToolItem(ColorToolItem const&) = delete;
     ColorToolItem(ColorToolItem&&) noexcept = delete;
     auto operator=(ColorToolItem const&) -> ColorToolItem& = delete;
@@ -42,26 +41,26 @@ public:
     Color getColor() const;
 
     /**
-     * @brief Update Color based on (new) palette
+     * @brief Update Color based on (new) palette and the active theme
      *
      * @param palette
      */
     void updateColor(const Palette& palette);
 
-    /**
-     * @brief Update secondary Color based on (new) recoloring settings
-     *
-     * @param recolor
-     */
-    void updateSecondaryColor(const std::optional<Recolor>& recolor);
-
     xoj::util::WidgetSPtr createItem(bool horizontal) override;
 
 private:
     void refreshLiveButtons();
+    /// The first colors of the palette are the ink slots, which can be customized
+    bool isInkSlot() const;
+    std::string getTooltip() const;
+    /// A click on the selected color, or a right click, changes the slot
+    void enableCustomizing(GtkWidget* btn);
+    void showSlotMenu(GtkWidget* btn, const GdkEvent* event);
 
+    Control* control;
     NamedColor namedColor;
     xoj::util::GVariantSPtr target;       ///< Contains the color in ARGB as a uint32_t
-    std::optional<Color> secondaryColor;  //< color for small disk when recoloring is active
+    bool pressedWhileSelected = false;
     std::vector<GtkWidget*> liveButtons;  ///< Live GtkToggleButton widgets updated in-place on theme switch
 };

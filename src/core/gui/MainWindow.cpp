@@ -156,7 +156,8 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                               kv == GDK_KEY_l || kv == GDK_KEY_L || kv == GDK_KEY_h || kv == GDK_KEY_H ||
                               kv == GDK_KEY_s || kv == GDK_KEY_S || kv == GDK_KEY_g || kv == GDK_KEY_G ||
                               kv == GDK_KEY_w || kv == GDK_KEY_W || kv == GDK_KEY_z || kv == GDK_KEY_Z ||
-                              kv == GDK_KEY_t || kv == GDK_KEY_T || kv == GDK_KEY_space ||
+                              kv == GDK_KEY_t || kv == GDK_KEY_T || kv == GDK_KEY_c || kv == GDK_KEY_C ||
+                              (kv >= GDK_KEY_1 && kv <= GDK_KEY_4) || kv == GDK_KEY_space ||
                               kv == GDK_KEY_BackSpace)) {
                 KeyEvent wrapped{kv, static_cast<GdkModifierType>(0), e};
                 if (self->xournal->onKeyPressEvent(wrapped)) {

@@ -105,9 +105,6 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
     const bool isLeftPrimary = (std::string_view(toolbarName) == "toolbarLeft1");
     GtkApplication* app = parent ? gtk_window_get_application(parent) : nullptr;
 
-    const auto& recolorParams = control->getSettings()->getRecolorParameters();
-    auto recolor = recolorParams.recolorizeMainView ? std::make_optional(recolorParams.recolor) : std::nullopt;
-
     for (const ToolbarEntry& e: d->contents) {
         if (e.getName() == toolbarName) {
             for (const ToolbarItem& dataItem: e.getItems()) {
@@ -154,7 +151,7 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                     count++;
                     const NamedColor& namedColor = palette.getColorAt(paletteIndex);
                     auto& item =
-                            this->toolbarColorItems.emplace_back(std::make_unique<ColorToolItem>(namedColor, recolor));
+                            this->toolbarColorItems.emplace_back(std::make_unique<ColorToolItem>(this->control, namedColor));
 
                     auto it = item->createToolItem(horizontal);
                     zournal::tooltips::applyShortcutTooltips(it.get(), name, app);
@@ -551,12 +548,6 @@ auto ToolMenuHandler::iconName(const char* icon) -> std::string { return iconNam
 void ToolMenuHandler::updateColorToolItems(const Palette& palette) {
     for (const auto& it: this->toolbarColorItems) {
         it->updateColor(palette);
-    }
-}
-
-void ToolMenuHandler::updateColorToolItemsRecoloring(const std::optional<Recolor>& recolor) {
-    for (const auto& it: this->toolbarColorItems) {
-        it->updateSecondaryColor(recolor);
     }
 }
 

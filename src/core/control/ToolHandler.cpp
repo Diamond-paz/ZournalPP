@@ -356,6 +356,35 @@ void ToolHandler::setColor(Color color, bool userSelection) {
     }
 }
 
+static Color withAlphaOf(Color color, Color other) {
+    color.alpha = other.alpha;
+    return color;
+}
+
+void ToolHandler::replaceColor(Color from, Color to) {
+    for (auto&& tool: tools) {
+        if (tool->hasCapability(TOOL_CAP_COLOR) && tool->getColor() == withAlphaOf(from, tool->getColor())) {
+            tool->setColor(withAlphaOf(to, tool->getColor()));
+        }
+    }
+    if (this->activeTool) {
+        this->stateChangeListener->toolColorChanged();
+    }
+}
+
+void ToolHandler::moveColorsToInkSlots(const zournal::themes::InkSlotColors& slots) {
+    for (auto&& tool: tools) {
+        if (!tool->hasCapability(TOOL_CAP_COLOR)) {
+            continue;
+        }
+        const auto slot = zournal::themes::findInkSlot(tool->getColor());
+        // A slot that was given another color, for example green instead of red, does not take the reds
+        if (slot && zournal::themes::findInkSlot(slots[*slot]) == slot) {
+            tool->setColor(withAlphaOf(slots[*slot], tool->getColor()));
+        }
+    }
+}
+
 void ToolHandler::setButtonColor(Color color, Button button) {
     Tool* tool = this->getButtonTool(button);
     xoj_assert(tool);

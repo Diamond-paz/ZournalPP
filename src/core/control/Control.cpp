@@ -181,12 +181,16 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
         }
     }
     {
-        const auto& themeDef = zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId);
-        this->loadThemeColors(themeDef);
-        fs::path themePalette = Util::getBuiltInPaletteDirectoryPath() / themeDef.paletteFilename;
-        if (fs::exists(themePalette)) {
-            this->settings->setColorPaletteSetting(themePalette);
+        // One-time upgrade: the palette no longer changes with the theme. The last theme had left its palette behind.
+        auto& zInit = this->settings->getCustomElement("zournalDefaults");
+        bool detached = false;
+        if (!zInit.getBool("paletteDetachedFromTheme", detached) || !detached) {
+            zInit.setBool("paletteDetachedFromTheme", true);
+            this->settings->setColorPaletteSetting(Util::getBuiltInPaletteDirectoryPath() / DEFAULT_PALETTE_FILE);
+            this->settings->customSettingsChanged();
         }
+        this->inkSlotColors = zournal::themes::loadInkSlotColors(this->settings);
+        this->loadThemeColors(zournal::themes::PdfThemeRegistry::findById(this->activePdfThemeId));
     }
     this->loadPaletteFromSettings();
 
@@ -214,6 +218,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
 
     this->toolHandler = new ToolHandler(this, this->actionDB.get(), this->settings);
     this->toolHandler->loadSettings();
+    this->toolHandler->moveColorsToInkSlots(this->inkSlotColors);
     this->initButtonTool();
 
     /**
@@ -1514,7 +1519,6 @@ void Control::showSettings(int initialNotebookPage) {
         bool highlightPosition;
         SidebarNumberingStyle sidebarStyle;
         std::optional<std::filesystem::path> colorPaletteSetting;
-        RecolorParameters recolorParameters;
     } settingsBeforeDialog = {
             settings->getBorderColor(),
             settings->getAddVerticalSpace(),
@@ -1528,7 +1532,6 @@ void Control::showSettings(int initialNotebookPage) {
             settings->isHighlightPosition(),
             settings->getSidebarNumberingStyle(),
             settings->getColorPaletteSetting(),
-            settings->getRecolorParameters(),
     };
 
     auto dlg = xoj::popup::PopupWindowWrapper<SettingsDialog>(
@@ -1596,14 +1599,6 @@ void Control::showSettings(int initialNotebookPage) {
                     settingsBeforeDialog.colorPaletteSetting.value() != settings->getColorPaletteSetting()) {
                     ctrl->loadPaletteFromSettings();
                     ctrl->getWindow()->getToolMenuHandler()->updateColorToolItems(ctrl->getPalette());
-                    reloadToolbars = true;
-                }
-
-                if (settingsBeforeDialog.recolorParameters != settings->getRecolorParameters()) {
-                    ctrl->getWindow()->getToolMenuHandler()->updateColorToolItemsRecoloring(
-                            settings->getRecolorParameters().recolorizeMainView ?
-                                    std::make_optional(settings->getRecolorParameters().recolor) :
-                                    std::nullopt);
                     reloadToolbars = true;
                 }
 
@@ -2208,6 +2203,79 @@ void Control::showColorChooserDialog() {
                     this->actionDB->fireChangeActionState(Action::TOOL_COLOR, Util::GdkRGBA_to_rgb(c));
                 }
                 this->actionDB->enableAction(Action::SELECT_COLOR, true);
+            },
+            XojMsgBox::IMMEDIATE);  // We need IMMEDIATE so accessing GTK_COLOR_CHOOSER(dlg) is not UB
+    popup.show(GTK_WINDOW(this->win->getWindow()));
+}
+
+const zournal::themes::InkSlotColors& Control::getInkSlotColors() const { return this->inkSlotColors; }
+
+void Control::setInkSlotColor(size_t slot, Color color) {
+    const Color old = this->inkSlotColors.at(slot);
+    color.alpha = 0xff;
+    if (color == old) {
+        return;
+    }
+    this->inkSlotColors[slot] = color;
+    zournal::themes::saveInkSlotColors(this->settings, this->inkSlotColors);
+    this->palette->setInkSlots(this->inkSlotColors);
+    if (this->win) {
+        this->win->getToolMenuHandler()->updateColorToolItems(*this->palette);
+    }
+    // The tools that write with this slot continue to do so
+    this->toolHandler->replaceColor(old, color);
+}
+
+void Control::resetInkSlotColor(size_t slot) {
+    setInkSlotColor(slot, zournal::themes::DEFAULT_INK_SLOT_COLORS.at(slot));
+}
+
+void Control::cycleInkSlots() {
+    if (!this->actionDB->isActionEnabled(Action::TOOL_COLOR)) {
+        return;  // The active tool has no color
+    }
+    const Color current = this->toolHandler->getColorMaskAlpha();
+    const auto& slots = this->inkSlotColors;
+    size_t next = static_cast<size_t>(std::find(slots.begin(), slots.end(), current) - slots.begin());
+    // Two slots may have the same color, so look for the next one that is different
+    for (size_t i = 0; i < slots.size(); ++i) {
+        next = (next + 1) % (next >= slots.size() ? 1 : slots.size());
+        if (slots[next] != current) {
+            this->actionDB->fireChangeActionState(Action::TOOL_COLOR, slots[next]);
+            return;
+        }
+    }
+}
+
+void Control::showInkSlotDialog(size_t slot) {
+    if (this->inkSlotDialogOpen) {
+        return;
+    }
+    this->inkSlotDialogOpen = true;
+    constexpr int RESPONSE_RESTORE = 1;
+    const std::string title = FS(_F("Customize {1}") % zournal::themes::getInkSlotName(slot));
+    auto* dlg = gtk_color_chooser_dialog_new(title.c_str(), GTK_WINDOW(this->win->getWindow()));
+    gtk_dialog_add_button(GTK_DIALOG(dlg), _("Restore Default"), RESPONSE_RESTORE);
+    // Start with the color that is visible now. The theme may show another one than the document has.
+    const Color shown =
+            zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(this->inkSlotColors.at(slot));
+    const GdkRGBA c = Util::argb_to_GdkRGBA(shown);
+    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(dlg), &c);
+    gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(dlg), false);
+
+    auto popup = xoj::popup::PopupWindowWrapper<XojMsgBox>(
+            GTK_DIALOG(dlg),
+            [this, dlg, slot, shown](int response) {
+                this->inkSlotDialogOpen = false;
+                if (response == RESPONSE_RESTORE) {
+                    resetInkSlotColor(slot);
+                } else if (response == GTK_RESPONSE_OK) {
+                    GdkRGBA c;
+                    gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(dlg), &c);
+                    if (const Color chosen = Util::GdkRGBA_to_rgb(c); chosen != shown) {
+                        setInkSlotColor(slot, chosen);
+                    }
+                }
             },
             XojMsgBox::IMMEDIATE);  // We need IMMEDIATE so accessing GTK_COLOR_CHOOSER(dlg) is not UB
     popup.show(GTK_WINDOW(this->win->getWindow()));
@@ -2864,6 +2932,11 @@ auto Control::getPluginController() const -> PluginController* { return this->pl
 auto Control::getPalette() const -> const Palette& { return *(this->palette); }
 
 auto Control::loadPaletteFromSettings() -> void {
+    loadPaletteFile();
+    this->palette->setInkSlots(this->inkSlotColors);
+}
+
+auto Control::loadPaletteFile() -> void {
     const auto palettePath = this->settings->getColorPaletteSetting();
     if (palettePath.empty()) {
         this->palette->load_default();
@@ -2887,7 +2960,7 @@ auto Control::loadPaletteFromSettings() -> void {
     }
 }
 
-zournal::themes::ScreenRenderTheme Control::loadThemeColors(const zournal::themes::PdfThemeDefinition& theme) {
+void Control::loadThemeColors(const zournal::themes::PdfThemeDefinition& theme) {
     using zournal::themes::PdfThemeRegistry;
     const auto screenTheme = PdfThemeRegistry::makeScreenTheme(theme);
     PdfThemeRegistry::setActiveScreenTheme(screenTheme);
@@ -2898,7 +2971,6 @@ zournal::themes::ScreenRenderTheme Control::loadThemeColors(const zournal::theme
     this->settings->setBorderColor(theme.borderColor);
     this->settings->setSelectionColor(theme.selectionColor);
     this->settings->transactionEnd();
-    return screenTheme;
 }
 
 unsigned int Control::getThemeChoiceCount() const { return this->themeChoiceCount; }
@@ -2921,49 +2993,13 @@ void Control::applyPdfTheme(const std::string& themeId, bool chosenByUser) {
     }
     const auto& theme = PdfThemeRegistry::findById(themeId);
     this->activePdfThemeId = theme.id;
-    const auto screenTheme = this->loadThemeColors(theme);
-
-    // Track which palette index the active tool was using so we dynamically map it to the new theme's palette
-    std::optional<size_t> activePaletteIndex;
-    if (this->palette && this->toolHandler && this->toolHandler->hasCapability(TOOL_CAP_COLOR)) {
-        Color curCol = this->toolHandler->getColorMaskAlpha();
-        for (size_t idx = 0; idx < this->palette->size(); ++idx) {
-            if (this->palette->getColorAt(idx).getColor() == curCol) {
-                activePaletteIndex = idx;
-                break;
-            }
-        }
-    }
-
-    // Dynamically switch left-sidebar palette to match the active theme
-    fs::path palettePath = Util::getBuiltInPaletteDirectoryPath() / theme.paletteFilename;
-    if (!fs::exists(palettePath)) {
-        // Fallback for running directly from build dir before install
-        fs::path exeParent = Util::getExePath().parent_path();
-        for (int i = 0; i < 3; ++i, exeParent = exeParent.parent_path()) {
-            fs::path candidate = exeParent / "palettes" / theme.paletteFilename;
-            if (fs::exists(candidate)) {
-                palettePath = candidate;
-                break;
-            }
-        }
-    }
-    if (fs::exists(palettePath)) {
-        this->settings->setColorPaletteSetting(palettePath);
-        this->loadPaletteFromSettings();
-        if (activePaletteIndex && this->palette && *activePaletteIndex < this->palette->size() &&
-            this->toolHandler) {
-            this->toolHandler->setColor(this->palette->getColorAt(*activePaletteIndex).getColor(), false);
-        }
-    }
+    this->loadThemeColors(theme);
 
     if (this->win) {
         auto* tmh = this->win->getToolMenuHandler();
         if (tmh) {
-            // ColorToolItem now updates its live buttons in-place -> ZERO reloadToolbars(), keeps theme popover open!
+            // ColorToolItem updates its live buttons in-place -> ZERO reloadToolbars(), keeps theme popover open!
             tmh->updateColorToolItems(this->getPalette());
-            tmh->updateColorToolItemsRecoloring(
-                    theme.enabled ? std::make_optional(screenTheme.recolor) : std::nullopt);
         }
         ThemeSwitcherItem::refreshAllWidgets(this);
         this->win->updateThemeStyling(theme);

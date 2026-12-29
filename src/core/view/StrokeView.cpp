@@ -37,7 +37,7 @@ void StrokeView::draw(const Context& ctx) const {
     const bool useMask = (!ctx.noColor && filledHighlighter) || drawTranslucent;
 
     const Color renderColor = (ctx.screenTheme && ctx.screenTheme->enabled) ?
-                                      ctx.screenTheme->adaptInkColor(s->getColor()) :
+                                      ctx.screenTheme->adaptInkColor(s->getColor(), highlighter) :
                                       s->getColor();
     const cairo_operator_t highlighterOp = (ctx.screenTheme && ctx.screenTheme->enabled) ?
                                                    ctx.screenTheme->highlighterOperator() :

@@ -345,6 +345,15 @@ public:
     PluginController* getPluginController() const;
     const Palette& getPalette() const;
 
+    /// The four ink colors of the toolbar, as they are stored in documents
+    const zournal::themes::InkSlotColors& getInkSlotColors() const;
+    void setInkSlotColor(size_t slot, Color color);
+    void resetInkSlotColor(size_t slot);
+    /// Give the active tool the next one of the four colors
+    void cycleInkSlots();
+    /// Let the user choose another color for the slot, or restore the default
+    void showInkSlotDialog(size_t slot);
+
     /**
      * Show floating toolbox at specified coordinates
      * @param x x coordinate relative to main window
@@ -392,6 +401,7 @@ public:
     void registerPluginToolButtons(ToolMenuHandler* toolMenuHandler);
     inline ActionDatabase* getActionDatabase() const { return actionDB.get(); }
     void loadPaletteFromSettings();
+    void loadPaletteFile();
 
     // Zournal++ Multi-File Tabs & PDF Sync
     zournal::AnnotatedPdfSync* getAnnotatedPdfSync() const;
@@ -636,9 +646,11 @@ private:
 
     // Zournal++ Dynamic PDF Theme Engine state
     /// Use the colors of the theme for everything that is drawn from now on
-    zournal::themes::ScreenRenderTheme loadThemeColors(const zournal::themes::PdfThemeDefinition& theme);
+    void loadThemeColors(const zournal::themes::PdfThemeDefinition& theme);
     std::string activePdfThemeId;
     unsigned int themeChoiceCount = 0;
+    zournal::themes::InkSlotColors inkSlotColors = zournal::themes::DEFAULT_INK_SLOT_COLORS;
+    bool inkSlotDialogOpen = false;
     std::array<std::string, zournal::themes::PdfThemeRegistry::kCustomSlotCount> quickPdfThemeSlots = {
             "catppuccin-latte", "firefox-sepia", "dracula", "catppuccin-mocha", "bw-inverted"};
 

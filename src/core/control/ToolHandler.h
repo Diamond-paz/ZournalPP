@@ -18,6 +18,7 @@
 
 #include "control/ToolEnums.h"               // for ToolSize, ToolType, Draw...
 #include "control/settings/SettingsEnums.h"  // for Button
+#include "control/themes/InkSlots.h"          // for InkSlotColors
 #include "util/Color.h"                      // for Color
 
 #include "Tool.h"  // for Tool
@@ -87,6 +88,16 @@ public:
      * 			and therefore should not be applied to a selection
      */
     void setColor(Color color, bool userSelection);
+
+    /**
+     * Change the color of all tools that use a certain one. The alpha values stay.
+     */
+    void replaceColor(Color from, Color to);
+
+    /**
+     * Change the reds, blues, yellows and blacks of earlier versions into the colors of the ink slots
+     */
+    void moveColorsToInkSlots(const zournal::themes::InkSlotColors& slots);
 
     /**
      * @brief Set the color for a Button

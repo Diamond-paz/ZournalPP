@@ -33,8 +33,9 @@ BaseStrokeToolView::~BaseStrokeToolView() noexcept = default;
 
 Color BaseStrokeToolView::strokeColorWithAlpha(const Stroke& s) {
     auto theme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme();
-    Color c = theme.enabled ? theme.adaptInkColor(s.getColor()) : s.getColor();
-    if (s.getToolType() == StrokeTool::HIGHLIGHTER) {
+    const bool highlighter = s.getToolType() == StrokeTool::HIGHLIGHTER;
+    Color c = theme.adaptInkColor(s.getColor(), highlighter);
+    if (highlighter) {
         uint8_t baseAlpha = s.getFill() == -1 ? 120U : static_cast<uint8_t>(s.getFill());
         if (theme.enabled && theme.isDark) {
             baseAlpha = std::min<uint8_t>(baseAlpha, 108U);

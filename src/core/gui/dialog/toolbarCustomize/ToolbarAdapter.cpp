@@ -278,11 +278,8 @@ void ToolbarAdapter::toolbarDragDataReceivedCb(GtkToolbar* toolbar, GdkDragConte
         int newId = tb->insertItem(name, id, pos);
         ToolitemDragDrop::attachMetadata(it.get(), newId, d->item);
     } else if (d->type == TOOL_ITEM_COLOR) {
-        const auto& r = adapter->window->getControl()->getSettings()->getRecolorParameters();
-        auto recolor = r.recolorizeMainView ? std::make_optional(r.recolor) : std::nullopt;
-
         auto namedColor = adapter->palette.getColorAt(d->paletteColorIndex);
-        auto item = std::make_unique<ColorToolItem>(namedColor, recolor);
+        auto item = std::make_unique<ColorToolItem>(adapter->window->getControl(), namedColor);
 
         auto it = item->createToolItem(horizontal);
 
