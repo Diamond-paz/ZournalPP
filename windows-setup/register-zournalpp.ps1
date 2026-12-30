@@ -167,7 +167,7 @@ Set-ItemProperty -Path $AppPathsKey -Name 'Path' -Value $DistBin
 
 New-Item -Path "$ApplicationsKey\shell\open\command" -Force | Out-Null
 Set-ItemProperty -Path $ApplicationsKey -Name 'FriendlyAppName' -Value 'Zournal++'
-Set-ItemProperty -Path "$ApplicationsKey\DefaultIcon" -Force | Out-Null
+New-Item -Path "$ApplicationsKey\DefaultIcon" -Force | Out-Null
 Set-ItemProperty -Path "$ApplicationsKey\DefaultIcon" -Name '(Default)' -Value "`"$ExePath`",0"
 Set-ItemProperty -Path "$ApplicationsKey\shell\open\command" -Name '(Default)' -Value "`"$ExePath`" `"%1`""
 
