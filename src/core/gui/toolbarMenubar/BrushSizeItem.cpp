@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <cairo.h>
@@ -30,6 +32,8 @@ constexpr int PICTURE_SIZE = 24;
 struct Brush {
     ToolType type = TOOL_PEN;
     std::span<const ToolSize> sizes;
+    /// The number of the size in use, or the number of sizes if none is
+    size_t active = 0;
     std::array<std::string, Tool::toolSizes> tooltips;
 };
 Brush brush;
@@ -106,6 +110,7 @@ Brush getBrush(const ToolHandler& tools, ToolType last) {
     Brush result;
     result.type = hasSize ? active.getSizeType() : last;
     result.sizes = Tool::getSizes(result.type);
+    result.active = static_cast<size_t>(std::ranges::find(result.sizes, tools.getSize()) - result.sizes.begin());
 
     // The eraser reaches that far in each direction, except when it paints white lines
     const bool whiteLines = tools.getEraserType() == ERASER_TYPE_WHITEOUT || (hasSize && isSelectToolType(active.getToolType()));
@@ -135,13 +140,24 @@ void show(const Buttons& buttons) {
     }
 }
 
+/// The keyboard focus goes along with the size in use, e.g. after the keys P and B, so that never two look chosen
+void moveFocus(const Buttons& buttons) {
+    if (brush.active < brush.sizes.size() && std::ranges::any_of(buttons, gtk_widget_is_focus)) {
+        gtk_widget_grab_focus(buttons[brush.active]);
+    }
+}
+
 }  // namespace
 
 BrushSizeItem::BrushSizeItem(Control* control): AbstractToolItem("BRUSH_SIZE", Category::TOOLS), control(control) {}
 
 void BrushSizeItem::refreshAllWidgets(const Control* control) {
+    const auto before = std::pair(brush.type, brush.active);
     brush = getBrush(*control->getToolHandler(), brush.type);
     std::for_each(liveItems.begin(), liveItems.end(), show);
+    if (std::pair(brush.type, brush.active) != before) {
+        std::for_each(liveItems.begin(), liveItems.end(), moveFocus);
+    }
 }
 
 auto BrushSizeItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
