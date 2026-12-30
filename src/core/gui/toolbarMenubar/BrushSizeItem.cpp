@@ -4,16 +4,21 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <vector>
 
 #include <cairo.h>
 
 #include "control/Control.h"
+#include "control/Tool.h"
 #include "control/ToolEnums.h"
 #include "control/ToolHandler.h"
+#include "enums/Action.enum.h"
+#include "util/GVariantTemplate.h"
+#include "util/GtkUtil.h"
 #include "util/gtk4_helper.h"
 #include "util/i18n.h"
-#include "util/raii/PangoSPtr.h"
+#include "util/raii/GVariantSPtr.h"
 
 #include "ToolbarTooltipHelper.h"
 
@@ -21,29 +26,21 @@ namespace {
 
 constexpr int PICTURE_SIZE = 24;
 
-enum class Picture { NOTHING, DOT, RING, BAR };
-
-/// What the items show
+/// What the buttons show: the sizes of the active tool, or of the last one that had any
 struct Brush {
-    Picture picture = Picture::NOTHING;
-    ToolSize size = TOOL_SIZE_NONE;
-    std::string width = "–";
-    std::string description;
+    ToolType type = TOOL_PEN;
+    std::span<const ToolSize> sizes;
+    std::array<std::string, Tool::toolSizes> tooltips;
 };
 Brush brush;
 
-struct LiveItem {
-    GtkWidget* button = nullptr;
-    GtkWidget* picture = nullptr;
-    GtkWidget* label = nullptr;
-};
-std::vector<LiveItem> liveItems;
+/// One button for each size. There are always as many as the most sizes that a tool can have
+using Buttons = std::array<GtkWidget*, Tool::toolSizes>;
+std::vector<Buttons> liveItems;
 
-void drawPicture(GtkWidget* widget, cairo_t* cr) {
-    // Not to scale: the thinnest line would be invisible, and the thickest one larger than the item
-    constexpr std::array<double, TOOL_SIZE_NONE> DIAMETER = {3, 6, 9.5, 13.5, 18};
-    constexpr std::array<double, TOOL_SIZE_NONE> BAR_HEIGHT = {8, 11, 14, 17, 21};
-    if (brush.picture == Picture::NOTHING || brush.size >= TOOL_SIZE_NONE) {
+/// Draws the size with this number: a dot for the pen, a ring for the eraser and a bar for the highlighter
+void drawPicture(GtkWidget* widget, cairo_t* cr, size_t number) {
+    if (number >= brush.sizes.size()) {
         return;
     }
     GdkRGBA color;
@@ -51,15 +48,19 @@ void drawPicture(GtkWidget* widget, cairo_t* cr) {
     gtk_style_context_get_color(style, gtk_style_context_get_state(style), &color);
     gdk_cairo_set_source_rgba(cr, &color);
     cairo_translate(cr, gtk_widget_get_allocated_width(widget) / 2.0, gtk_widget_get_allocated_height(widget) / 2.0);
-    if (brush.picture == Picture::BAR) {
-        const double height = BAR_HEIGHT[brush.size];
+
+    // Not to scale: the thinnest line would be invisible, the thickest one larger than the button, and three sizes that are
+    // close to each other would all look the same
+    const double position = static_cast<double>(number) / static_cast<double>(brush.sizes.size() - 1);
+    if (brush.type == TOOL_HIGHLIGHTER || brush.type == TOOL_LASER_POINTER_HIGHLIGHTER) {
+        const double height = 9 + 11 * position;
         const double width = std::max(4.0, 0.38 * height);
         cairo_rectangle(cr, -width / 2, -height / 2, width, height);
         cairo_fill(cr);
         return;
     }
-    const double radius = DIAMETER[brush.size] / 2;
-    if (brush.picture == Picture::RING) {
+    const double radius = 1.5 + 7.5 * std::pow(position, 1.15);
+    if (brush.type == TOOL_ERASER) {
         cairo_set_line_width(cr, 1.5);
         cairo_arc(cr, 0, 0, radius + 0.75, 0, 2 * M_PI);
         cairo_stroke(cr);
@@ -67,13 +68,6 @@ void drawPicture(GtkWidget* widget, cairo_t* cr) {
         cairo_arc(cr, 0, 0, radius, 0, 2 * M_PI);
         cairo_fill(cr);
     }
-}
-
-void show(const LiveItem& item) {
-    gtk_label_set_text(GTK_LABEL(item.label), brush.width.c_str());
-    gtk_widget_set_tooltip_text(item.button, brush.description.c_str());
-    gtk_widget_set_sensitive(item.button, brush.picture != Picture::NOTHING);
-    gtk_widget_queue_draw(item.picture);
 }
 
 std::string getSizeName(ToolSize size) {
@@ -93,33 +87,52 @@ std::string getSizeName(ToolSize size) {
     }
 }
 
-Brush getBrush(const ToolHandler& tools) {
-    Brush result;
-    result.description = _("Brush Size");
-    if (!tools.hasCapability(TOOL_CAP_SIZE) || tools.getSize() >= TOOL_SIZE_NONE) {
-        result.description += std::string(": ") + _("this tool has none");
-        return result;
-    }
-    const ToolType type = tools.getToolType();
-    result.size = tools.getSize();
-    result.picture = type == TOOL_ERASER                                                       ? Picture::RING :
-                     type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_HIGHLIGHTER ? Picture::BAR :
-                                                                                                 Picture::DOT;
+/// The width of a line of this thickness (in points) as text, in millimeters
+std::string getWidthText(double thickness) {
     constexpr double MM_PER_POINT = 25.4 / 72;
-    // The eraser reaches that far in each direction, except when it paints white lines
-    const bool radius = type == TOOL_ERASER && tools.getEraserType() != ERASER_TYPE_WHITEOUT;
-    const double mm = tools.getThickness() * MM_PER_POINT * (radius ? 2 : 1);
+    const double mm = thickness * MM_PER_POINT;
     std::array<char, 16> number{};
     std::snprintf(number.data(), number.size(), mm < 0.2 ? "%.2f" : "%.1f", mm);
     std::string text = number.data();
     if (text.ends_with(".0") || text.ends_with(",0")) {
         text.resize(text.size() - 2);
     }
-    result.width = text + " mm";
-    result.description =
-            zournal::tooltips::formatWithShortcut(result.description + ": " + getSizeName(result.size) + ", " + result.width,
-                                                  "B");
+    return text + " mm";
+}
+
+Brush getBrush(const ToolHandler& tools, ToolType last) {
+    const Tool& active = *tools.getActiveTool();
+    const bool hasSize = active.hasCapability(TOOL_CAP_SIZE);
+    Brush result;
+    result.type = hasSize ? active.getSizeType() : last;
+    result.sizes = Tool::getSizes(result.type);
+
+    // The eraser reaches that far in each direction, except when it paints white lines
+    const bool whiteLines = tools.getEraserType() == ERASER_TYPE_WHITEOUT || (hasSize && isSelectToolType(active.getToolType()));
+    const double factor = result.type == TOOL_ERASER && !whiteLines ? 2 : 1;
+    for (size_t i = 0; i < result.sizes.size(); ++i) {
+        const double thickness = tools.getTool(result.type).getThickness(result.sizes[i]) * factor;
+        result.tooltips[i] = zournal::tooltips::formatWithShortcut(
+                std::string(_("Brush Size")) + ": " + getSizeName(result.sizes[i]) + ", " + getWidthText(thickness), "B");
+    }
     return result;
+}
+
+void show(const Buttons& buttons) {
+    for (size_t i = 0; i < buttons.size(); ++i) {
+        const bool offered = i < brush.sizes.size();
+        if (offered) {
+            const auto target = xoj::util::makeGVariantSPtr(brush.sizes[i]);
+            GVariant* current = gtk_actionable_get_action_target_value(GTK_ACTIONABLE(buttons[i]));
+            if (!current || !g_variant_equal(current, target.get())) {
+                gtk_actionable_set_action_target_value(GTK_ACTIONABLE(buttons[i]), target.get());
+            }
+            gtk_widget_set_tooltip_text(buttons[i], brush.tooltips[i].c_str());
+        }
+        // It keeps its place, so that the buttons after it do not move when the tool changes
+        gtk_widget_set_child_visible(buttons[i], offered);
+        gtk_widget_queue_draw(buttons[i]);
+    }
 }
 
 }  // namespace
@@ -127,51 +140,60 @@ Brush getBrush(const ToolHandler& tools) {
 BrushSizeItem::BrushSizeItem(Control* control): AbstractToolItem("BRUSH_SIZE", Category::TOOLS), control(control) {}
 
 void BrushSizeItem::refreshAllWidgets(const Control* control) {
-    brush = getBrush(*control->getToolHandler());
+    brush = getBrush(*control->getToolHandler(), brush.type);
     std::for_each(liveItems.begin(), liveItems.end(), show);
 }
 
 auto BrushSizeItem::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
-    LiveItem item;
-    item.button = gtk_button_new();
-    gtk_widget_set_name(item.button, "zournal-brush-size");
-    gtk_widget_set_can_focus(item.button, FALSE);
-
-    item.picture = gtk_drawing_area_new();
-    gtk_widget_set_size_request(item.picture, PICTURE_SIZE, PICTURE_SIZE);
-    g_signal_connect(item.picture, "draw", G_CALLBACK(+[](GtkWidget* w, cairo_t* cr, gpointer) -> gboolean {
-                         drawPicture(w, cr);
-                         return TRUE;
-                     }),
-                     nullptr);
-
-    // Small and always of the same width, so that the toolbar does not move when the number changes
-    item.label = gtk_label_new(nullptr);
-    xoj::util::PangoAttrListSPtr attributes(pango_attr_list_new(), xoj::util::adopt);
-    pango_attr_list_insert(attributes.get(), pango_attr_scale_new(0.75));
-    gtk_label_set_attributes(GTK_LABEL(item.label), attributes.get());
-    gtk_label_set_width_chars(GTK_LABEL(item.label), 7);
-
+    brush = getBrush(*control->getToolHandler(), brush.type);
     GtkWidget* box = gtk_box_new(horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, 0);
-    gtk_box_append(GTK_BOX(box), item.picture);
-    gtk_box_append(GTK_BOX(box), item.label);
-    gtk_button_set_child(GTK_BUTTON(item.button), box);
+    gtk_widget_set_name(box, "zournal-brush-sizes");
 
-    g_signal_connect(item.button, "clicked",
-                     G_CALLBACK(+[](GtkButton*, gpointer d) { static_cast<Control*>(d)->cycleToolSize(); }), control);
-    g_signal_connect(item.button, "destroy", G_CALLBACK(+[](GtkWidget* button, gpointer) {
-                         std::erase_if(liveItems, [button](const LiveItem& i) { return i.button == button; });
+    Buttons buttons{};
+    for (size_t i = 0; i < buttons.size(); ++i) {
+        GtkWidget* picture = gtk_drawing_area_new();
+        gtk_widget_set_size_request(picture, PICTURE_SIZE, PICTURE_SIZE);
+        g_signal_connect(picture, "draw", G_CALLBACK(+[](GtkWidget* w, cairo_t* cr, gpointer number) -> gboolean {
+                             drawPicture(w, cr, GPOINTER_TO_SIZE(number));
+                             return TRUE;
+                         }),
+                         GSIZE_TO_POINTER(i));
+
+        GtkWidget* button = gtk_toggle_button_new();
+        gtk_widget_set_name(button, "zournal-brush-size");
+        gtk_widget_set_can_focus(button, FALSE);
+        gtk_button_set_child(GTK_BUTTON(button), picture);
+        const ToolSize size = brush.sizes[std::min(i, brush.sizes.size() - 1)];
+        gtk_actionable_set_action_name(GTK_ACTIONABLE(button),
+                                       (std::string("win.") + Action_toString(Action::TOOL_SIZE)).c_str());
+        gtk_actionable_set_action_target_value(GTK_ACTIONABLE(button), xoj::util::makeGVariantSPtr(size).get());
+        xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(button));
+        gtk_box_append(GTK_BOX(box), button);
+        buttons[i] = button;
+    }
+    show(liveItems.emplace_back(buttons));
+    g_signal_connect(box, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer button) {
+                         std::erase_if(liveItems, [button](const Buttons& b) { return b[0] == button; });
                      }),
-                     nullptr);
-    brush = getBrush(*control->getToolHandler());
-    show(liveItems.emplace_back(item));
+                     buttons[0]);
 
     GtkToolItem* it = gtk_tool_item_new();
-    gtk_container_add(GTK_CONTAINER(it), item.button);
+    gtk_container_add(GTK_CONTAINER(it), box);
+    g_signal_connect_object(it, "toolbar-reconfigured", G_CALLBACK(+[](GtkToolItem* item, gpointer b) {
+                                gtk_orientable_set_orientation(GTK_ORIENTABLE(b), gtk_tool_item_get_orientation(item));
+                            }),
+                            box, GConnectFlags(0));
+
+    // For the menu with the items that do not fit in the toolbar
+    GtkWidget* proxy = gtk_menu_item_new_with_label(
+            zournal::tooltips::formatWithShortcut(_("Next Brush Size"), "B").c_str());
+    g_signal_connect(proxy, "activate",
+                     G_CALLBACK(+[](GtkMenuItem*, gpointer d) { static_cast<Control*>(d)->cycleToolSize(); }), control);
+    gtk_tool_item_set_proxy_menu_item(it, "", proxy);
     return xoj::util::WidgetSPtr(GTK_WIDGET(it), xoj::util::adopt);
 }
 
-auto BrushSizeItem::getToolDisplayName() const -> std::string { return _("Brush Size"); }
+auto BrushSizeItem::getToolDisplayName() const -> std::string { return _("Brush Sizes"); }
 
 auto BrushSizeItem::getNewToolIcon() const -> GtkWidget* {
     return gtk_image_new_from_icon_name("xopp-thickness-medium", GTK_ICON_SIZE_LARGE_TOOLBAR);

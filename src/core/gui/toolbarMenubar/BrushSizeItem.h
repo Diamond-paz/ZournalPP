@@ -1,8 +1,7 @@
 /*
  * Zournal++ (Xournal++ fork)
  *
- * Toolbar item that shows the brush size of the active tool: a picture of it and the width in millimeters.
- * A click goes on to the next size, like the key B.
+ * Toolbar item with a button for each size of the active tool, see Tool::getSizes(). The key B goes through the same ones.
  */
 
 #pragma once

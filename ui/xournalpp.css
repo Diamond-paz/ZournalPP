@@ -258,6 +258,12 @@ toolbar button.zournal-ink-slot:checked,
     box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.55);
 }
 
+/* As wide as the other buttons of the toolbar */
+#zournal-brush-sizes {
+    margin: 0;
+    padding: 0;
+}
+
 toolbar .zournal-theme-box button.zournal-theme-swatch,
 popover.toolbar button.zournal-theme-swatch {
     min-width: 30px;
