@@ -83,6 +83,24 @@ extern void writeCoordinateString(OutputStream* out, double xVal, double yVal);
 
 constexpr const gchar* PRECISION_FORMAT_STRING = "%.8g";
 
+/// Large enough for every number that writeNumber() writes
+constexpr size_t NUMBER_BUFFER_SIZE = 32;
+
+/**
+ * Writes the same text as g_ascii_formatd() with PRECISION_FORMAT_STRING, ten times as fast: most of a document
+ * consists of such numbers.
+ * @param buffer Has room for NUMBER_BUFFER_SIZE characters
+ * @return The end of the text. It is not terminated.
+ */
+char* writeNumber(char* buffer, double value);
+
+/**
+ * Reads a number as g_ascii_strtod() does, but several times as fast if a space or the end of the text follows it.
+ * @param last The end of the text
+ * @param end Receives the end of the number, or str if there is none
+ */
+double readNumber(const char* str, const char* last, const char** end);
+
 constexpr const auto DPI_NORMALIZATION_FACTOR = 72.0;
 
 }  // namespace Util

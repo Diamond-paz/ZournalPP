@@ -30,6 +30,7 @@
 #include "util/LoopUtil.h"
 #include "util/PlaceholderString.h"  // for PlaceholderString
 #include "util/StringUtils.h"        // for char_cast
+#include "util/Util.h"               // for readNumber
 #include "util/i18n.h"               // for _F, FC, FS, _
 #include "util/raii/GObjectSPtr.h"
 #include "util/safe_casts.h"  // for as_signed, as_unsigned
@@ -561,9 +562,10 @@ void LoadHandler::parseStroke() {
         pressure = endPtr;
     }
 
+    const char* const pressureEnd = pressure + std::strlen(pressure);
     while (*pressure != 0) {
-        char* tmpptr = nullptr;
-        double val = g_ascii_strtod(pressure, &tmpptr);
+        const char* tmpptr = nullptr;
+        double val = Util::readNumber(pressure, pressureEnd, &tmpptr);
         if (tmpptr == pressure) {
             break;
         }
@@ -1013,7 +1015,7 @@ void LoadHandler::parserText(GMarkupParseContext* context, const gchar* text, gs
         double x = 0;
 
         while (textLen > 0) {
-            double tmp = g_ascii_strtod(text, const_cast<char**>(&ptr));
+            double tmp = Util::readNumber(text, text + textLen, &ptr);
             if (ptr == text) {
                 break;
             }

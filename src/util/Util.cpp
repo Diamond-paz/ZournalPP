@@ -1,10 +1,14 @@
 #include "util/Util.h"
 
-#include <array>    // for array
-#include <cstdlib>  // for system
-#include <string>   // for allocator, string
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <array>         // for array
+#include <charconv>      // for from_chars, to_chars
+#include <cmath>         // for isfinite
+#include <cstdlib>       // for system
+#include <cstring>       // for strlen
+#include <string>        // for allocator, string
+#include <system_error>  // for errc
+#include <utility>       // for move
+#include <vector>        // for vector
 
 #include <gdk/gdk.h>  // for gdk_cairo_set_source_rgba, gdk_t...
 
@@ -63,12 +67,42 @@ void Util::cairo_set_dash_from_vector(cairo_t* cr, const std::vector<double>& da
 }
 
 void Util::writeCoordinateString(OutputStream* out, double xVal, double yVal) {
-    std::array<char, G_ASCII_DTOSTR_BUF_SIZE> coordString{};
-    g_ascii_formatd(coordString.data(), G_ASCII_DTOSTR_BUF_SIZE, Util::PRECISION_FORMAT_STRING, xVal);
-    out->write(coordString.data());
-    out->write(" ");
-    g_ascii_formatd(coordString.data(), G_ASCII_DTOSTR_BUF_SIZE, Util::PRECISION_FORMAT_STRING, yVal);
-    out->write(coordString.data());
+    std::array<char, 2 * NUMBER_BUFFER_SIZE + 1> text;
+    char* end = writeNumber(text.data(), xVal);
+    *end++ = ' ';
+    end = writeNumber(end, yVal);
+    out->write(text.data(), static_cast<size_t>(end - text.data()));
+}
+
+char* Util::writeNumber(char* buffer, double value) {
+    if (std::isfinite(value)) {
+        constexpr int PRECISION = 8;  // as in PRECISION_FORMAT_STRING
+        const auto [end, error] =
+                std::to_chars(buffer, buffer + NUMBER_BUFFER_SIZE, value, std::chars_format::general, PRECISION);
+        if (error == std::errc()) {
+            return end;
+        }
+    }
+    g_ascii_formatd(buffer, NUMBER_BUFFER_SIZE, PRECISION_FORMAT_STRING, value);
+    return buffer + std::strlen(buffer);
+}
+
+double Util::readNumber(const char* str, const char* last, const char** end) {
+    const char* first = str;
+    while (first != last && *first == ' ') {
+        ++first;
+    }
+    double value = 0;
+    const auto [stop, error] = std::from_chars(first, last, value);
+    if (error == std::errc() && (stop == last || *stop == ' ')) {
+        *end = stop;
+        return value;
+    }
+    // Something unusual, such as a plus sign or a number that is too large
+    char* parsed = nullptr;
+    value = g_ascii_strtod(str, &parsed);
+    *end = parsed;
+    return value;
 }
 
 void Util::systemWithMessage(const char* command) {
