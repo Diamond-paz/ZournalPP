@@ -235,29 +235,6 @@ window.darkMode .titlebar {
     padding: 0 3px;
 }
 
-/* The four ink colors. The ring shows which one the active tool has. */
-toolbar button.zournal-ink-slot,
-#floatingToolbox button.zournal-ink-slot {
-    min-width: 24px;
-    min-height: 24px;
-    padding: 1px;
-    border-radius: 50%;
-    border: 2px solid transparent;
-    background: none;
-    box-shadow: none;
-}
-
-toolbar button.zournal-ink-slot:hover {
-    border-color: rgba(255, 255, 255, 0.55);
-}
-
-toolbar button.zournal-ink-slot:checked,
-#floatingToolbox button.zournal-ink-slot:checked {
-    border-color: #58a6ff;
-    background-color: rgba(88, 166, 255, 0.22);
-    box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.55);
-}
-
 /* As wide as the other buttons of the toolbar */
 #zournal-brush-sizes {
     margin: 0;

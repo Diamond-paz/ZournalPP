@@ -1,6 +1,7 @@
 #include "ColorToolItem.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>  // for move
 
 #include "control/Control.h"                    // for Control
@@ -153,9 +154,11 @@ auto ColorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
 auto ColorToolItem::getToolDisplayName() const -> std::string { return this->namedColor.getName(); }
 
 auto ColorToolItem::getNewToolIcon() const -> GtkWidget* {
-    // What a stroke looks like with this theme
-    const Color shown = PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(this->namedColor.getColor());
-    return ColorIcon::newGtkImage(shown, isInkSlot() ? 20 : 16, true);
+    // The circle has the color itself, as it is in the document. The small part has the one that this theme makes of it
+    const Color color = this->namedColor.getColor();
+    const Color shown = PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(color);
+    return ColorIcon::newGtkImage(color, isInkSlot() ? 20 : 16, true,
+                                  shown != color ? std::make_optional(shown) : std::nullopt);
 }
 
 void ColorToolItem::updateColor(const Palette& palette) {
