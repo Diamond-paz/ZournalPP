@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include <regex>
+#include <utility>  // for exchange
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_new_fr...
 #include <gdk/gdk.h>                // for gdk_screen_get_de...
@@ -113,6 +114,26 @@ static void keepScrollbarsFromPen(GtkWidget* scrolledWindow, XournalView* view) 
         g_object_set_data(object, "zournal-view", view);
         g_object_set_data(object, GTK_HANDLER, reinterpret_cast<gpointer>(&scrollbarsForPointer));
     }
+}
+
+/// Applies the look of the active window without a transition, see xournalpp.css
+static void skipFadeToFront(GtkWidget* window) {
+    static constexpr const char* CSS_CLASS = "coming-to-front";
+    GtkStyleContext* context = gtk_widget_get_style_context(window);
+    if (gtk_style_context_has_class(context, CSS_CLASS)) {
+        return;
+    }
+    gtk_style_context_add_class(context, CSS_CLASS);
+    // The new styles are found between the first and the second call
+    auto removeClass = +[](GtkWidget* window, GdkFrameClock*, gpointer data) -> gboolean {
+        if (std::exchange(*static_cast<bool*>(data), false)) {
+            return G_SOURCE_CONTINUE;
+        }
+        gtk_style_context_remove_class(gtk_widget_get_style_context(window), CSS_CLASS);
+        return G_SOURCE_REMOVE;
+    };
+    gtk_widget_add_tick_callback(window, removeClass, new bool(true),
+                                 +[](gpointer isFirstCall) { delete static_cast<bool*>(isFirstCall); });
 }
 
 MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkApplication* parent):
@@ -230,6 +251,13 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     };
     g_signal_connect(this->window, "key-press-event", G_CALLBACK(keyPressHandler), this);
     g_signal_connect(this->window, "key-release-event", G_CALLBACK(keyReleaseHandler), this);
+    g_signal_connect(this->window, "state-flags-changed",
+                     G_CALLBACK(+[](GtkWidget* window, GtkStateFlags before, gpointer) {
+                         if (before & ~gtk_widget_get_state_flags(window) & GTK_STATE_FLAG_BACKDROP) {
+                             skipFadeToFront(window);
+                         }
+                     }),
+                     nullptr);
     g_signal_connect(this->window, "focus-in-event",
                      G_CALLBACK(+[](GtkWidget*, GdkEventFocus*, gpointer data) -> gboolean {
                          auto* self = static_cast<MainWindow*>(data);

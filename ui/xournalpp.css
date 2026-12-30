@@ -7,6 +7,15 @@
  *  See: https://wiki.gnome.org/action/show/Projects/GTK/Inspector
  */
 
+/*
+	The window changes to and from the look of a background window at once. Fading several hundred buttons and labels
+	keeps the program busy for 0.3 s, often just when the pen starts to write. The class is only set for a moment.
+*/
+#mainWindow:backdrop *,
+#mainWindow.coming-to-front * {
+	transition: none;
+}
+
 #pdfFloatingToolGrid {
     padding: 7px;
 }
