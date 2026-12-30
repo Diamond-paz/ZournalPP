@@ -1104,11 +1104,11 @@ bool TabManager::checkActiveTabPdfCompileReload() {
         return false;
     }
 
-    // Defer reload until pen-up if a stroke is actively in progress
+    // Defer reload until pen-up if a stroke is actively in progress or a button of the pen is held
     if (auto* win = control_->getWindow(); win && win->getXournal()) {
         GtkWidget* xw = win->getXournal()->getWidget();
         if (xw && GTK_IS_XOURNAL(xw) && GTK_XOURNAL(xw)->input &&
-            GTK_XOURNAL(xw)->input->isAnyInputRunning()) {
+            GTK_XOURNAL(xw)->input->isBusy()) {
             return false;
         }
     }
