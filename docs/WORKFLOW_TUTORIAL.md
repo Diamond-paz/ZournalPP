@@ -12,7 +12,7 @@ Welcome! This hands-on tutorial walks you through the **entire LaTeX + Stylus PD
 1. [Stage 1 — Launch Zournal++ & Verify Your Isolated Setup](#stage-1--launch-zournal--verify-your-isolated-setup)
 2. [Stage 2 — Master the Canvas, Floating Toolbox & Keyboard Flow](#stage-2--master-the-canvas-floating-toolbox--keyboard-flow)
 3. [Stage 3 — Navigation, Zoom & Stylus Ergonomics (Okular-Style)](#stage-3--navigation-zoom--stylus-ergonomics-okular-style)
-4. [Stage 4 — Dynamic 19-Theme Engine, Drag-and-Drop Slots & PDF Grid](#stage-4--dynamic-19-theme-engine-drag-and-drop-slots--pdf-grid)
+4. [Stage 4 — Dynamic 20-Theme Engine, Drag-and-Drop Slots & PDF Grid](#stage-4--dynamic-20-theme-engine-drag-and-drop-slots--pdf-grid)
 5. [Stage 5 — Multi-File Tabs, Drag-and-Drop & Duplicate-Tab Protection](#stage-5--multi-file-tabs-drag-and-drop--duplicate-tab-protection)
 6. [Stage 6 — Practice the Shared `.xopp` + `_annotated.pdf` Workflow with VS Code](#stage-6--practice-the-shared-xopp--_annotatedpdf-workflow-with-vs-code)
 7. [Stage 7 — Full View Mode & Embedded LaTeX Formulas](#stage-7--full-view-mode--embedded-latex-formulas)
@@ -38,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\windows-setup\register-zou
 
 ### What to verify on first launch
 - **Window chrome:** Pure-black Windows title bar on the main window (and on every dialog like *Preferences* or *Insert LaTeX*).
-- **Default layout:** **Floating Toolbox** layout with `Fine / Medium / Thick` placed **above** the four ink colors on the left sidebar.
+- **Default layout:** **Floating Toolbox** layout with one button for every brush size **above** the four ink colors on the left sidebar. A dark rectangle marks the size and the color in use.
 - **Default canvas:** White graph paper (`#FFFFFF`) ready for scratch math (independent of the Sepia PDF theme).
 - **Default tool & ink:** **Hand** tool active on launch (so you never accidentally draw when panning), with **Pen** pre-configured to **adaptive black** (`#000000`) and **Highlighter** pre-configured to **yellow**.
 - **Shortcut tooltips:** Hover over any toolbar icon (e.g., Pen, Eraser, Highlighter, Hand, Grid Overlay, Theme Switcher) and verify its tooltip shows both the **tool name and shortcut key**.
@@ -51,13 +51,13 @@ Practice this 2-minute drill on the blank graph page (note: blank unsaved notebo
 
 1. **Switch tools with single keys:**
    - Press **`P`** → selects **Pen** and shifts keyboard focus to the left sidebar.
-   - Use **`Up` / `Down`** arrows to pick a stroke width (`Fine`, `Medium`, `Thick`) or an ink color, then press **`Enter`** (or tap the canvas with your pen) to jump straight back to drawing.
+   - Use **`Up` / `Down`** arrows to pick a brush size or an ink color, then press **`Enter`** (or tap the canvas with your pen) to jump straight back to drawing.
    - Press **`Esc`** at any time while in the left sidebar to return focus to the canvas without changing selections.
-2. **Switch colors and sizes by key:** Press **`1`–`4`** for black, red, blue and yellow, or **`C`** for the next color. Press **`B`** for the next brush size. The brush at the top of the left sidebar shows the current size in millimeters; a click on it goes to the next one, too. Click the color that is already selected to change it; **Restore Default** in the picker brings the original back. A color of your own changes with the theme like the original ones.
+2. **Switch colors and sizes by key:** Press **`1`–`4`** for black, red, blue and yellow, or **`C`** for the next color. Press **`B`** for the next brush size, or click one on the left sidebar: it shows every size of the active tool, five dots for the pen, five rings for the eraser and three bars for the highlighter. Hover over one to see its size in millimeters. The large part of a color circle is the color itself, the corner is how the active theme shows it. Click the color that is already selected to change it; **Restore Default** in the picker brings the original back. A color of your own changes with the theme like the original ones.
 3. **Highlight, draw shapes & sample colors cleanly:**
-   - Press **`L`** → **Highlighter** (defaults to yellow; focuses left sidebar for quick width/color selection).
+   - Press **`L`** → **Highlighter** (defaults to yellow; focuses left sidebar for quick width/color selection). Its three sizes are 2.5, 3 and 3.5 mm.
    - Press **`E`** (quick tap) → **Eraser** (tapping `E` again switches back to your previous drawing tool).
-   - Press **`S`** → the selection tool you used last, at first **Select Region**: draw a loop around strokes with a dotted line. The selection closes when you come back to the start, or when you lift the pen. A tap selects the stroke below it. Then move the strokes with your pen or the arrow keys.
+   - Press **`S`** → the selection tool you used last, at first **Select Region**: draw a loop around strokes with a dotted line. The selection closes when you come back to the start, or when you lift the pen. A tap selects the stroke below it. Then move the strokes with your pen or the arrow keys. Press **`S`** again to go back to your tool.
    - The highlighter shows a box as high as its line. For a round cursor, open the menu of the highlighter in the toolbar or **Tools → Highlighter Options**.
    - Hold **`Shift`** while drawing with the pen or highlighter → a straight line.
    - Draw a shape with **Draw Shape** (rectangle, circle, arrow, line, spline) — once finished, Zournal++ automatically reverts to your previous tool! Pressing **`P`** from Draw Shape also returns immediately to freehand Pen.
@@ -82,11 +82,12 @@ Zournal++ brings smooth **Okular-inspired** navigation to native GTK3/Cairo rend
    - **Standard Zoom:** `Ctrl++` / `Ctrl+-` or `Ctrl+Mouse Wheel`.
 3. **Pen Tablet / Stylus Buttons (e.g., Huion / Wacom — unified with VS Code):**
    - **Stylus Button 1:** Tap to toggle **Eraser** (from a selection tool: back to **Pen**); **hold** for temporary Eraser (supports both native stylus button events and Huion's default `'E'` hold mapping); releasing snaps right back to Pen/Highlighter.
-   - **Stylus Button 2:** Tap to switch between the **selection tool you used last** and your tool; **hold + touch** for immediate **Select Region** with zero stray dot and zero right-click context menu. You can also hold the button before the pen comes near.
+   - **Stylus Button 2:** Tap to switch between the **selection tool you used last** and your tool, exactly like **`S`**; **hold + touch** for immediate **Select Region** with zero stray dot and zero right-click context menu. You can also hold the button before the pen comes near.
+   - Both work while the mouse is on another monitor or another program is active: the mouse pointer comes to the page together with the pen.
    - A held button starts to work as soon as the tip touches the page, however lightly. Nothing happens while the pen only hovers.
    - **Zoom with the pen:** With **`Space`** or the **Hand** tool, hold **Button 1** → **Magnifying Glass**; touch the page and drag up/down. **`Space` + Button 2** zooms in the same way.
 4. **Dial of a Huion tablet:** Turn it to zoom or scroll smoothly. The button in its middle switches between the modes of the Huion driver; zoom and scroll are the two that Zournal++ uses.
-5. **Pen pressure:** **Preferences → Stylus & Hotkeys → Pen Pressure of This Tablet** has the simple mode (thickness and evenness) and a curve with three points that you can drag. Each tablet has its own settings. 100 % is the size of the brush; the switch below the diagram allows lines up to 150 %.
+5. **Pen pressure:** **Preferences → Stylus & Hotkeys → Pen Pressure of This Tablet** has three modes. **Simple** has two sliders, thickness and evenness. **Custom Curve** has three points that you can drag. **Bézier Curve** also lets you decide how steep the curve is at each point: drag the handles, hold **`Alt`** to turn only one of them, double-click the curve to add a point, and right-click a point to remove it. Each tablet has its own settings, and each mode keeps its values while you try another one. 100 % is the size of the brush; the switch below the diagram allows lines up to 150 %.
 
 ---
 

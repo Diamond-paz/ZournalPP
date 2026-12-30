@@ -1,10 +1,10 @@
 # Development Handover — Zournal++
 
-State of 29 December 2026, branch `exp/claude-review`. This document is for the next developer or AI assistant who continues the work. It describes what was changed and why, how the changed parts work, how to build and test, how to undo a change, and what is still open.
+State of 30 December 2026, branch `exp/claude-review`. This document is for the next developer or AI assistant who continues the work. It describes what was changed and why, how the changed parts work, how to build and test, what is still open, and how the branches belong together.
 
 The companion project **LaTeX-IDE-Workflow** (LaTeX Workshop PDF Reader) has its own `docs/DEVELOPMENT_HANDOVER.md`. Both programs share the same files, so read both before you change anything about saving.
 
-**Contents:** [Rules](#1-rules-for-further-work) · [Overview](#2-overview-of-the-code) · [Changes](#3-what-was-changed) · [Tablets](#4-tablets-pen-pressure-and-dial) · [Build and test](#5-build-package-test) · [Undo](#6-undoing-a-change) · [Open points](#7-open-points) · [Merging](#8-merging)
+**Contents:** [Rules](#1-rules-for-further-work) · [Overview](#2-overview-of-the-code) · [Changes](#3-what-was-changed) · [Tablets](#4-tablets-pen-pressure-and-dial) · [Build and test](#5-build-package-test) · [Open points](#6-open-points) · [Branches and merging](#7-branches-and-merging)
 
 ---
 
@@ -12,8 +12,9 @@ The companion project **LaTeX-IDE-Workflow** (LaTeX Workshop PDF Reader) has its
 
 The owner of the project has set these rules. They still apply.
 
-- Work only on `exp/claude-review`. It starts at `c3597b7`, the tip of `feat/zournal-workflow`. Leave all `feat/` branches alone.
-- One fix is one commit, so that each can be undone by itself. Use plain words in commit messages.
+- Work only on `exp/claude-review`, until the owner has it merged. [Section 7](#7-branches-and-merging) shows how the branches belong together.
+- One fix is one commit. Use plain words in commit messages.
+- Optimizations need a measurement before and after.
 - Do not push, merge, force-push, rewrite history or change `git config` without being asked to.
 - Do not overwrite or delete `portable-profile/`. It holds the owner's settings and is not tracked.
 - Do not edit `docs/screenshots/`.
@@ -30,15 +31,17 @@ Zournal++ is a fork of Xournal++ 1.3.8: C++20, GTK 3, Cairo, Poppler and QPDF, b
 | Saving `.xopp`, exporting `_annotated.pdf`, conflicts | `control/AnnotatedPdfSync.*`, `control/jobs/SaveJob.*`, `control/xojfile/SaveHandler.*` |
 | Alt+Click from the PDF to the `.tex` source, Alt+Enter from the source to the PDF | `control/SyncTexClient.*`, `control/EditorLauncher.*` |
 | Themes, their colours, the four ink colours and the user's own | `control/themes/PdfThemeRegistry.*`, `control/themes/InkSlots.*`, `control/themes/CustomInks.*`, `gui/toolbarMenubar/ThemeSwitcherItem.*`, `ColorToolItem.*` |
+| Tools and the list of their sizes | `control/Tool.*` (`Tool::getSizes()`), `control/ToolHandler.*` |
 | Selection tools | `control/tools/Selector.*`, `view/overlays/SelectorView.*` |
 | Stylus buttons: actions, timings, profiles | `control/StylusHotkeyManager.*`, `gui/dialog/StylusHotkeysTab.*` |
 | Pen and mouse input | `gui/inputdevices/InputContext.*`, `PenInputHandler.*`, `StylusInputHandler.*`, `MouseInputHandler.*`, `HeldContact.*` |
-| Which tablet a pen belongs to, pressure curve | `gui/inputdevices/PenTablet.*`, `gui/dialog/PressureCurveEditor.*` |
+| Which tablet a pen belongs to, pressure curves | `gui/inputdevices/PenTablet.*`, `BezierPressureCurve.*` |
+| Editors for the pressure curves | `gui/dialog/PressureDiagram.*` (what both have in common), `PressureCurveEditor.*`, `BezierCurveEditor.*` |
 | Dial of a tablet | `gui/inputdevices/DialControl.*` |
 | Cursors | `gui/XournalppCursor.*`; `gui/CanvasCursor.*` for those that are painted on the page |
-| Brush size in the toolbar | `gui/toolbarMenubar/BrushSizeItem.*` |
+| Brush sizes in the toolbar | `gui/toolbarMenubar/BrushSizeItem.*` |
 | Full screen, Full View, presentation | `control/Control.cpp` (`setViewFullscreenMode`, `setFullViewMode`, `loadViewMode`) |
-| Windows: dark title bar, system menu, pen messages | `gui/Win32DarkTitlebar.*` |
+| Windows: dark title bar, system menu, pen messages, mouse pointer that comes to the pen | `gui/Win32DarkTitlebar.*` |
 | Page display, keeping the old picture on a tab switch | `gui/XournalView.*`, `gui/PageView.*`, `gui/widgets/XournalWidget.*` |
 | Rendering in the background | `control/jobs/Scheduler.*`, `control/jobs/XournalScheduler.*` |
 | Start of the program and its timing | `src/exe/Xournalpp.cpp`, `control/XournalMain.cpp`, `src/util/StartupTrace.cpp` |
@@ -104,7 +107,7 @@ All commits are on `exp/claude-review`, oldest first. The commit messages contai
 | `e2d7c85` | A line drawn with Shift is as wide as handwriting with the same pressure. With the mouse, the highlighter and the line tool it has the full size of the brush. |
 | `94a6687` | Held stylus buttons work with the contact of the tip. See "Stylus buttons" below. |
 | `237fecd` | Alt+Click jumps to the source. It was Ctrl+Click. |
-| `521fefc` | `B` goes to the next of the five sizes of the active tool. `X` shows the pages sidebar, like F12. Keys without modifier do nothing while something is being typed. |
+| `521fefc` | `B` goes to the next size of the active tool. `X` shows the pages sidebar, like F12. Keys without modifier do nothing while something is being typed. |
 | `4b13a52` | Esc leaves Full View, the presentation and the full screen, one per press. Anything else that is going on ends first. |
 | `37e25da` | A hovering pen brings up the scrollbars only while the page can be moved: Hand, Magnifying Glass, or held Space or Z. |
 | `5981ed3` | A pressure curve for each tablet, since `13c8c60` with three points. See [section 4](#4-tablets-pen-pressure-and-dial). |
@@ -121,7 +124,7 @@ All commits are on `exp/claude-review`, oldest first. The commit messages contai
 | | Tap | Hold and touch |
 | :--- | :--- | :--- |
 | Button 1 | Eraser and back. From a selection tool: pen | Eraser. With the Hand tool or Space: Magnifying Glass |
-| Button 2 | Selection tool that was used last, and back | Select Region. With Space: zoom |
+| Button 2 | The same as the key `S`: selection tool that was used last, and back | Select Region. With Space: zoom |
 
 **From the editor to the PDF.** The command `paz-local.synctexForward` of the editor extension writes one line to the named pipe `\\.\pipe\zournalpp-editor-<Windows user>`: `synctex-forward`, line, column and file, separated by tabs. `SyncTexClient::listenForEditor()` reads it in a thread. `synctex view` then runs for the open tabs whose PDF has SyncTeX data, the active tab first. The tab comes to the front, and the place is shown at 40 % of the height of the window. Zoom and keyboard focus stay. Nothing moves while the pen writes. If several requests come in, only the newest counts. The pipe takes a few milliseconds. Starting the program again to pass a request on took 0.2 to 2.6 seconds. Since `a951b7e` the pipe answers with `shown` or `not-open`, usually after about 0.4 seconds, the time that `synctex` needs. If the search takes longer than 2.5 seconds, it closes the connection without an answer. The editor uses the answer only for a message.
 
@@ -134,15 +137,15 @@ All commits are on `exp/claude-review`, oldest first. The commit messages contai
 | `363c29c`, `9f4672c` | Holding Button 2 started a selection at a random place, also while the pen was hovering. | The selection starts where the tip touches. See "Button 2" below. |
 | `146ef4b` | With a held button, the eraser, the selection and the Magnifying Glass needed a firm touch. | The contact that the tablet itself reports counts, and short gaps are bridged. See "Light touch" below. |
 | `88db7a9` | **Draw Select** and **Select Region** did the same. | Select Region has the dotted outline. Draw Select is gone. Toolbars and stylus buttons that still name it get Select Region. |
-| `4ed33a0` | `S` always chose Select Region. | It chooses the selection tool that was used last, like a tap on Button 2. |
-| `5eaac4f` | The cursor of a thin pen or highlighter was half a pixel wide. | It has a minimum size: 5 to 9 pixels for the pen, 10 to 18 for the highlighter, larger for each brush size. The lines themselves are as before. |
+| `4ed33a0` | `S` always chose Select Region. | It chooses the selection tool that was used last. Since the fifth batch it also goes back, like a tap on Button 2. |
+| `5eaac4f` | The cursor of a thin pen or highlighter was half a pixel wide. | It has a minimum size, larger for each brush size: 5 to 9 pixels for the pen. The highlighter only needs it when zoomed far out, since its sizes have changed in the fifth batch. The lines themselves are as before. |
 | `316498b` | The highlighter should have the box cursor of the LaTeX Workshop PDF Reader. | It is the default. The round one is in the menu of the highlighter and in Tools > Highlighter Options (`highlighterCursorStyle`). |
-| `f6bddab` | The size buttons mark only three of the five brush sizes. | New toolbar item `BRUSH_SIZE` at the top of the left bar: a picture of the brush and its size in millimeters. It follows the tool and `B`. A click goes to the next size. |
+| `f6bddab` | The size buttons mark only three of the five brush sizes. | New toolbar item `BRUSH_SIZE` at the top of the left bar. Since the fifth batch it has a button for every size. |
 | `f80e7c8` | An ink colour that the user had changed did not follow the theme. | See "Own ink colours" below. |
 | `13c8c60` | The standard pressure curve ended two thirds up in the diagram. It had more points than needed. | See "Why the curve ended two thirds up" in [section 4](#4-tablets-pen-pressure-and-dial). |
 | `a951b7e` | The editor could not know whether Zournal++ shows a document. | The pipe gives an answer. See "From the editor to the PDF" above. |
 
-**Button 2.** The driver reports the button as a click of the *mouse*, at the place where the mouse was left, because the pen does not move the mouse. The click is now moved to the pen, and the selection waits for the tip. If the button was already held when the pen came near, the click arrives before the first event of the pen. Such a press belongs to nothing until either the pen is seen or the mouse has moved by 4 pixels. The right button of a real mouse draws at once, as before.
+**Button 2.** The driver reports the button as a click of the *mouse*, at the place where the mouse was left, because the pen does not move the mouse. The click is now moved to the pen, and the selection waits for the tip. If the button was already held when the pen came near, the click arrives before the first event of the pen. Such a press belongs to nothing until either the pen is seen or the mouse has moved by 4 pixels. The right button of a real mouse draws at once, as before. If the mouse is outside the page, see "The mouse comes to the pen" in the fifth batch.
 
 **Light touch.** Zournal++ has no pressure threshold. The limit is below it:
 
@@ -155,6 +158,46 @@ All commits are on `exp/claude-review`, oldest first. The commit messages contai
 The driver passes a contact on only above about 230 of 8191 levels. While a button is held, Zournal++ now reads the reports of the tablet, which show a contact earlier (only tablets with a dial, because only their reports are known), and ignores gaps of less than 60 ms (all tablets). It cannot do more: **while a button was held, the tablet itself reported these light strokes as hovering, with a pressure of 0.** Such a stroke looks like hovering to every program. The recording does not tell whether the pen needs more force with a pressed button or the strokes were lighter because of the grip. Firmer pressure is needed there, or a setting in the driver of the tablet. A pen that hovers must never erase, so this limit was not worked around.
 
 **Own ink colours.** A document stores one colour for each colour that the user has chosen, and this never changes. `CustomInks` remembers for it the slot, the colour that was chosen and the theme it was chosen in (`zournalCustomInks` in `settings.xml`). In that theme it looks exactly as chosen. For other themes `carryInk()` keeps the hue (OKLCH) and takes lightness and strength from the inks of that theme, so that it stays readable. A colour chosen for black changes sides between light and dark pages, like black does. Print, export and Original White show the stored colour. Changing a slot does not recolour what is already on the page, and earlier colours keep following the theme. On another computer without these settings, such strokes have their stored colour in every theme.
+
+### Fifth batch: every size in the bar, Button 2 on several screens, Bézier curve
+
+| Commit | Problem | Solution |
+| :--- | :--- | :--- |
+| `f61bbe7` | The highlighter had five sizes from 0.35 to 10.6 mm. Only 3 mm was useful. | Three sizes: 2.5, 3 and 3.5 mm. A saved size becomes the nearest one. |
+| `0df6c5e`, `b4fa9e3` | The left bar showed three of the five sizes. | One button for each size of the active tool, with a dark rectangle behind the one in use. See "Left bar" below. |
+| `d78d769` | The colours were shown only as the theme changes them. A blue ellipse marked the active one. | Split circles, and the same dark rectangle. See "Left bar" below. |
+| `7fb9e6b` | Button 2 did nothing while the mouse was on another screen or above another program. The highlighter with Shift flickered between its cursor and a hand. | Both had the same cause. See "The mouse comes to the pen" below. |
+| `a96682d` | A tap on Button 2 and the key `S` did different things, and some taps were lost. | One function for both. See "Selection and back" below. |
+| `90eb817` | A curve through points does not say how steep it is between them. | A third pressure mode, **Bézier Curve**. See [section 4](#4-tablets-pen-pressure-and-dial). |
+| `2429f0d` to `f741be3` | Work that was done twice, too early or for nothing. | See "Speed and memory" below. |
+| `8fbc265`, `80adac2` | `register-zournalpp.ps1` stopped before it had written the icon and the command for **Open with**. The description of the shortcuts had wrong characters. | The key is created before it is used, and the script has only ASCII characters. Run it again to complete the registration. |
+
+**Left bar.** `Tool::getSizes()` is the only list of the sizes that a tool offers: five for the pen and the eraser, three for the highlighter. The bar, the menus, `B`, the settings of the stylus buttons and selections take it from there. So no size can be missing in one of them. A selection has the sizes of the tool that has drawn its strokes. If a tool has fewer sizes, the other places stay empty, so that the colours below do not move. The tooltip has the size in millimeters. After `P` or `L`, the arrow keys and Enter choose a size or a colour; the frame of the keyboard focus goes along with the size in use. The large part of a colour circle is the colour in the document. The corner is what the active theme makes of it.
+
+**The mouse comes to the pen.** Windows has one mouse pointer, and a pen does not move it. Two things still depend on where the mouse was left. The driver reports Button 2 as a click of the mouse, which goes to the window below it. And with every key that is pressed, Windows shows the cursor of that window for a moment. Zournal++ already moved the mouse to the page when the pen came, but the check whether that was necessary compared the coordinates of GTK with those of Windows. GTK counts from the corner of all screens together, Windows from the corner of the main screen. With a screen to the left of the main one or above it, the mouse was never moved. `bringMouseToPen()` now does this:
+
+- The pen comes to the page while the mouse is somewhere else: the mouse goes to the pen, once, also while another program is active. It stays there. Toolbars and title bars do not count as the page.
+- The mouse is moved away while the pen stays near: it comes back when the tip touches the page or the pen moves by more than 16 pixels. A pen that only lies on the tablet does not take the mouse away.
+- Button 2 is pressed before the pen comes near: the program below the mouse has already received the click, and it gets the release, too. The press is repeated on the page (`repeatButtonHere()`).
+
+With Shift held for 0.8 seconds, the cursor changed 134 times before and 8 times now.
+
+**Selection and back.** `S` and a tap on Button 2 both call `StylusHotkeyManager::toggleSelection()`: to the selection tool that was used last, and back to the tool before it. Tools that are only held do not count as the tool before: the Hand with Space, the eraser with Button 1. Use `selectTemporarily()` for such tools. Whether a press is a tap depends on the times of the events, not on when the program handles them. While a window comes to the front, that can be 0.3 seconds later. Button 2 without contact counts as a tap for up to 0.45 seconds (`SLOW_TAP_MS`).
+
+**Speed and memory.** Each change was measured before and after, and the results on the screen and in the files were compared.
+
+| Commit | What it does | Before | After |
+| :--- | :--- | ---: | ---: |
+| `2429f0d` | Numbers in `.xopp` files are read and written with `std::from_chars()` and `std::to_chars()`. The files are identical byte for byte. | Opening notes with 1187 strokes: 129 ms, saving: 250 ms | 26 ms, 103 ms |
+| `d1782ed` | A file that another program has changed is read once, not again and again until it is reloaded. | 8.7 MB/s from the disk, with a pause of 38 ms each time | One read |
+| `8a53060` | Files are hashed 8 bytes at a time. | PDF of 60 MB: 103 ms | 26 ms |
+| `968be67` | The resolved paths of open files are remembered. | After each stroke with five tabs: 20 ms | 0.5 ms |
+| `71148e0` | At most 512 MB of page pictures are kept around the current page, but at least the previous and the next page. | 700 % zoom: 3.5 GB, complete after 19.5 s | 1.5 GB, 5.0 s |
+| `c56a572` | Pages on the screen are rendered first. Waiting jobs of pages that were only passed by are dropped. | Page visible after a jump: 592 ms, after fast scrolling over 92 pages: 7.5 s | 171 ms, 0.09 s |
+| `e6de16c` | Toolbars change to their active look at once when the window comes to the front, instead of fading. | 300 ms of work | 165 ms |
+| `f741be3` | Functions that nothing calls are gone. | — | 207 lines less |
+
+`d1782ed` also corrects an error: a changed file that was locked at that moment was taken for unchanged and never looked at again.
 
 ### Measurements
 
@@ -201,6 +244,12 @@ Where the start time went (without a file, in ms):
 - Changing an ink colour changes it for the theme that is active, and the other themes get a fitting one.
 - `Alt+Enter` in the editor does not open a viewer any more.
 - Zoom steps of `Ctrl` with `+`/`-` on a keyboard and of the mouse wheel are as before. Only the dial is smooth.
+- `S` pressed again goes back to the tool before.
+- The mouse pointer comes along when the pen comes to the page, and stays there. The dial zooms around it.
+- A Button 2 that is pressed before the pen comes near also clicks once in the program below the mouse.
+- The highlighter has three sizes instead of five, and `B` goes through these three.
+
+Many older ways are settings and need no change of the code: the round cursor of the highlighter, the square cursor of the eraser, the pressure mode **Simple**, the layout of the toolbars and the actions of the stylus buttons.
 
 ## 4. Tablets: pen pressure and dial
 
@@ -245,7 +294,7 @@ Only `huion-8192` uses the curve by default. For every other pen the pressure is
 
 **Preferences → Stylus & Hotkeys → Pen Pressure of This Tablet** shows the tablet whose pen was used last. **Evenness** (0–100 %) mixes the raw pressure with the curve. **Thickness** (50–200 %) scales the result. Changes apply from the next stroke. They are stored in `zournal-stylus-profiles.ini` in the group `[Tablet:<id>]`, and only if they differ from the default.
 
-**Mode** chooses between these two sliders (Simple) and a **Custom Curve**. Only the selected mode is applied, and the values of the other one are kept.
+**Mode** chooses between these two sliders (**Simple**), a **Custom Curve** through three points and a **Bézier Curve**. Only the selected mode is shown and applied. The values of the other two are kept, for each tablet separately.
 
 | Custom Curve | |
 | :--- | :--- |
@@ -256,9 +305,22 @@ Only `huion-8192` uses the curve by default. For every other pen the pressure is
 | Line width | 0 to 100 % of the brush. Up to 150 % with the switch **Allow lines thicker than the brush** |
 | Curves with five points from earlier versions | The ends stay, and of the other three the point that changes the curve least |
 | Between the points | Monotone cubic curve: it never overshoots a point |
-| Keys in the file | `mode` and `curve` |
+| Keys in the file | `mode=curve` and `curve` |
 
-The points are moved with the pen, the mouse or the arrow keys. A marker shows the current pressure of the pen. **Reset This Tablet** resets the selected mode only.
+| Bézier Curve | |
+| :--- | :--- |
+| Points | 2 to 10. Each has a handle on both sides that sets the direction of the curve there. The first and the last one have only one |
+| Default | A straight line from (0, 0) to (100, 100). It changes nothing |
+| First and last point | Pen pressure fixed at 0 and 100 %. Only the width can be changed. They cannot be removed |
+| The points between | At least 4 % of the pressure away from their neighbours |
+| Handles | The pressure of a handle stays between its point and the next one. So the pressure only rises along the curve, and each pressure has exactly one width. A handle that reaches the limit gets shorter and keeps its direction. Both handles of a point turn together, with `Alt` only the one that is dragged |
+| Adding a point | Double-click on the curve, or **Add Point**. The curve keeps its shape |
+| Removing a point | Right-click, `Delete`, or **Remove Point** |
+| Line width | As for the Custom Curve, with the same switch for up to 150 % |
+| Calculation | The place on the curve is found by halving the interval 40 times, for each event of the pen. This takes 0.7 µs and needs no table that could be out of date |
+| Keys in the file | `mode=bezier` and `bezier`: six numbers for each point, that is pressure and width in percent of the point, of the handle before it and of the handle after it. Impossible values are put right |
+
+The points are moved with the pen, the mouse or the arrow keys. A marker shows the current pressure of the pen. **Reset This Tablet** resets the selected mode only. Both curves share the diagram, `PressureDiagram`.
 
 **Why the curve ended two thirds up.** The result of the curve is a factor for the line width, and 100 % is the size of the brush. The diagram went up to 150 %, the largest factor that is allowed, but had no numbers. The standard curve ends at 100 %, which is 100 / 150 of the height. The space above was real: it was for lines up to 1.5 times as wide as the brush. Nothing was cut off, and full pressure gave the full size of the brush. The diagram now ends at 100 % and has numbers and titles on both axes. The space above only appears with the switch, or if the curve needs it.
 
@@ -270,7 +332,7 @@ The Dial Q620M (USB `256C:006D`) has a dial with a button in its middle. The dri
 
 | Mode of the driver | What it sends for each click | Zournal++ |
 | :--- | :--- | :--- |
-| Zoom | `Ctrl` with `=` or `-` | Smooth zoom around the pointer, 5 % for each click. A full turn is about 3 times |
+| Zoom | `Ctrl` with `=` or `-` | Smooth zoom around the mouse pointer, which is where the pen came to the page. 5 % for each click. A full turn is about 3 times |
 | Scroll | One step of the mouse wheel | Smooth scrolling, 6.5 % of the window for each click, up to 3 times as far when the dial is turned fast |
 | Brush size | `]` or `[` | No function |
 | Off | Nothing | — |
@@ -309,7 +371,7 @@ Set the environment variable `ZOURNAL_PEN_TRACE` to the name of a file before st
 
 ### Tests
 
-The automatic tests for these changes are **not in the repository**. Adding them was proposed, but not decided. The owner has a copy (`claude-native-tests`), with a README. They link the built libraries, start the real program on a hidden Windows desktop with a profile of its own, and send events to it. Last results:
+The automatic tests for these changes are **not in the repository**. Adding them was proposed, but not decided. The owner has a copy (`claude-native-tests`), with a README. They link the built libraries, start the real program on a hidden Windows desktop with a profile of its own, and send events to it. Four sections use real input of a pen and a mouse instead, on a desktop of their own that is shown meanwhile. Last results:
 
 | Test | Subject | Result |
 | :--- | :--- | ---: |
@@ -321,86 +383,12 @@ The automatic tests for these changes are **not in the repository**. Adding them
 | `b2` | Button 2, 59 checks; system menu, 6 checks | 65 of 65 |
 | `pen` | Tablets, curve, settings, replay of the owner's handwriting | 35 of 35 |
 | `au` | Sound is initialised when it is first used | 7 of 7 |
-| `ni` | Third and fourth batch, 25 sections, see below | 592 of 592 |
+| `ni` | Third, fourth and fifth batch, 34 sections, see below | 760 of 760 |
+| `real` | Real input of a pen and a mouse: places 8, the mouse comes to the pen 18, Button 2 30, short press 3 | 59 of 59 |
 
-Sections of `ni`: start theme 2, paper 4, dark editor 4, ink colours 23, own ink colours 18, colours in a selection 8, pen cursor 4, highlighter box 15, eraser 16, brush size 6, theme colours 20, Select Region 17, buttons 40, Button 2 26, contact 41, light contact with a held button 34, keys 21, Shift lines 14, Esc 18, pages sidebar 140, Alt+Click 15, scrollbars 21, pressure curve 37, Alt+Enter 20, dial 28. Start them with `ni-all.sh`. The section for the dial measures time and needs a computer that is not busy.
+Sections of `ni`: start theme 2, paper 4, dark editor 4, ink colours 26, own ink colours 18, colours in a selection 8, pen cursor 4, highlighter box 15, brush sizes 17, toolbar layouts 1, eraser 16, theme colours 20, Select Region 17, buttons 67, Button 2 26, contact 41, light contact with a held button 34, keys 21, Shift lines 12, cursor with Shift 1, Esc 18, pages sidebar 140, Alt+Click 15, scrollbars 21, pressure curve 37, Bézier curve 72, Alt+Enter 20, watching files 17, revisions of a file 3, comparing paths 9, reading numbers 2, coming to the front 7, pages rendered in advance 17, dial 28. Start them with `ni-all.sh`. The section for the dial measures time and needs a computer that is not busy.
 
-## 6. Undoing a change
-
-`git revert` adds a new commit and keeps the history. Several commits in one line belong together, because later ones build on the first. Rebuild and package afterwards. Each line was tested in a separate clone: the commands run without conflicts. All commands for the third and fourth batch and for the editor from a PDF click were also compiled without errors.
-
-### Fourth batch
-
-| To undo | Command |
-| :--- | :--- |
-| Answer to the editor | `git revert a951b7e` |
-| Three points and the new pressure diagram | `git revert 13c8c60` |
-| Own ink colours follow the theme | `git revert f80e7c8` |
-| Brush size in the toolbar | `git revert f6bddab` |
-| Box cursor of the highlighter | `git revert 316498b` |
-| Larger cursors for thin lines | `git revert 316498b 5eaac4f` |
-| `S` keeps the selection tool | `git revert 4ed33a0` |
-| Draw Select merged into Select Region | `git revert f6bddab 88db7a9` |
-| Light touch with a held button | `git revert 316498b 146ef4b` |
-| Button 2 held before the pen comes near | `git revert 9f4672c` |
-| Button 2 selects where the tip touches | `git revert 316498b 146ef4b 9f4672c 363c29c` |
-
-### Third batch
-
-| To undo | Command |
-| :--- | :--- |
-| Pages sidebar independent of the full screen | `git revert 10308f5` |
-| Dial on a busy computer | `git revert 7964eca` |
-| Dial | `git revert 316498b 146ef4b 9f4672c 363c29c 7964eca f386b98` |
-| Alt+Enter from the editor | `git revert a951b7e 26d984e` |
-| Pressure curve | `git revert 13c8c60 f6bddab 316498b 5981ed3` |
-| Scrollbars while hovering | `git revert 37e25da` |
-| Esc leaves the full screen | `git revert 4b13a52` |
-| Keys `B` and `X` | `git revert f6bddab 37e25da 4b13a52 521fefc` |
-| Alt+Click | `git revert 237fecd` |
-| Held buttons with contact | `git revert a951b7e 13c8c60 f6bddab 316498b 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687` |
-| Shift lines | `git revert e2d7c85` |
-| Dotted outline of the selection | `git revert a951b7e 13c8c60 f6bddab 316498b 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687 fcf8b8d` |
-| Editing theme colours | `git revert f80e7c8 f6bddab 88db7a9 37e25da 4b13a52 40c280c` |
-| Round eraser cursor | `git revert a951b7e 13c8c60 f80e7c8 f6bddab 316498b 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687 1c28c46` |
-| Cursor in the colour of the pen | `git revert a951b7e 13c8c60 f80e7c8 f6bddab 316498b 5eaac4f 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 237fecd 94a6687 494177f` |
-| Theme colours in a selection | `git revert 450c01e` |
-| White paper | `git revert -X ours ebadeba 6979d55` |
-| Four ink colours | `git revert a951b7e 13c8c60 f80e7c8 f6bddab 316498b 5eaac4f 4ed33a0 88db7a9 146ef4b 9f4672c 363c29c 7964eca f386b98 26d984e 37e25da 4b13a52 521fefc 237fecd 94a6687 fcf8b8d 40c280c 494177f 450c01e 819b8fd` |
-| Dark editor | the same, followed by `2b26712` |
-| Start in quick slot 2 | the same, followed by `2b26712 a6e6b59` |
-
-For the white paper, `-X ours` keeps the newer wording of `README.md` and the tutorial, where the texts overlap; the code is taken back completely. Correct the two mentions of white paper there by hand.
-
-Many of these need no code change: the round highlighter cursor, the square eraser cursor, the pressure curve (mode **Simple**), the toolbar and the actions of the stylus buttons are settings.
-
-### First and second batch
-
-| To undo | Command |
-| :--- | :--- |
-| Longer hold of the old picture | `git revert 96c30a4` |
-| Editor from a PDF click | `git revert a951b7e 26d984e 20ae13a` |
-| Position after F5 | `git revert ea65962` |
-| Asterisk in the title | `git revert c7c7d49` |
-| Export of notes on missing pages | `git revert 3dd042f` |
-| Layer of the reader | `git revert ece1e4b` |
-| Everything after the second batch | `git revert d318a68..exp/claude-review` |
-| Everything | `git revert c3597b7..exp/claude-review` |
-
-Later work builds on the other commits. To undo one of them, undo everything after the second batch first. After that, these commands run without conflicts:
-
-| To undo | Command |
-| :--- | :--- |
-| Pen pressure per tablet | `git revert 1712620` |
-| Faster start | `git revert 1d221b5` |
-| Button 2 and system menu | `git revert 1712620 c8d83c2` |
-| Tabs without freeze and flash | `git revert 96c30a4 1712620 1d221b5 c8d83c2 e0f2d5b` |
-| Lasso right after a tap | `git revert 1712620 c8d83c2 ad34c39` |
-| Atomic Ctrl+S | `git revert 96c30a4 1712620 1d221b5 c8d83c2 e0f2d5b ea65962 bf655f6` |
-
-`cc96fc9`, `665f710`, `b7279af` and `bc8f375` build on each other: undo them after `bf655f6`, in this order. To take back only the pressure curve of the older pen, set **Evenness** to 0 % in the preferences.
-
-## 7. Open points
+## 6. Open points
 
 ### Needs a check with the real device
 
@@ -408,11 +396,13 @@ The tests send events to the program, but they cannot replace the pen.
 
 - How the Dial feels now, and whether the defaults for evenness and thickness are right.
 - Button 1 and Button 2 of both pens, on the page and on title bars.
+- **Holding and tapping Button 2 while the mouse is on another screen, above another program or on a toolbar, with Zournal++ in front and in the background.** This was tested with an injected pen and the real mouse on a computer with three screens, but not with the pen of a tablet.
+- The size buttons, the split circles, the dark rectangle and the highlighter with Shift on the screens of the owner.
+- How the Bézier Curve feels while writing.
 - Recording and playing sound. Only the initialisation was tested.
 - The start after a reboot of Windows. Only a start from a folder that Windows had not seen before was measured.
 - The dial: zoom and scrolling in the two modes of the driver. The tests replay recorded reports, but they cannot turn the real dial.
 - **Holding Button 1 and Button 2 with both tablets.** Dial: a light touch was tested with recorded reports. Frego: no recording with a held button exists, and its reports are not read, so only the bridging of gaps applies there.
-- Button 2 held before the pen comes near, and the mouse left over a toolbar or another window.
 - The box cursor and the larger cursors on the screens of the owner, and the feel of the pressure curve.
 - Alt+Enter with the installed Zournal++. It was tested with both editors and with Zournal++, but not with all three together.
 - Alt+Click on a PDF while no editor is running. It was tested with real editors, but with throwaway profiles.
@@ -422,6 +412,21 @@ The tests send events to the program, but they cannot replace the pen.
 - The first time a PDF is opened that Zournal++ has no remembered page for, the page requested by the reader's **Open in Zournal++** button is ignored (`Control::fileLoaded`).
 - Closing a tab whose `.xopp` is locked by another program can block the window for up to about 1.3 s.
 - After the last tab was closed, the new empty page is drawn twice. The grid lines change their sharpness slightly.
+- A Button 2 that is pressed before the pen comes near also clicks in the program below the mouse. Windows has delivered the click before the pen is reported.
+
+### Recommended later
+
+Found and measured, but not changed, because the gain is small or the risk is larger than the gain.
+
+| Subject | Today | What would have to be done |
+| :--- | :--- | :--- |
+| Copy of all pages with notes after every stroke | 12 to 19 ms on the UI thread with 14,000 strokes, 1.6 ms with 1200 | A reliable mark for each page that has changed |
+| Export of `_annotated.pdf` | 6 s in the background with 14,000 strokes | A delay that depends on the size. This would change when the file is updated |
+| Changing the look of the window when it comes to the front | 70 to 100 ms for about 440 widgets | Fewer widgets or simpler selectors |
+| Thumbnails of the pages sidebar | Up to 64 pictures of PDF pages, about 128 MB for A4 | The same limit as for the pages themselves |
+| PDF that cannot be read | Tried every 300 ms, 10 ms/s | Longer pauses |
+| Compression of `.xopp` | About a quarter of the time of a save, in the background | Level 3 instead of 6 needs about 60 % of that time, for files that are 1 to 4 % larger |
+| The ink of the reader and of Zournal++ in one file | Every change replaces the whole file | A new owner model for layers. A large change on both sides |
 
 ### Ideas
 
@@ -431,12 +436,27 @@ The tests send events to the program, but they cannot replace the pen.
 - Decide whether the native tests should become part of the repository.
 - See [TODO.md](../TODO.md) for the features that are planned.
 
-## 8. Merging
+## 7. Branches and merging
 
-State on the evening of 29 December 2026:
+State before the merge, checked on GitHub on 30 December 2026:
 
-- Everything on `exp/claude-review` is tested and complete. Nothing in this folder is uncommitted.
-- **This repository has no branch `main`.** The default branch on GitHub is `feat/zournal-workflow`. `exp/claude-review` starts at its tip `c3597b7`, so it can be fast-forwarded: `git switch feat/zournal-workflow`, then `git merge --ff-only exp/claude-review`. The branch `master` on GitHub belongs to the original Xournal++ and is not the target.
+| Branch | Commit | What it is |
+| :--- | :--- | :--- |
+| `feat/zournal-workflow` | `c3597b7` | **The default branch on GitHub and the target of the merge.** It does the job that `main` has in other repositories. The local branch and the one on GitHub are the same. |
+| `main` | — | **Does not exist**, neither here nor on GitHub, and is not needed for the merge. |
+| `exp/claude-review` | see `git log` | All the work described here. It starts at `c3597b7` and contains it completely, so nothing has to be combined. It is only on the owner's computer. |
+| `master` (only on GitHub) | `863a74c` | A copy of the original Xournal++. Not a target, and not related to this work. |
+
+Because `exp/claude-review` contains the whole target, the merge is a fast-forward without any conflict:
+
+```bash
+git fetch origin
+git switch feat/zournal-workflow
+git merge --ff-only exp/claude-review
+```
+
+If this fails, somebody has added commits to `feat/zournal-workflow` in the meantime. Then look at them first instead of forcing anything.
+
 - `portable-profile/` and `build/` are ignored and must stay out of every commit.
-- Merge the companion project as well, because the answer to Alt+Enter needs both sides. Older versions still work together, but without the message. Its handover has a section of its own about merging.
-- No new package is needed after a fast-forward: `build/dist` was packaged from `a951b7e`, the last commit that changes code.
+- Merge the companion project as well. The answer to Alt+Enter needs both sides. Older versions still work together, but without the message. Its handover has a section of its own about merging, and that repository does have a `main`.
+- A fast-forward changes no file, so no new package is needed for it.
