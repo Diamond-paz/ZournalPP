@@ -13,6 +13,7 @@
 
 #include <array>     // for array
 #include <optional>  // for optional
+#include <span>      // for span
 #include <string>    // for string
 
 #include "control/ToolEnums.h"  // for ToolType, ToolCapabilities, ToolSize
@@ -47,6 +48,21 @@ public:
     double getThickness(ToolSize size) const;
 
     /**
+     * @return The sizes that this tool offers, from the thinnest to the thickest. The toolbar, the menus and the key that
+     *      goes through the sizes all have exactly these.
+     */
+    std::span<const ToolSize> getSizes() const;
+    static std::span<const ToolSize> getSizes(ToolType type);
+
+    /**
+     * @return The tool whose sizes these are. A selection has the sizes of the tool that has drawn its strokes.
+     */
+    ToolType getSizeType() const;
+
+    /// A size that the tool does not offer becomes the nearest one that it does
+    void setSize(ToolSize size) override;
+
+    /**
      * @brief Check whether the tool is a Drawing tool.
      * Drawing tools are considered all tools that directly change the canvas.
      * Right now these are:
@@ -61,6 +77,7 @@ public:
 
 protected:
     void setCapability(ToolCapabilities capability, bool enabled);
+    void setSizeType(ToolType type);
 
 private:
     void operator=(const Tool& t);
@@ -68,6 +85,7 @@ private:
 private:
     std::string name;
     ToolType type;
+    ToolType sizeType;
 
     std::optional<std::array<double, toolSizes>> thickness;
 

@@ -46,7 +46,7 @@ public:
     /**
      * @param size Size of a drawing tool
      */
-    void setSize(ToolSize size);
+    virtual void setSize(ToolSize size);
 
     /**
      * @return Draw special shape

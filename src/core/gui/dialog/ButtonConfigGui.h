@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <map>     // for map, map<>::value_compare
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -36,6 +35,12 @@ public:
 private:
     static void cbSelectCallback(GtkComboBox* widget, ButtonConfigGui* gui);
     void enableDisableTools();
+    /// The tool that is chosen in the dialog
+    ToolType getSelectedTool() const;
+    /// Offers the sizes of this tool
+    void fillSizes(ToolType tool);
+    void selectSize(ToolSize size);
+    ToolSize getSelectedSize() const;
     std::string toolSizeToLabel(ToolSize size);
 
 private:
@@ -56,7 +61,7 @@ private:
     unsigned int button = 0;
     bool withDevice = false;
 
-    typedef std::map<int, ToolSize> ToolSizeIndexMap;
-    static ToolSizeIndexMap toolSizeIndexMap;
+    /// The entries of cbThickness
+    std::vector<ToolSize> sizes;
     IconNameHelper iconNameHelper;
 };

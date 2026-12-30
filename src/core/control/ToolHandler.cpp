@@ -63,12 +63,13 @@ void ToolHandler::initTools() {
     thickness[TOOL_SIZE_VERY_THICK] = 18;
     tools[TOOL_ERASER - TOOL_PEN] = std::make_unique<Tool>("eraser", TOOL_ERASER, Colors::black, thickness);
 
-    // highlighter thicknesses = 1, 3, 7 mm
-    thickness[TOOL_SIZE_VERY_FINE] = 1;
-    thickness[TOOL_SIZE_FINE] = 2.83;
+    // highlighter thicknesses = 2.5, 3, 3.5 mm. It has three sizes only, see Tool::getSizes(): the first and the last value
+    // are for the strokes of the highlighter in a selection that has other strokes, too
+    thickness[TOOL_SIZE_VERY_FINE] = 7.09;
+    thickness[TOOL_SIZE_FINE] = 7.09;
     thickness[TOOL_SIZE_MEDIUM] = 8.50;
-    thickness[TOOL_SIZE_THICK] = 19.84;
-    thickness[TOOL_SIZE_VERY_THICK] = 30;
+    thickness[TOOL_SIZE_THICK] = 9.92;
+    thickness[TOOL_SIZE_VERY_THICK] = 9.92;
     tools[TOOL_HIGHLIGHTER - TOOL_PEN] =
             std::make_unique<Tool>("highlighter", TOOL_HIGHLIGHTER, Colors::yellow, thickness);
 
@@ -604,7 +605,7 @@ auto ToolHandler::getToolThickness(ToolType type) const -> const double* {
 /**
  * Change the selection tools capabilities, depending on the selected elements
  */
-void ToolHandler::setSelectionEditTools(bool setColor, bool setSize, bool setFill, bool setLineStyle) {
+void ToolHandler::setSelectionEditTools(bool setColor, bool setSize, bool setFill, bool setLineStyle, ToolType drawnWith) {
     // For all selection tools, apply the features
     for (const auto& tool: tools) {
         Tool* t = tool.get();
@@ -615,6 +616,7 @@ void ToolHandler::setSelectionEditTools(bool setColor, bool setSize, bool setFil
         t->setCapability(TOOL_CAP_SIZE, setSize);
         t->setCapability(TOOL_CAP_FILL, setFill);
         t->setCapability(TOOL_CAP_LINE_STYLE, setLineStyle);
+        t->setSizeType(drawnWith);
         t->setSize(TOOL_SIZE_NONE);
         t->setColor(Colors::white);
         t->setFill(false);

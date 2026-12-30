@@ -115,17 +115,20 @@ constexpr auto DELTA_ANGLE_ARROW_HEAD = M_PI / 6.0;
 constexpr auto LENGTH_ARROW_HEAD = 0.7;
 constexpr auto RESIZE_CURSOR_HASH_PRECISION = 1000;
 
-/// Cursors of the pen and the highlighter are as large as the line, but thin lines would make them invisible. In pixels
-constexpr double MIN_PEN_CURSOR = 5;
-constexpr double MIN_HIGHLIGHTER_CURSOR = 10;
-constexpr double MIN_HIGHLIGHTER_BOX = 13;
-/// Added for each size, so that the thin ones can still be told apart
-constexpr double MIN_PEN_CURSOR_STEP = 1;
-constexpr double MIN_HIGHLIGHTER_CURSOR_STEP = 2;
+/// Cursors of the pen and the highlighter are as large as the line, but thin lines would make them invisible. In pixels,
+/// and some more for each size, so that the thin ones can still be told apart
+struct MinCursorSize {
+    double min;
+    double step;
+};
+constexpr MinCursorSize MIN_PEN_CURSOR = {5, 1};
+constexpr MinCursorSize MIN_HIGHLIGHTER_CURSOR = {7, 1};  // Its lines are never thin, so it nearly always has their size
+constexpr MinCursorSize MIN_LASER_HIGHLIGHTER_CURSOR = {10, 2};
+constexpr MinCursorSize MIN_LASER_HIGHLIGHTER_BOX = {13, 2};
 
-static double getVisibleCursorSize(ToolSize toolSize, double lineSize, double min, double stepSize) {
+static double getVisibleCursorSize(ToolSize toolSize, double lineSize, const MinCursorSize& minimum) {
     const int step = toolSize < TOOL_SIZE_NONE ? toolSize : TOOL_SIZE_MEDIUM;
-    return std::max(lineSize, min + step * stepSize);
+    return std::max(lineSize, minimum.min + step * minimum.step);
 }
 
 
@@ -355,8 +358,9 @@ void XournalppCursor::updateCursor() {
             const double radius = handler->getThickness() * (handler->getEraserType() == ERASER_TYPE_WHITEOUT ? .5 : 1);
             overlay->showCircle(radius * zoom, this->mouseDown);
         } else if (highlighterBox) {
-            overlay->showBox(getVisibleCursorSize(handler->getSize(), handler->getThickness() * zoom, MIN_HIGHLIGHTER_BOX,
-                                                  MIN_HIGHLIGHTER_CURSOR_STEP),
+            overlay->showBox(getVisibleCursorSize(handler->getSize(), handler->getThickness() * zoom,
+                                                  handler->getToolType() == TOOL_HIGHLIGHTER ? MIN_HIGHLIGHTER_CURSOR :
+                                                                                               MIN_LASER_HIGHLIGHTER_BOX),
                              zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(handler->getColor(),
                                                                                                      true));
         } else {
@@ -496,9 +500,11 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     auto cursor = (cursorType == STYLUS_CURSOR_NONE) ? CRSR_BLANK_CURSOR : CRSR_PENORHIGHLIGHTER;
     bool bright = control->getSettings()->isHighlightPosition();
     const double lineSize = control->getToolHandler()->getThickness() * control->getZoomControl()->getZoom();
+    const bool laser = control->getToolHandler()->getToolType() == TOOL_LASER_POINTER_HIGHLIGHTER;
     const double visibleSize = getVisibleCursorSize(control->getToolHandler()->getSize(), lineSize,
-                                                    highlighter ? MIN_HIGHLIGHTER_CURSOR : MIN_PEN_CURSOR,
-                                                    highlighter ? MIN_HIGHLIGHTER_CURSOR_STEP : MIN_PEN_CURSOR_STEP);
+                                                    !highlighter ? MIN_PEN_CURSOR :
+                                                    laser        ? MIN_LASER_HIGHLIGHTER_CURSOR :
+                                                                   MIN_HIGHLIGHTER_CURSOR);
     const double cursorSize = std::min(90., visibleSize);
     // Such a small dot needs an edge to stand out from the page
     const bool withEdge = !highlighter && cursorSize > lineSize;

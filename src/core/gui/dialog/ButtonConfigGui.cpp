@@ -1,13 +1,15 @@
 #include "ButtonConfigGui.h"
 
-#include <memory>   // for allocator, allocator_trai...
-#include <utility>  // for pair
+#include <algorithm>  // for clamp, find
+#include <memory>     // for allocator, allocator_trai...
+#include <utility>    // for move
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for GDK_TYPE_PIXBUF, GdkPixbuf
 #include <gdk/gdk.h>                // for GdkRGBA
 #include <glib-object.h>            // for g_value_get_int, GValue
 
 #include "control/DeviceListHelper.h"       // for InputDevice, getDeviceList
+#include "control/Tool.h"                   // for Tool
 #include "control/settings/ButtonConfig.h"  // for ButtonConfig
 #include "control/settings/Settings.h"      // for Settings
 #include "gui/Builder.h"
@@ -19,10 +21,6 @@ class GladeSearchpath;
 
 constexpr auto UI_FILE = "settingsButtonConfig.glade";
 constexpr auto UI_WIDGET_NAME = "mainBox";
-
-ButtonConfigGui::ToolSizeIndexMap ButtonConfigGui::toolSizeIndexMap = {{0, TOOL_SIZE_NONE},  {1, TOOL_SIZE_VERY_FINE},
-                                                                       {2, TOOL_SIZE_FINE},  {3, TOOL_SIZE_MEDIUM},
-                                                                       {4, TOOL_SIZE_THICK}, {5, TOOL_SIZE_VERY_THICK}};
 
 std::string ButtonConfigGui::toolSizeToLabel(ToolSize size) {
     switch (size) {
@@ -106,11 +104,7 @@ ButtonConfigGui::ButtonConfigGui(GladeSearchpath* gladeSearchPath, GtkBox* box, 
     gtk_cell_layout_set_attributes(GTK_CELL_LAYOUT(this->cbTool), renderer, "text", 1, nullptr);
 
     this->cbThickness = builder.get("cbThickness");
-    for (auto const& size: toolSizeIndexMap) {
-        gtk_combo_box_text_insert_text(GTK_COMBO_BOX_TEXT(cbThickness), size.first,
-                                       toolSizeToLabel(size.second).c_str());
-    }
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbThickness), 0);
+    fillSizes(TOOL_PEN);
 
     this->colorButton = builder.get("colorButton");
 
@@ -175,13 +169,7 @@ void ButtonConfigGui::loadSettings() {
         g_value_unset(&value);
     } while (gtk_tree_model_iter_next(model, &iter));
 
-    // select thickness in combo box
-    gtk_combo_box_set_active(GTK_COMBO_BOX(cbThickness), 0);
-    for (auto const& size: toolSizeIndexMap) {
-        if (size.second == cfg->size) {
-            gtk_combo_box_set_active(GTK_COMBO_BOX(cbThickness), size.first);
-        }
-    }
+    selectSize(cfg->size);
 
     GdkRGBA color = Util::rgb_to_GdkRGBA(cfg->color);
     gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(colorButton), &color);
@@ -217,24 +205,52 @@ void ButtonConfigGui::loadSettings() {
     }
 }
 
-void ButtonConfigGui::saveSettings() {
+ToolType ButtonConfigGui::getSelectedTool() const {
     GtkTreeIter iter;
     gtk_combo_box_get_active_iter(GTK_COMBO_BOX(cbTool), &iter);
 
     GValue value = {0};
     GtkTreeModel* model = gtk_combo_box_get_model(GTK_COMBO_BOX(cbTool));
     gtk_tree_model_get_value(model, &iter, 2, &value);
+    return static_cast<ToolType>(g_value_get_int(&value));
+}
 
-    auto action = static_cast<ToolType>(g_value_get_int(&value));
+void ButtonConfigGui::fillSizes(ToolType tool) {
+    std::vector<ToolSize> offered = {TOOL_SIZE_NONE};
+    const auto toolSizes = Tool::getSizes(tool);
+    offered.insert(offered.end(), toolSizes.begin(), toolSizes.end());
+    if (offered == this->sizes) {
+        return;
+    }
+    const ToolSize selected = getSelectedSize();
+    this->sizes = std::move(offered);
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(cbThickness));
+    for (ToolSize size: this->sizes) {
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(cbThickness), toolSizeToLabel(size).c_str());
+    }
+    selectSize(selected);
+}
+
+void ButtonConfigGui::selectSize(ToolSize size) {
+    if (size != TOOL_SIZE_NONE) {
+        size = std::clamp(size, this->sizes[1], this->sizes.back());  // The nearest one that the tool offers
+    }
+    const auto it = std::find(this->sizes.begin(), this->sizes.end(), size);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(cbThickness), static_cast<int>(it - this->sizes.begin()));
+}
+
+ToolSize ButtonConfigGui::getSelectedSize() const {
+    const int index = gtk_combo_box_get_active(GTK_COMBO_BOX(cbThickness));
+    return index < 0 || static_cast<size_t>(index) >= this->sizes.size() ? TOOL_SIZE_NONE :
+                                                                           this->sizes[static_cast<size_t>(index)];
+}
+
+void ButtonConfigGui::saveSettings() {
+    const ToolType action = getSelectedTool();
     ButtonConfig* cfg = settings->getButtonConfig(button);
     cfg->action = action;
 
-    int thickness = gtk_combo_box_get_active(GTK_COMBO_BOX(cbThickness));
-    if (toolSizeIndexMap.count(thickness) == 0) {
-        cfg->size = TOOL_SIZE_NONE;
-    } else {
-        cfg->size = toolSizeIndexMap[thickness];
-    }
+    cfg->size = getSelectedSize();
 
     GdkRGBA color;
     gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(colorButton), &color);
@@ -268,14 +284,9 @@ void ButtonConfigGui::saveSettings() {
 void ButtonConfigGui::cbSelectCallback(GtkComboBox*, ButtonConfigGui* gui) { gui->enableDisableTools(); }
 
 void ButtonConfigGui::enableDisableTools() {
-    GtkTreeIter iter;
-    gtk_combo_box_get_active_iter(GTK_COMBO_BOX(cbTool), &iter);
-    GtkTreeModel* model = gtk_combo_box_get_model(GTK_COMBO_BOX(cbTool));
+    const ToolType action = getSelectedTool();
 
-    GValue value = {0};
-    gtk_tree_model_get_value(model, &iter, 2, &value);
-    auto action = static_cast<ToolType>(g_value_get_int(&value));
-
+    fillSizes(action);
     gtk_widget_set_visible(cbThickness, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_SIZE));
     gtk_widget_set_visible(colorButton, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_COLOR));
     gtk_widget_set_visible(cbDrawingType, action != TOOL_NONE && xoj::tool::hasCapability(action, TOOL_CAP_RECTANGLE));

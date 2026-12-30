@@ -782,12 +782,7 @@
     </submenu>
     <submenu>
      <attribute name="label" translatable="yes">Highlighter Opti_ons</attribute>
-     <section id="menu13">
-         <item>
-             <attribute name="label" translatable="yes">_very fine</attribute>
-             <attribute name="action">win.tool-highlighter-size</attribute>
-             <attribute name="target" type="t">0</attribute> <!-- TOOL_SIZE_VERY_FINE -->
-         </item>
+     <section id="menu13"> <!-- The sizes of Tool::getSizes() -->
          <item>
              <attribute name="label" translatable="yes">_fine</attribute>
              <attribute name="action">win.tool-highlighter-size</attribute>
@@ -803,11 +798,6 @@
              <attribute name="action">win.tool-highlighter-size</attribute>
              <attribute name="target" type="t">3</attribute> <!-- TOOL_SIZE_THICK -->
          </item>
-         <item>
-             <attribute name="label" translatable="yes">ver_y thick</attribute>
-             <attribute name="action">win.tool-highlighter-size</attribute>
-             <attribute name="target" type="t">4</attribute> <!-- TOOL_SIZE_VERY_THICK -->
-        </item>
      </section>
      <section>
          <item>

@@ -1097,6 +1097,7 @@ void XournalView::setSelection(EditSelection* selection) {
     bool canChangeColor = false;
     bool canChangeFill = false;
     bool canChangeLineStyle = false;
+    ToolType drawnWith = TOOL_NONE;
 
     for (const Element* e: selection->getElementsView()) {
         switch (e->getType()) {
@@ -1107,6 +1108,10 @@ void XournalView::setSelection(EditSelection* selection) {
                 canChangeSize = true;
 
                 const auto* s = dynamic_cast<const Stroke*>(e);
+                const ToolType tool = s->getToolType() == StrokeTool::HIGHLIGHTER ? TOOL_HIGHLIGHTER :
+                                      s->getToolType() == StrokeTool::ERASER      ? TOOL_ERASER :
+                                                                                    TOOL_PEN;
+                drawnWith = drawnWith == TOOL_NONE || drawnWith == tool ? tool : TOOL_PEN;
                 if (s->getToolType() == StrokeTool::PEN) {
                     // can change everything, leave loop with break
                     canChangeColor = true;
@@ -1128,7 +1133,8 @@ void XournalView::setSelection(EditSelection* selection) {
         break;
     }
 
-    control->getToolHandler()->setSelectionEditTools(canChangeColor, canChangeSize, canChangeFill, canChangeLineStyle);
+    control->getToolHandler()->setSelectionEditTools(canChangeColor, canChangeSize, canChangeFill, canChangeLineStyle,
+                                                     drawnWith == TOOL_NONE ? TOOL_PEN : drawnWith);
 
     repaintSelection();
 }

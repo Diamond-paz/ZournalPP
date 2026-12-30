@@ -2273,9 +2273,12 @@ void Control::cycleToolSize() {
     if (!this->actionDB->isActionEnabled(Action::TOOL_SIZE)) {
         return;  // The active tool has no size
     }
-    const ToolSize current = this->toolHandler->getSize();
-    const ToolSize next =
-            current < TOOL_SIZE_NONE ? static_cast<ToolSize>((current + 1) % TOOL_SIZE_NONE) : TOOL_SIZE_MEDIUM;
+    const auto sizes = this->toolHandler->getActiveTool()->getSizes();
+    const auto current = std::find(sizes.begin(), sizes.end(), this->toolHandler->getSize());
+    // A selection has no size yet
+    const ToolSize next = current == sizes.end()            ? TOOL_SIZE_MEDIUM :
+                          std::next(current) == sizes.end() ? sizes.front() :
+                                                              *std::next(current);
     this->actionDB->fireChangeActionState(Action::TOOL_SIZE, next);
 }
 

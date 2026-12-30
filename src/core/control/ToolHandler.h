@@ -359,8 +359,10 @@ public:
 
     /**
      * Change the selection tools capabilities, depending on the selected elements
+     * @param drawnWith The selection offers the sizes of this tool
      */
-    void setSelectionEditTools(bool setColor, bool setSize, bool setFill, bool setLineStyle);
+    void setSelectionEditTools(bool setColor, bool setSize, bool setFill, bool setLineStyle,
+                               ToolType drawnWith = TOOL_PEN);
 
     const double* getToolThickness(ToolType type) const;
 
