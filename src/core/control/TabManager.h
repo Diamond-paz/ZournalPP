@@ -54,6 +54,7 @@ struct TabSession {
 
     // External modification tracking (Option B Hybrid sync)
     std::optional<fs::file_time_type> observedXoppMtime;
+    std::optional<fs::file_time_type> foreignXoppMtime;  ///< Of the version that is known to be someone else's
     std::optional<fs::file_time_type> observedPdfMtime;
     std::optional<fs::file_time_type> pendingPdfMtime;
     uintmax_t pendingPdfSize = 0;

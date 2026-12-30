@@ -323,33 +323,6 @@ AnnotatedPdfSync::DiskCheck AnnotatedPdfSync::checkDisk(const fs::path& p) const
     return known && known->size == disk->size && known->hash == disk->hash ? DiskCheck::OK : DiskCheck::CHANGED;
 }
 
-bool AnnotatedPdfSync::hasExternalModification(const fs::path& p) const {
-    if (p.empty()) {
-        return false;
-    }
-    const std::string key = canonicalizePathKey(p);
-    std::optional<FileRevision> known;
-    {
-        std::lock_guard<std::mutex> lock(revMutex_);
-        auto it = knownRevisions_.find(key);
-        if (it != knownRevisions_.end() && it->second.valid) {
-            known = it->second;
-        }
-    }
-    auto cur = computeFileRevision(p);
-    if (!cur) {
-        return false;
-    }
-    if (!known) {
-        // File appeared externally on disk where we had no baseline
-        return true;
-    }
-    if (cur->size != known->size || cur->hash != known->hash) {
-        return true;
-    }
-    return false;
-}
-
 void AnnotatedPdfSync::beginWrite(const fs::path& p) {
     if (p.empty()) {
         return;

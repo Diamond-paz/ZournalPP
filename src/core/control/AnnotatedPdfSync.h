@@ -93,11 +93,16 @@ public:
      */
     void recordBaselineFromDisk(const fs::path& p);
 
+    enum class DiskCheck {
+        OK,         ///< What we loaded or wrote ourselves, or no file at all
+        CHANGED,    ///< Has content that we have never loaded
+        UNREADABLE  ///< Perhaps only at the moment
+    };
+
     /**
-     * Returns true if the file on disk differs (size/hash/mtime) from our last known
-     * self-written or baseline revision.
+     * Check whether p can be replaced without losing content that we have never loaded. Reads the whole file.
      */
-    bool hasExternalModification(const fs::path& p) const;
+    DiskCheck checkDisk(const fs::path& p) const;
 
     SaveState getSaveState(const fs::path& xoppTarget) const;
 
@@ -188,16 +193,12 @@ private:
         std::chrono::steady_clock::time_point dueAt{};
     };
 
-    enum class DiskCheck { OK, CHANGED, UNREADABLE };
-
     void xoppLoop();
     void pdfLoop();
     /// Ask for one more try of the entries concerned (all if the key is empty) and wait for it
     void waitForXopp(std::unique_lock<std::mutex>& lock, const std::string& key);
     void beginWrite(const fs::path& p);
     void endWrite(const fs::path& p);
-    /// Check whether p can be replaced without losing content that we have never loaded
-    DiskCheck checkDisk(const fs::path& p) const;
     void emitEvent(SyncEvent event, const fs::path& p) const;
     void finishXopp(const std::string& key, const SyncRequest& req, SaveState result);
     SaveState writeXopp(const SyncRequest& req);

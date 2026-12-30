@@ -1083,15 +1083,15 @@ bool TabManager::checkActiveTabPdfCompileReload() {
     if (tab->observedPdfMtime && *mt == *tab->observedPdfMtime && !tab->pdfReloadPending) {
         return false;
     }
-    if (sync && sync->matchesSelfWrittenRevision(sourcePdf)) {
-        tab->observedPdfMtime = mt;
-        tab->pdfReloadPending = false;
-        return false;
-    }
-
     const auto now = std::chrono::steady_clock::now();
     if (!tab->pdfReloadPending || !tab->pendingPdfMtime || *tab->pendingPdfMtime != *mt ||
         tab->pendingPdfSize != sz) {
+        // Reads the whole file, so only once for each version of it
+        if (sync && sync->matchesSelfWrittenRevision(sourcePdf)) {
+            tab->observedPdfMtime = mt;
+            tab->pdfReloadPending = false;
+            return false;
+        }
         tab->pdfReloadPending = true;
         tab->pendingPdfMtime = mt;
         tab->pendingPdfSize = sz;
@@ -1137,16 +1137,20 @@ bool TabManager::checkActiveTabExternalChange() {
     // Only check external <doc>.xopp edits here (source <doc>.pdf auto-reloads via checkActiveTabPdfCompileReload)
     bool changed = false;
     if (!tab->xoppTarget.empty()) {
-        auto mt = safeLastWriteTime(tab->xoppTarget);
-        if (mt && (!tab->observedXoppMtime || *mt != *tab->observedXoppMtime)) {
-            if (sync && sync->matchesSelfWrittenRevision(tab->xoppTarget)) {
+        const auto mt = safeLastWriteTime(tab->xoppTarget);
+        // Checking reads the whole file. Once a version is known to be someone else's, that stays true until it is
+        // loaded or replaced, which ends externalUpdatePending.
+        const bool knownToBeForeign = tab->externalUpdatePending && mt == tab->foreignXoppMtime;
+        if (mt && mt != tab->observedXoppMtime && !knownToBeForeign) {
+            using DiskCheck = AnnotatedPdfSync::DiskCheck;
+            const DiskCheck check = sync ? sync->checkDisk(tab->xoppTarget) : DiskCheck::CHANGED;
+            if (check == DiskCheck::OK) {
                 // Self-written file: advance baseline silently without prompting
                 tab->observedXoppMtime = mt;
-            } else if (!sync || sync->hasExternalModification(tab->xoppTarget)) {
+            } else if (check == DiskCheck::CHANGED) {
+                tab->foreignXoppMtime = mt;
                 changed = true;
-            } else {
-                tab->observedXoppMtime = mt;
-            }
+            }  // Otherwise try again next time
         }
     }
 
