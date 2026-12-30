@@ -57,11 +57,12 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
             return true;
         }
         if (event.type == BUTTON_PRESS_EVENT) {
-            xournal->view->stylusButton1Down(event.button, event.absolute, std::string(event.deviceName), GDK_SOURCE_PEN);
+            xournal->view->stylusButton1Down(event.button, event.absolute, std::string(event.deviceName), GDK_SOURCE_PEN,
+                                             event.timestamp);
             return true;
         }
         if (event.type == BUTTON_RELEASE_EVENT) {
-            xournal->view->stylusButton1Up();
+            xournal->view->stylusButton1Up(event.timestamp);
             return true;
         }
     }

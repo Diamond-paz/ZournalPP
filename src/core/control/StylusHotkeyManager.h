@@ -156,11 +156,16 @@ public:
     void recordRawEvent(uint32_t rawButton, const std::string& classification, const std::string& mods);
     void notifyActiveToolChanged(ToolType tool, DrawingType drawingType);
 
-    // Deterministic button state machine (Button 1 / Button 2 / Button 3)
+    /**
+     * Deterministic button state machine (Button 1 / Button 2 / Button 3)
+     * @param time when the event happened, in ms (0: now). The program may only get to it later.
+     */
     StylusDownOutcome onButtonDown(LogicalStylusButton btn, uint32_t rawButton, double x, double y, bool spaceHeld,
-                                   const std::string& deviceName, GdkInputSource source, const std::string& mods);
+                                   const std::string& deviceName, GdkInputSource source, const std::string& mods,
+                                   guint32 time = 0);
     StylusMotionOutcome onButtonMotion(LogicalStylusButton btn, double x, double y);
-    StylusUpOutcome onButtonUp(LogicalStylusButton btn);
+    /// @param used the button has already done something, so this is not a tap
+    StylusUpOutcome onButtonUp(LogicalStylusButton btn, guint32 time = 0, bool used = false);
     /**
      * The tip of the pen touches the surface (or a mouse button is pressed) to use the tool. A button that is down is meant
      * to be held then, so its tool is the one to use, however short the button has been down and whatever the pressure is.
@@ -173,22 +178,34 @@ public:
     // Direct action executor (also used for hardware eraser tail)
     void executeAction(StylusAction action, bool isRelease = false);
 
-    // Track last non-selection tool cleanly for Toggle Selection <-> Previous
-    void rememberNonSelectTool(ToolType t);
-    ToolType getLastNonSelectTool() const { return lastNonSelectTool_; }
+    /**
+     * To the selection tool that was chosen last, and from any selection tool back to the tool before. The key S and a tap
+     * on Button 2 do the same.
+     */
+    void toggleSelection();
 
-    /// The selection tool that was chosen last. Button 2 switches to it.
+    /// The selection tool that was chosen last
     ToolType getSelectionMode() const { return selectionMode_; }
+
+    /**
+     * Select a tool for as long as something is held, or the tool from before that. It does not count as chosen, so
+     * toggleSelection() does not come back to it.
+     */
+    void selectTemporarily(ToolType tool);
 
 private:
     struct ButtonState {
         bool down = false;
         bool isSecondTap = false;
+        bool secondPress = false;  ///< Like isSecondTap, but also after it has become a hold
         bool awaitingSecondTap = false;
         bool holdEngaged = false;
         bool immediateSelectionStarted = false;
         bool selectionDragStarted = false;
         bool chordActive = false;
+        bool touched = false;  ///< The tip has touched the surface since then
+        guint32 downTime = 0;  ///< Of the event
+        gint64 downClock = 0;  ///< When the program got it, in microseconds
         double downX = 0.0;
         double downY = 0.0;
         ToolType holdPrevTool = TOOL_PEN;
@@ -204,8 +221,10 @@ private:
     void startHoldTimer(LogicalStylusButton btn, int ms);
     void engageHold(LogicalStylusButton btn, bool fromDrag);
     void restoreFromHold(ButtonState& st);
-    /// Select a tool for as long as a button is held: it does not count as chosen
-    void selectTemporarily(ToolType tool);
+    /// Whether the button was only tapped, although the time for a hold is over
+    bool isLateTap(const ButtonState& st, guint32 upTime) const;
+    /// @param before the tool in use, apart from one that is only held
+    void toggleSelection(ToolType before);
     void emitLive();
     void ensureDefaultProfileExists();
     static StylusTrigger tapTriggerFor(LogicalStylusButton btn);
@@ -224,6 +243,7 @@ private:
 
     std::array<ButtonState, static_cast<size_t>(LogicalStylusButton::COUNT)> btnStates_{};
     ToolType lastNonSelectTool_ = TOOL_PEN;
+    ToolType toolBeforeHand_ = TOOL_PEN;  ///< For HAND_TOGGLE
     ToolType selectionMode_ = TOOL_SELECT_REGION;
     bool temporaryTool_ = false;
 

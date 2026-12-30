@@ -272,7 +272,7 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             this->spacePrevEyeglass = this->eyeglassModeActive;
             this->spacePrevTool = control->getToolHandler()->getToolType();
             if (this->spacePrevTool != TOOL_HAND) {
-                control->selectTool(TOOL_HAND);
+                control->getStylusHotkeyManager()->selectTemporarily(TOOL_HAND);
             } else {
                 this->getCursor()->updateCursor();
             }
@@ -295,7 +295,8 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
         if (keyval == GDK_KEY_e || keyval == GDK_KEY_E) {
             if (!this->eKeyHeld) {
                 this->eKeyHeld = true;
-                this->stylusButton1Down(2, {0.0, 0.0}, "Keyboard / Stylus Button 1 (E)", GDK_SOURCE_KEYBOARD);
+                this->stylusButton1Down(2, {0.0, 0.0}, "Keyboard / Stylus Button 1 (E)", GDK_SOURCE_KEYBOARD,
+                                        event.sourceEvent ? gdk_event_get_time(event.sourceEvent) : GDK_CURRENT_TIME);
             }
             return true;
         }
@@ -305,9 +306,12 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
         if (keyval == GDK_KEY_s || keyval == GDK_KEY_S) {
-            // The one that was used last, as with a tap on Stylus Button 2
-            control->selectTool(control->getStylusHotkeyManager()->getSelectionMode());
-            this->requestFocus();
+            // As with a tap on Stylus Button 2. A key that is held is reported again and again.
+            if (!this->sKeyHeld) {
+                this->sKeyHeld = true;
+                control->getStylusHotkeyManager()->toggleSelection();
+                this->requestFocus();
+            }
             return true;
         }
         if (keyval == GDK_KEY_h || keyval == GDK_KEY_H) {
@@ -485,7 +489,7 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         if (this->spaceBtnZoomActive) {
             this->spaceBtnZoomActive = false;
         }
-        control->selectTool(prevTool);
+        control->getStylusHotkeyManager()->selectTemporarily(prevTool);
         if (restoreEyeglass) {
             this->eyeglassModeActive = true;
         }
@@ -511,9 +515,14 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
+    if ((event.keyval == GDK_KEY_s || event.keyval == GDK_KEY_S) && this->sKeyHeld) {
+        this->sKeyHeld = false;
+        return true;
+    }
+
     if ((event.keyval == GDK_KEY_e || event.keyval == GDK_KEY_E) && this->eKeyHeld) {
         this->eKeyHeld = false;
-        this->stylusButton1Up();
+        this->stylusButton1Up(event.sourceEvent ? gdk_event_get_time(event.sourceEvent) : GDK_CURRENT_TIME);
         return true;
     }
 
@@ -521,7 +530,7 @@ auto XournalView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
 }
 
 void XournalView::stylusButton1Down(guint32 rawButton, xoj::util::Point<double> pos, const std::string& device,
-                                    GdkInputSource source) {
+                                    GdkInputSource source, guint32 time) {
     using namespace zournal;
     auto* shm = control->getStylusHotkeyManager();
     auto* input = GTK_XOURNAL(widget)->input;
@@ -539,17 +548,18 @@ void XournalView::stylusButton1Down(guint32 rawButton, xoj::util::Point<double> 
         this->getCursor()->updateCursor();
         return;
     }
-    shm->onButtonDown(LogicalStylusButton::BTN1, rawButton, pos.x, pos.y, this->spaceTempHandActive, device, source, "");
+    shm->onButtonDown(LogicalStylusButton::BTN1, rawButton, pos.x, pos.y, this->spaceTempHandActive, device, source, "",
+                      time);
     input->restartWithHeldButton();
 }
 
-void XournalView::stylusButton1Up() {
+void XournalView::stylusButton1Up(guint32 time) {
     using namespace zournal;
     PenTrace::write("Button 1 released");
     GTK_XOURNAL(widget)->input->endHeldContact();
     auto* shm = control->getStylusHotkeyManager();
     if (!this->spaceBtnZoomActive) {
-        shm->onButtonUp(LogicalStylusButton::BTN1);
+        shm->onButtonUp(LogicalStylusButton::BTN1, time);
         return;
     }
     this->spaceBtnZoomActive = false;
@@ -567,6 +577,7 @@ void XournalView::stylusButton1Up() {
 
 void XournalView::resetTransientToolStates() {
     this->eKeyHeld = false;
+    this->sKeyHeld = false;
     this->spaceBtnZoomActive = false;
 
     if (this->spaceTempHandActive) {
@@ -576,7 +587,7 @@ void XournalView::resetTransientToolStates() {
         this->spaceUsedForPanOrZoom = false;
         this->spacePrevEyeglass = false;
         if (control && control->getToolHandler() && control->getToolHandler()->getToolType() != prevTool) {
-            control->selectTool(prevTool);
+            control->getStylusHotkeyManager()->selectTemporarily(prevTool);
         }
         this->eyeglassModeActive = prevEye;
     }

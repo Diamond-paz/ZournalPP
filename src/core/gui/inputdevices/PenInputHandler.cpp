@@ -613,7 +613,7 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                 auto outcome = shm->onButtonDown(
                         BTN2, event.button, event.absolute.x, event.absolute.y, /*spaceHeld=*/false,
                         std::string(event.deviceName),
-                        event.deviceClass == INPUT_DEVICE_MOUSE ? GDK_SOURCE_MOUSE : GDK_SOURCE_PEN, "");
+                        event.deviceClass == INPUT_DEVICE_MOUSE ? GDK_SOURCE_MOUSE : GDK_SOURCE_PEN, "", event.timestamp);
                 if (outcome.startDragZoom) {
                     this->lassoButtonHeld = false;
                     this->beginButtonDragZoom(event);
@@ -635,9 +635,9 @@ bool PenInputHandler::handleLassoButton(InputEvent const& event) {
                 }
                 this->lassoButtonHeld = false;
                 this->lassoWaits = false;
-                this->lasso = Lasso::NONE;
                 this->modifier3 = false;
-                shm->onButtonUp(BTN2);
+                shm->onButtonUp(BTN2, event.timestamp, this->lasso != Lasso::NONE);
+                this->lasso = Lasso::NONE;
                 view->getCursor()->setMouseDown(false);
                 updateCursor(event);
                 return true;

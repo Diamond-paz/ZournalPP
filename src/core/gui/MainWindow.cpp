@@ -219,7 +219,8 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         auto* ke = reinterpret_cast<GdkEventKey*>(e);
         const guint kv = ke->keyval;
         if (self && self->xournal &&
-            (kv == GDK_KEY_space || kv == GDK_KEY_e || kv == GDK_KEY_E || kv == GDK_KEY_z || kv == GDK_KEY_Z)) {
+            (kv == GDK_KEY_space || kv == GDK_KEY_e || kv == GDK_KEY_E || kv == GDK_KEY_z || kv == GDK_KEY_Z ||
+             kv == GDK_KEY_s || kv == GDK_KEY_S)) {
             KeyEvent wrapped{kv, static_cast<GdkModifierType>(ke->state & gtk_accelerator_get_default_mod_mask()), e};
             if (self->xournal->onKeyReleaseEvent(wrapped)) {
                 return TRUE;

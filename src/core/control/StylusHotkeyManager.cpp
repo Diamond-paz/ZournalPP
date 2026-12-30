@@ -31,6 +31,9 @@ constexpr double SECOND_PRESS_DRAG_PX = 12.0;
 // deciding that a short press was not a tap.
 constexpr double LASSO_TAP_SLOP_PX = 20.0;
 
+// Holding Button 2 does nothing until the tip touches the surface. If it is released before that, it was a slow tap.
+constexpr int SLOW_TAP_MS = 450;
+
 struct TimerPayload {
     StylusHotkeyManager* self;
     LogicalStylusButton btn;
@@ -671,9 +674,11 @@ void StylusHotkeyManager::recordRawEvent(uint32_t rawButton, const std::string& 
 }
 
 void StylusHotkeyManager::notifyActiveToolChanged(ToolType tool, DrawingType drawingType) {
-    if (!isSelectToolType(tool)) {
+    if (temporaryTool_) {
+        // Neither the tool to come back to nor the selection tool that is in use
+    } else if (!isSelectToolType(tool)) {
         lastNonSelectTool_ = tool;
-    } else if (!temporaryTool_ && tool != selectionMode_) {
+    } else if (tool != selectionMode_) {
         selectionMode_ = tool;
         save();
     }
@@ -681,9 +686,14 @@ void StylusHotkeyManager::notifyActiveToolChanged(ToolType tool, DrawingType dra
     emitLive();
 }
 
-void StylusHotkeyManager::rememberNonSelectTool(ToolType t) {
-    if (!isSelectToolType(t)) {
-        lastNonSelectTool_ = t;
+void StylusHotkeyManager::toggleSelection() { toggleSelection(control_->getToolHandler()->getToolType()); }
+
+void StylusHotkeyManager::toggleSelection(ToolType before) {
+    if (isSelectToolType(before)) {
+        control_->selectTool(lastNonSelectTool_);
+    } else {
+        lastNonSelectTool_ = before;
+        control_->selectTool(selectionMode_);
     }
 }
 
@@ -749,16 +759,11 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
             }
             break;
         case StylusAction::TOGGLE_SELECTION_PREV:
-            if (isSelectToolType(cur)) {
-                control_->selectTool(lastNonSelectTool_);
-            } else {
-                lastNonSelectTool_ = cur;
-                control_->selectTool(selectionMode_);
-            }
+            toggleSelection(cur);
             break;
         case StylusAction::TEMP_ERASER_HOLD:
             if (!isRelease && cur != TOOL_ERASER) {
-                control_->selectTool(TOOL_ERASER);
+                selectTemporarily(TOOL_ERASER);
             }
             break;
         case StylusAction::TEMP_SELECTION_HOLD:
@@ -768,13 +773,14 @@ void StylusHotkeyManager::executeAction(StylusAction action, bool isRelease) {
             break;
         case StylusAction::HAND_HOLD:
             if (!isRelease && cur != TOOL_HAND) {
-                control_->selectTool(TOOL_HAND);
+                selectTemporarily(TOOL_HAND);
             }
             break;
         case StylusAction::HAND_TOGGLE:
             if (cur == TOOL_HAND) {
-                control_->selectTool(lastNonSelectTool_);
+                control_->selectTool(toolBeforeHand_);
             } else {
+                toolBeforeHand_ = cur;
                 control_->selectTool(TOOL_HAND);
             }
             break;
@@ -881,7 +887,8 @@ bool StylusHotkeyManager::isToolButtonDown() const {
 
 void StylusHotkeyManager::onTipDown() {
     for (auto btn: {LogicalStylusButton::BTN1, LogicalStylusButton::BTN2, LogicalStylusButton::BTN3}) {
-        const auto& st = btnStates_[static_cast<size_t>(btn)];
+        auto& st = btnStates_[static_cast<size_t>(btn)];
+        st.touched = st.down;
         if (st.down && !st.immediateSelectionStarted && getAction(holdTriggerFor(btn)) != StylusAction::NONE) {
             engageHold(btn, true);
         }
@@ -898,14 +905,29 @@ void StylusHotkeyManager::restoreFromHold(ButtonState& st) {
     if (act == StylusAction::TEMP_ERASER_HOLD || act == StylusAction::TEMP_SELECTION_HOLD ||
         act == StylusAction::HAND_HOLD || hadImmediateSel) {
         if (control_ && control_->getToolHandler() && control_->getToolHandler()->getToolType() != st.holdPrevTool) {
-            control_->selectTool(st.holdPrevTool);
+            selectTemporarily(st.holdPrevTool);
         }
     }
 }
 
+bool StylusHotkeyManager::isLateTap(const ButtonState& st, guint32 upTime) const {
+    if (!st.holdEngaged || st.touched || st.selectionDragStarted || st.chordActive) {
+        return false;
+    }
+    int limit = holdMs_ * (st.secondPress ? SECOND_PRESS_HOLD_FACTOR : 1);
+    if (st.engagedHoldAction == StylusAction::TEMP_SELECTION_HOLD) {
+        limit = std::max(limit, SLOW_TAP_MS);
+    }
+    // The timer alone says nothing about the button: if the program was busy, the release has been waiting for some time
+    const guint32 duration = st.downTime && upTime ?
+                                     upTime - st.downTime :
+                                     static_cast<guint32>((g_get_monotonic_time() - st.downClock) / 1000);
+    return duration < static_cast<guint32>(limit);
+}
+
 StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uint32_t rawButton, double x, double y,
                                                     bool spaceHeld, const std::string& deviceName,
-                                                    GdkInputSource source, const std::string& mods) {
+                                                    GdkInputSource source, const std::string& mods, guint32 time) {
     StylusDownOutcome out;
     recordDeviceActivity(deviceName, source);
 
@@ -927,6 +949,10 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
     }
 
     st.down = true;
+    st.touched = false;
+    st.secondPress = false;
+    st.downTime = time;
+    st.downClock = g_get_monotonic_time();
     st.rawButton = rawButton;
     st.downX = x;
     st.downY = y;
@@ -959,9 +985,10 @@ StylusDownOutcome StylusHotkeyManager::onButtonDown(LogicalStylusButton btn, uin
         clearTimer(st.pendingTapTimerId);
         st.awaitingSecondTap = false;
         st.isSecondTap = true;
+        st.secondPress = true;
         lastNonSelectTool_ = st.preTapLastNonSelectTool;
         if (control_ && control_->getToolHandler() && control_->getToolHandler()->getToolType() != st.preTapTool) {
-            control_->selectTool(st.preTapTool);
+            selectTemporarily(st.preTapTool);
         }
         recordRawEvent(rawButton, "double-tap", mods);
 
@@ -1027,7 +1054,7 @@ StylusMotionOutcome StylusHotkeyManager::onButtonMotion(LogicalStylusButton btn,
     return out;
 }
 
-StylusUpOutcome StylusHotkeyManager::onButtonUp(LogicalStylusButton btn) {
+StylusUpOutcome StylusHotkeyManager::onButtonUp(LogicalStylusButton btn, guint32 time, bool used) {
     StylusUpOutcome out;
     auto& st = btnStates_[static_cast<size_t>(btn)];
     if (!st.down) {
@@ -1040,6 +1067,16 @@ StylusUpOutcome StylusHotkeyManager::onButtonUp(LogicalStylusButton btn) {
         st.chordActive = false;
         out.endDragZoom = true;
         return out;
+    }
+
+    if (!used && isLateTap(st, time)) {
+        // Go on as if it had not become a hold
+        if (!st.immediateSelectionStarted) {
+            restoreFromHold(st);
+        }
+        st.holdEngaged = false;
+        st.engagedHoldAction = StylusAction::NONE;
+        st.isSecondTap = st.secondPress;
     }
 
     if (st.isSecondTap) {
@@ -1065,21 +1102,13 @@ StylusUpOutcome StylusHotkeyManager::onButtonUp(LogicalStylusButton btn) {
         st.immediateSelectionStarted = false;
         out.endSelectionDrag = true;
         if (tapAct == StylusAction::TOGGLE_SELECTION_PREV) {
-            if (isSelectToolType(st.holdPrevTool)) {
-                if (control_) {
-                    control_->selectTool(st.preTapLastNonSelectTool);
-                }
-            } else {
-                // Only a tap: change to the selection tool that is in use, which need not be the one for the button
-                lastNonSelectTool_ = st.holdPrevTool;
-                if (control_) {
-                    control_->selectTool(selectionMode_);
-                }
+            if (control_) {
+                toggleSelection(st.holdPrevTool);
             }
         } else {
             if (control_ && control_->getToolHandler() &&
                 control_->getToolHandler()->getToolType() != st.holdPrevTool) {
-                control_->selectTool(st.holdPrevTool);
+                selectTemporarily(st.holdPrevTool);
             }
             executeAction(tapAct, false);
         }

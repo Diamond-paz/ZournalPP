@@ -208,8 +208,8 @@ public:
      * Glass for as long as it is held.
      */
     void stylusButton1Down(guint32 rawButton, xoj::util::Point<double> pos, const std::string& device,
-                           GdkInputSource source);
-    void stylusButton1Up();
+                           GdkInputSource source, guint32 time);
+    void stylusButton1Up(guint32 time);
     void setEyeglassMode(bool active, bool restorePrev = true);
     void notifySpacePanOrZoomUsed();
     XojPageView* getPageForKeys() const;
@@ -276,6 +276,7 @@ private:
     gint64 spaceDownTimeUs = 0;
     ToolType spacePrevTool = TOOL_HAND;
     bool eKeyHeld = false;
+    bool sKeyHeld = false;
     gint64 button1DownTimeUs = 0;
     bool button1Zoomed = false;
     ToolType lastNonEraserTool = TOOL_PEN;
