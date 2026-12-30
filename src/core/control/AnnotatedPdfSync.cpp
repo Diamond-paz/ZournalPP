@@ -96,21 +96,42 @@ std::string AnnotatedPdfSync::canonicalizePathKey(const fs::path& p) {
     if (p.empty()) {
         return {};
     }
+    // Every folder on the way is looked up on the disk, which takes even longer while a file is being saved. The open
+    // files are needed several times after each stroke, so their keys are remembered.
+    static std::mutex cacheMutex;
+    static std::unordered_map<fs::path::string_type, std::string> cache;
+    {
+        std::lock_guard<std::mutex> lock(cacheMutex);
+        if (auto it = cache.find(p.native()); it != cache.end()) {
+            return it->second;
+        }
+    }
+
     std::error_code ec;
     fs::path norm = fs::weakly_canonical(p, ec);
+    bool isExistingFile = false;
     if (ec) {
         norm = fs::absolute(p, ec);
         if (ec) {
             norm = p;
         }
+    } else {
+        isExistingFile = p.is_absolute() && fs::exists(norm, ec);
     }
-    std::string utf8(char_cast(norm.lexically_normal().u8string()));
+    std::string key(char_cast(norm.lexically_normal().u8string()));
 #ifdef _WIN32
-    std::replace(utf8.begin(), utf8.end(), '\\', '/');
-    return toLowerAscii(utf8);
-#else
-    return utf8;
+    std::replace(key.begin(), key.end(), '\\', '/');
+    key = toLowerAscii(key);
 #endif
+    if (isExistingFile) {
+        constexpr size_t kMaxCacheSize = 1000;
+        std::lock_guard<std::mutex> lock(cacheMutex);
+        if (cache.size() >= kMaxCacheSize) {
+            cache.clear();
+        }
+        cache.emplace(p.native(), key);
+    }
+    return key;
 }
 
 std::optional<FileRevision> AnnotatedPdfSync::computeFileRevision(const fs::path& p) {
