@@ -64,11 +64,35 @@ constexpr int REGULAR_MOVE_AMOUNT = 3;
 constexpr int SMALL_MOVE_AMOUNT = 1;
 constexpr int LARGE_MOVE_AMOUNT = 10;
 
+/// Enough for all pages of the default settings if a page is as wide as a Full HD screen
+constexpr double MAX_PRELOADED_BYTES = 512.0 * 1024 * 1024;
+
 std::pair<size_t, size_t> XournalView::preloadPageBounds(size_t page, size_t maxPage) {
     const size_t preloadBefore = this->control->getSettings()->getPreloadPagesBefore();
     const size_t preloadAfter = this->control->getSettings()->getPreloadPagesAfter();
-    const size_t lower = page > preloadBefore ? page - preloadBefore : 0;
-    const size_t upper = std::min(maxPage, page + preloadAfter + 1);
+    size_t lower = page > preloadBefore ? page - preloadBefore : 0;
+    size_t upper = std::min(maxPage, page + preloadAfter + 1);
+
+    // A page is rendered as a whole, and the background of a PDF page once more on its own. With a large zoom that can
+    // be hundreds of megabytes for a single page.
+    const double pixelsPerUnit = getZoom() * getDpiScaleFactor();
+    auto getBytes = [&](size_t i) {
+        const PageRef p = this->viewPages[i]->getPage();
+        const double picture = p->getWidth() * p->getHeight() * pixelsPerUnit * pixelsPerUnit * 4;
+        return p->getBackgroundType().isPdfPage() ? 2 * picture : picture;
+    };
+    double bytes = 0;
+    for (size_t i = lower; i < upper; ++i) {
+        bytes += getBytes(i);
+    }
+    // Leave out the pages that are farthest away, but never the next and the previous one
+    while (bytes > MAX_PRELOADED_BYTES && (lower + 1 < page || page + 2 < upper)) {
+        if (page + 2 >= upper || page - lower >= upper - 1 - page) {
+            bytes -= getBytes(lower++);
+        } else {
+            bytes -= getBytes(--upper);
+        }
+    }
     return {lower, upper};
 }
 
