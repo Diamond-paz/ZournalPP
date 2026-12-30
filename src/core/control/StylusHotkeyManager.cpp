@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <utility>
 
 #include "control/Control.h"
 #include "control/ScrollHandler.h"
@@ -21,6 +22,7 @@ namespace {
 constexpr const char* kConfigFilename = "zournal-stylus-profiles.ini";
 constexpr const char* kGlobalGroup = "General";
 constexpr const char* kTabletGroupPrefix = "Tablet:";
+constexpr std::array<const char*, 3> kPressureModes = {"simple", "curve", "bezier"};  // The order of PenPressure::Mode
 
 // The second press of a double-tap becomes a hold or a drag only after a longer time or distance than a first press, so
 // that a slightly slow or shaky double-tap still counts as one
@@ -376,7 +378,11 @@ void StylusHotkeyManager::load() {
                 pressure.thickness = std::clamp(g_key_file_get_integer(kf, groups[i], "thickness", nullptr), 50, 200);
             }
             if (gchar* mode = g_key_file_get_string(kf, groups[i], "mode", nullptr)) {
-                pressure.mode = std::string(mode) == "curve" ? PenPressure::Mode::CURVE : PenPressure::Mode::SIMPLE;
+                for (size_t m = 0; m < kPressureModes.size(); ++m) {
+                    if (std::string(mode) == kPressureModes[m]) {
+                        pressure.mode = static_cast<PenPressure::Mode>(m);
+                    }
+                }
                 g_free(mode);
             }
             gsize nValues = 0;
@@ -386,6 +392,16 @@ void StylusHotkeyManager::load() {
                     points.push_back({values[p], values[p + 1]});
                 }
                 pressure.curve = simplifyPressureCurve(points);  // Earlier versions had five points
+                g_free(values);
+            }
+            if (gdouble* values = g_key_file_get_double_list(kf, groups[i], "bezier", &nValues, nullptr)) {
+                std::vector<BezierNode> nodes;
+                for (gsize v = 0; v + 5 < nValues; v += 6) {
+                    nodes.push_back({{values[v], values[v + 1]},
+                                     {values[v + 2], values[v + 3]},
+                                     {values[v + 4], values[v + 5]}});
+                }
+                pressure.bezier = BezierPressureCurve(std::move(nodes));
                 g_free(values);
             }
             penPressures_[gName.substr(std::string(kTabletGroupPrefix).size())] = pressure;
@@ -440,13 +456,21 @@ void StylusHotkeyManager::save() const {
         const std::string group = kTabletGroupPrefix + id;
         g_key_file_set_integer(kf, group.c_str(), "evenness", pressure.evenness);
         g_key_file_set_integer(kf, group.c_str(), "thickness", pressure.thickness);
-        g_key_file_set_string(kf, group.c_str(), "mode", pressure.mode == PenPressure::Mode::CURVE ? "curve" : "simple");
+        g_key_file_set_string(kf, group.c_str(), "mode", kPressureModes[static_cast<size_t>(pressure.mode)]);
         std::vector<gint> values;  // Pen pressure and line width of each point
         for (const auto& point: pressure.curve) {
             values.push_back(point.pen);
             values.push_back(point.line);
         }
         g_key_file_set_integer_list(kf, group.c_str(), "curve", values.data(), values.size());
+        std::vector<gdouble> nodes;  // The same for each point and its two handles
+        for (const auto& [point, in, out]: pressure.bezier.getNodes()) {
+            for (const auto& p: {point, in, out}) {
+                nodes.push_back(p.pen);
+                nodes.push_back(p.line);
+            }
+        }
+        g_key_file_set_double_list(kf, group.c_str(), "bezier", nodes.data(), nodes.size());
     }
 
     gsize len = 0;

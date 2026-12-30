@@ -135,8 +135,14 @@ PressureCurve cleanPressureCurve(PressureCurve curve) {
 }
 
 double PenPressure::apply(double pressure) const {
+    if (pressure < 0) {
+        return pressure;  // There is none
+    }
     if (mode == Mode::CURVE) {
-        return pressure < 0 ? pressure : evaluatePressureCurve(curve, pressure);  // Negative: there is no pressure
+        return evaluatePressureCurve(curve, pressure);
+    }
+    if (mode == Mode::BEZIER) {
+        return bezier.evaluate(pressure);
     }
     if ((evenness == 0 && thickness == 100) || pressure <= 0) {
         return pressure;

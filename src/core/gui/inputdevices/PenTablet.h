@@ -14,6 +14,8 @@
 
 #include <glib.h>  // for guint32
 
+#include "BezierPressureCurve.h"
+
 namespace zournal {
 
 /// A pressure of the pen, and the line width it gives in relation to the brush. Both in %
@@ -43,13 +45,14 @@ PressureCurve simplifyPressureCurve(std::span<const PressurePoint> points);
  * How the pressure of a pen becomes line width. The default leaves it as it is.
  */
 struct PenPressure {
-    /// Only the values of one mode are applied. Those of the other are kept for the next time it is chosen.
-    enum class Mode { SIMPLE, CURVE };
+    /// Only the values of one mode are applied. Those of the others are kept for the next time they are chosen.
+    enum class Mode { SIMPLE, CURVE, BEZIER };
 
     Mode mode = Mode::SIMPLE;
     int evenness = 0;     ///< Simple: 0 to 100 %, how far differences in pressure are evened out
     int thickness = 100;  ///< Simple: in %
     PressureCurve curve = STRAIGHT_PRESSURE_CURVE;
+    BezierPressureCurve bezier;
 
     double apply(double pressure) const;
     bool operator==(const PenPressure&) const = default;

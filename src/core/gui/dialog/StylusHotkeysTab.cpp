@@ -314,7 +314,8 @@ GtkWidget* StylusHotkeysTab::createTabletFrame() {
     gtk_widget_set_name(cbPressureMode_, "zournal-pressure-mode");
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(cbPressureMode_), "Simple (Thickness & Evenness)");
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(cbPressureMode_), "Custom Curve");
-    gtk_widget_set_tooltip_text(cbPressureMode_, "Each tablet has its own mode. The values of both modes are kept.");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(cbPressureMode_), "Bézier Curve");
+    gtk_widget_set_tooltip_text(cbPressureMode_, "Each tablet has its own mode. The values of all modes are kept.");
     g_signal_connect(cbPressureMode_, "changed", G_CALLBACK(+[](GtkComboBox* cb, gpointer d) {
                          auto* self = static_cast<StylusHotkeysTab*>(d);
                          self->showPressureMode(static_cast<PenPressure::Mode>(gtk_combo_box_get_active(cb)));
@@ -355,14 +356,17 @@ GtkWidget* StylusHotkeysTab::createTabletFrame() {
     curveEditor_ = std::make_unique<PressureCurveEditor>([this](const PressureCurve&) { storePenPressure(); });
     gtk_box_append(GTK_BOX(tabletSettings_), curveEditor_->getWidget());
 
-    // Only one of the two is visible
-    for (GtkWidget* w: {simplePressure_, curveEditor_->getWidget()}) {
+    bezierEditor_ = std::make_unique<BezierCurveEditor>([this](const BezierPressureCurve&) { storePenPressure(); });
+    gtk_box_append(GTK_BOX(tabletSettings_), bezierEditor_->getWidget());
+
+    // Only one of them is visible
+    for (GtkWidget* w: {simplePressure_, curveEditor_->getWidget(), bezierEditor_->getWidget()}) {
         gtk_widget_show_all(w);
         gtk_widget_set_no_show_all(w, TRUE);
     }
 
     GtkWidget* reset = gtk_button_new_with_label("Reset This Tablet");
-    gtk_widget_set_tooltip_text(reset, "Restore the standard values of the selected mode. Those of the other mode stay.");
+    gtk_widget_set_tooltip_text(reset, "Restore the standard values of the selected mode. Those of the other modes stay.");
     gtk_widget_set_halign(reset, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(tabletSettings_), reset);
     g_signal_connect(reset, "clicked", G_CALLBACK(+[](GtkButton*, gpointer d) {
@@ -370,11 +374,17 @@ GtkWidget* StylusHotkeysTab::createTabletFrame() {
                          if (self->manager_ && self->tablet_) {
                              PenPressure pressure = self->manager_->getPenPressure(*self->tablet_);
                              const PenPressure& standard = self->tablet_->defaultPressure;
-                             if (pressure.mode == PenPressure::Mode::CURVE) {
-                                 pressure.curve = standard.curve;
-                             } else {
-                                 pressure.evenness = standard.evenness;
-                                 pressure.thickness = standard.thickness;
+                             switch (pressure.mode) {
+                                 case PenPressure::Mode::SIMPLE:
+                                     pressure.evenness = standard.evenness;
+                                     pressure.thickness = standard.thickness;
+                                     break;
+                                 case PenPressure::Mode::CURVE:
+                                     pressure.curve = standard.curve;
+                                     break;
+                                 case PenPressure::Mode::BEZIER:
+                                     pressure.bezier = standard.bezier;
+                                     break;
                              }
                              self->manager_->setPenPressure(*self->tablet_, pressure);
                              self->showTablet(self->tablet_);
@@ -408,6 +418,7 @@ void StylusHotkeysTab::showTablet(const PenTablet* tablet) {
     gtk_range_set_value(GTK_RANGE(scEvenness_), pressure.evenness);
     gtk_range_set_value(GTK_RANGE(scThickness_), pressure.thickness);
     curveEditor_->setCurve(pressure.curve);
+    bezierEditor_->setCurve(pressure.bezier);
     gtk_combo_box_set_active(GTK_COMBO_BOX(cbPressureMode_), static_cast<int>(pressure.mode));
     updatingUi_ = false;
     showPressureMode(pressure.mode);
@@ -416,6 +427,7 @@ void StylusHotkeysTab::showTablet(const PenTablet* tablet) {
 void StylusHotkeysTab::showPressureMode(PenPressure::Mode mode) {
     gtk_widget_set_visible(simplePressure_, mode == PenPressure::Mode::SIMPLE);
     gtk_widget_set_visible(curveEditor_->getWidget(), mode == PenPressure::Mode::CURVE);
+    gtk_widget_set_visible(bezierEditor_->getWidget(), mode == PenPressure::Mode::BEZIER);
 }
 
 void StylusHotkeysTab::storePenPressure() {
@@ -425,6 +437,7 @@ void StylusHotkeysTab::storePenPressure() {
     PenPressure pressure;
     pressure.mode = static_cast<PenPressure::Mode>(gtk_combo_box_get_active(GTK_COMBO_BOX(cbPressureMode_)));
     pressure.curve = curveEditor_->getCurve();
+    pressure.bezier = bezierEditor_->getCurve();
     pressure.evenness = static_cast<int>(gtk_range_get_value(GTK_RANGE(scEvenness_)));
     pressure.thickness = static_cast<int>(gtk_range_get_value(GTK_RANGE(scThickness_)));
     manager_->setPenPressure(*tablet_, pressure);

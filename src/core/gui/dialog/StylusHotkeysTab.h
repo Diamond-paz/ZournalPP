@@ -15,6 +15,7 @@
 
 #include "control/StylusHotkeyManager.h"
 
+#include "BezierCurveEditor.h"
 #include "PressureCurveEditor.h"
 
 namespace zournal {
@@ -52,6 +53,7 @@ private:
     GtkWidget* cbPressureMode_ = nullptr;
     GtkWidget* simplePressure_ = nullptr;
     std::unique_ptr<PressureCurveEditor> curveEditor_;
+    std::unique_ptr<BezierCurveEditor> bezierEditor_;
     GtkWidget* scEvenness_ = nullptr;
     GtkWidget* scThickness_ = nullptr;
     guint tabletTimer_ = 0;
