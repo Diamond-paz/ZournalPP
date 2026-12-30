@@ -227,6 +227,9 @@ private:
 
     std::pair<size_t, size_t> preloadPageBounds(size_t page, size_t maxPage);
 
+    /// Render the current page and those around it that are not rendered yet
+    void preloadPages();
+
     static auto clearMemoryTimer(XournalView* widget) -> gboolean;
 
     void cleanupBufferCache();

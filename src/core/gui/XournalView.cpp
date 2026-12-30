@@ -4,9 +4,11 @@
 #include <cmath>      // for abs, exp
 #include <iterator>   // for begin
 #include <memory>     // for unique_ptr, make_unique
+#include <numeric>    // for iota
 #include <optional>   // for optional
 #include <unordered_set>
 #include <utility>  // for exchange
+#include <vector>   // for vector
 
 #include <gdk/gdk.h>         // for GdkEventKey, GDK_SHIF...
 #include <gdk/gdkkeysyms.h>  // for GDK_KEY_Page_Down
@@ -158,6 +160,7 @@ XournalView::~XournalView() {
 
 auto XournalView::clearMemoryTimer(XournalView* widget) -> gboolean {
     widget->cleanupBufferCache();
+    widget->preloadPages();  // Another zoom can leave room for more of them
     return G_SOURCE_CONTINUE;
 }
 
@@ -166,6 +169,7 @@ auto XournalView::cleanupBufferCache() -> void {
     xoj_assert(pagesLower <= pagesUpper);
 
     std::unordered_set<size_t> retainedPdfPages;
+    std::unordered_set<const XojPageView*> retainedPages;
 
     for (size_t i = 0; i < this->viewPages.size(); i++) {
         auto&& page = this->viewPages[i];
@@ -173,6 +177,7 @@ auto XournalView::cleanupBufferCache() -> void {
         const bool shouldRetain = isPreload || page->isVisible();
 
         if (shouldRetain) {
+            retainedPages.insert(page.get());
             const size_t pdfPageNo = page->getPage()->getPdfPageNr();
             if (pdfPageNo != npos) {
                 retainedPdfPages.insert(pdfPageNo);
@@ -186,6 +191,35 @@ auto XournalView::cleanupBufferCache() -> void {
     if (this->cache) {
         this->cache->evictAllExcept(retainedPdfPages);
     }
+
+    // Rendering all the pages that were only passed by would delay the one that is on the screen now. If one of them is
+    // shown again, it is rendered then.
+    this->control->getScheduler()->removeRenderJobsExcept(retainedPages);
+}
+
+void XournalView::preloadPages() {
+    const auto [pagesLower, pagesUpper] = preloadPageBounds(this->currentPage, this->viewPages.size());
+    xoj_assert(pagesLower <= pagesUpper);
+    std::vector<size_t> pages(pagesUpper - pagesLower);
+    std::iota(pages.begin(), pages.end(), pagesLower);
+    // They are rendered in this order: the current page, the next one, the previous one and so on
+    std::ranges::sort(pages, {}, [current = this->currentPage](size_t i) {
+        return i >= current ? 2 * (i - current) : 2 * (current - i) + 1;
+    });
+    for (size_t i: pages) {
+        if (!this->viewPages[i]->hasBuffer()) {
+            this->viewPages[i]->rerenderPage();
+        }
+    }
+
+    // Some may have been waiting already, when another page was the current one
+    std::unordered_set<const XojPageView*> pagesOnScreen;
+    for (const auto& page: this->viewPages) {
+        if (page->isVisible()) {
+            pagesOnScreen.insert(page.get());
+        }
+    }
+    this->control->getScheduler()->renderFirst(pagesOnScreen);
 }
 
 auto XournalView::getCurrentPage() const -> size_t { return currentPage; }
@@ -849,13 +883,7 @@ void XournalView::pageSelected(size_t page) {
     }
 
     // Load surrounding pages if they are not
-    const auto& [pagesLower, pagesUpper] = preloadPageBounds(page, this->viewPages.size());
-    xoj_assert(pagesLower <= pagesUpper);
-    for (size_t i = pagesLower; i < pagesUpper; i++) {
-        if (!this->viewPages[i]->hasBuffer()) {
-            this->viewPages[i]->rerenderPage();
-        }
-    }
+    preloadPages();
 }
 
 auto XournalView::getControl() const -> Control* { return control; }
@@ -1295,12 +1323,7 @@ void XournalView::renderNewDocument() {
     for (auto* p: getPagesOnScreen()) {
         p->rerenderPage();
     }
-    const auto& [pagesLower, pagesUpper] = preloadPageBounds(this->currentPage, this->viewPages.size());
-    for (size_t i = pagesLower; i < pagesUpper; i++) {
-        if (!this->viewPages[i]->hasBuffer()) {
-            this->viewPages[i]->rerenderPage();
-        }
-    }
+    preloadPages();
     scheduler->unblockRerenderZoom();
 }
 

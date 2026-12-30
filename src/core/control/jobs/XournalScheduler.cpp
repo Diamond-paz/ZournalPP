@@ -1,9 +1,12 @@
 #include "XournalScheduler.h"
 
-#include <array>   // for array
-#include <deque>   // for _Deque_iterator, deque, operator!=
-#include <mutex>   // for lock_guard
-#include <string>  // for string
+#include <algorithm>      // for stable_partition
+#include <array>          // for array
+#include <deque>          // for _Deque_iterator, deque, operator!=
+#include <functional>     // for function
+#include <mutex>          // for lock_guard
+#include <string>         // for string
+#include <unordered_set>  // for unordered_set
 
 #include "control/jobs/Scheduler.h"  // for JOB_PRIORITY_URGENT, JOB_PRIORIT...
 
@@ -23,11 +26,27 @@ void XournalScheduler::removeSidebar(SidebarPreviewBaseEntry* preview) {
 
 void XournalScheduler::removePage(XojPageView* view) { removeSource(view, JOB_TYPE_RENDER, JOB_PRIORITY_URGENT); }
 
-void XournalScheduler::removeAllJobs() { removeJobs(/*previews=*/true); }
+void XournalScheduler::removeAllJobs() {
+    // Only PREVIEW and RENDER jobs; we aren't responsible for other types of jobs.
+    removeJobs([](Job& job) { return job.getType() == JOB_TYPE_PREVIEW || job.getType() == JOB_TYPE_RENDER; });
+}
 
-void XournalScheduler::removeRenderJobs() { removeJobs(/*previews=*/false); }
+void XournalScheduler::removeRenderJobs() { removeRenderJobsExcept({}); }
 
-void XournalScheduler::removeJobs(bool previews) {
+void XournalScheduler::removeRenderJobsExcept(const std::unordered_set<const XojPageView*>& pages) {
+    removeJobs([&](Job& job) {
+        return job.getType() == JOB_TYPE_RENDER && !pages.contains(static_cast<const XojPageView*>(job.getSource()));
+    });
+}
+
+void XournalScheduler::renderFirst(const std::unordered_set<const XojPageView*>& pages) {
+    std::lock_guard lock{this->jobQueueMutex};
+    std::ranges::stable_partition(*this->jobQueue[JOB_PRIORITY_URGENT], [&](Job* job) {
+        return job->getType() == JOB_TYPE_RENDER && pages.contains(static_cast<const XojPageView*>(job->getSource()));
+    });
+}
+
+void XournalScheduler::removeJobs(const std::function<bool(Job&)>& shouldRemove) {
     std::lock_guard lock{this->jobQueueMutex};
 
     for (size_t priority = JOB_PRIORITY_URGENT; priority < JOB_N_PRIORITIES; priority++) {
@@ -37,10 +56,7 @@ void XournalScheduler::removeJobs(bool previews) {
         while (it != queue.end()) {
             Job* job = *it;
 
-            // Only remove PREVIEW and RENDER jobs; we aren't
-            // responsible for other types of jobs.
-            JobType type = job->getType();
-            if ((previews && type == JOB_TYPE_PREVIEW) || type == JOB_TYPE_RENDER) {
+            if (shouldRemove(*job)) {
                 job->deleteJob();
 
                 it = queue.erase(it);

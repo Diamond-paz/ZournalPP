@@ -13,6 +13,9 @@
 
 #pragma once
 
+#include <functional>     // for function
+#include <unordered_set>  // for unordered_set
+
 #include "control/jobs/Job.h"  // for JobType
 
 #include "Scheduler.h"  // for JobPriority, Scheduler
@@ -43,6 +46,16 @@ public:
      */
     void removeRenderJobs();
 
+    /**
+     * Removes the RenderJob%s of all other pages. Does not wait if one of them is running.
+     */
+    void removeRenderJobsExcept(const std::unordered_set<const XojPageView*>& pages);
+
+    /**
+     * Runs the waiting RenderJob%s of these pages before all others
+     */
+    void renderFirst(const std::unordered_set<const XojPageView*>& pages);
+
     void addRepaintSidebar(SidebarPreviewBaseEntry* preview);
     void addRerenderPage(XojPageView* view);
 
@@ -52,7 +65,7 @@ public:
     bool hasRenderJob(XojPageView* view);
 
 private:
-    void removeJobs(bool previews);
+    void removeJobs(const std::function<bool(Job&)>& shouldRemove);
 
     /**
      * Remove source, e.g. if a page is removed they don't need to repaint
