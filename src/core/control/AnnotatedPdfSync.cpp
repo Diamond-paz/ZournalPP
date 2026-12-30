@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <thread>
 
 #include <glib.h>
@@ -55,7 +56,9 @@ DocumentHandler& snapshotDummyHandler() {
     return handler;
 }
 
-uint64_t fnv1aHashFile(const fs::path& p, uintmax_t& outSize) {
+/// FNV-1a, but with 8 bytes at a time: PDFs can be large, and some are read on the UI thread. The value only tells
+/// versions of a file apart while the program runs. It is never stored.
+uint64_t hashFile(const fs::path& p, uintmax_t& outSize) {
     outSize = 0;
     std::ifstream ifs(p, std::ios::binary);
     if (!ifs) {
@@ -63,18 +66,21 @@ uint64_t fnv1aHashFile(const fs::path& p, uintmax_t& outSize) {
     }
     constexpr uint64_t kFnvOffset = 14695981039346656037ULL;
     constexpr uint64_t kFnvPrime = 1099511628211ULL;
+    constexpr size_t kBlockSize = 256 * 1024;  // Only the last block is not a multiple of 8 bytes
+    const auto block = std::make_unique_for_overwrite<char[]>(kBlockSize);
     uint64_t h = kFnvOffset;
-    std::array<char, 8192> buf{};
     while (ifs) {
-        ifs.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-        const auto got = ifs.gcount();
-        if (got <= 0) {
-            break;
+        ifs.read(block.get(), kBlockSize);
+        const auto got = static_cast<size_t>(ifs.gcount());
+        outSize += got;
+        size_t i = 0;
+        for (uint64_t word = 0; i + sizeof(word) <= got; i += sizeof(word)) {
+            std::memcpy(&word, block.get() + i, sizeof(word));
+            h = (h ^ word) * kFnvPrime;
+            h ^= h >> 32;  // A product only carries differences to higher bits
         }
-        outSize += static_cast<uintmax_t>(got);
-        for (std::streamsize i = 0; i < got; ++i) {
-            h ^= static_cast<uint8_t>(buf[static_cast<size_t>(i)]);
-            h *= kFnvPrime;
+        for (; i < got; ++i) {
+            h = (h ^ static_cast<uint8_t>(block[i])) * kFnvPrime;
         }
     }
     if (ifs.bad()) {
@@ -120,7 +126,7 @@ std::optional<FileRevision> AnnotatedPdfSync::computeFileRevision(const fs::path
         return std::nullopt;
     }
     uintmax_t sz = 0;
-    const uint64_t hash = fnv1aHashFile(p, sz);
+    const uint64_t hash = hashFile(p, sz);
     if (sz == 0) {
         return std::nullopt;
     }
