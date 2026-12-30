@@ -11,40 +11,16 @@
 
 #pragma once
 
-#include <array>     // for array
 #include <functional>
 
-#include <gdk/gdk.h>  // for GdkRGBA
-#include <gtk/gtk.h>  // for GtkWindow
-
 #include "util/Color.h"
-#include "util/raii/GtkWindowUPtr.h"
 
-class Control;
+#include "ColorPickerDialog.h"
 
-/**
- * Count of last background colors
- */
-const int LAST_BACKGROUND_COLOR_COUNT = 9;
+class Settings;
 
-
-class SelectBackgroundColorDialog {
+/// The dialog to choose a color for a page. The colors that were chosen before are offered again.
+class SelectBackgroundColorDialog: public zournal::ColorPickerDialog {
 public:
-    SelectBackgroundColorDialog(Control* control, std::function<void(Color)> callback);
-
-    inline GtkWindow* getWindow() const { return window.get(); }
-
-private:
-    void storeLastUsedValuesInSettings(GdkRGBA color);
-
-private:
-    Control* control{nullptr};
-
-    /**
-     * Last used background colors (stored in settings)
-     */
-    std::array<GdkRGBA, LAST_BACKGROUND_COLOR_COUNT> lastBackgroundColors{};
-
-    xoj::util::GtkWindowUPtr window;
-    std::function<void(Color)> callback;
+    SelectBackgroundColorDialog(Settings* settings, Color current, std::function<void(Color)> callback);
 };

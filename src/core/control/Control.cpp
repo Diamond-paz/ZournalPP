@@ -1154,10 +1154,11 @@ void Control::changePageBackgroundColor() {
         return;
     }
 
-    xoj::popup::PopupWindowWrapper<SelectBackgroundColorDialog> dlg(this, [p, pNr, ctrl = this](Color color) {
-        p->setBackgroundColor(color);
-        ctrl->firePageChanged(pNr);
-    });
+    xoj::popup::PopupWindowWrapper<SelectBackgroundColorDialog> dlg(
+            this->settings, p->getBackgroundColor(), [p, pNr, ctrl = this](Color color) {
+                p->setBackgroundColor(color);
+                ctrl->firePageChanged(pNr);
+            });
     dlg.show(GTK_WINDOW(this->win->getWindow()));
 }
 
@@ -2201,24 +2202,38 @@ void Control::showFontDialog() {
     popup.show(GTK_WINDOW(this->win->getWindow()));
 }
 
+/// How a color of the document looks on a page with this theme
+static zournal::ColorPickerDialog::Look lookOnPage(const zournal::themes::ScreenRenderTheme& theme, Color c,
+                                                   bool highlighter = false) {
+    return {c, theme.adaptInkColor(c, highlighter), theme.enabled ? theme.bg : Colors::white};
+}
+
+/// The inks of a theme, to start with
+static std::vector<std::vector<Color>> getThemeInks(const zournal::themes::PdfThemeDefinition& theme) {
+    return {{theme.fg, theme.red, theme.blue, theme.yellow}};
+}
+
 void Control::showColorChooserDialog() {
     this->actionDB->enableAction(Action::SELECT_COLOR, false);  // Only one dialog
-    auto* dlg = gtk_color_chooser_dialog_new(_("Select color"), GTK_WINDOW(this->win->getWindow()));
-    GdkRGBA c = Util::argb_to_GdkRGBA(toolHandler->getColor());
-    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(dlg), &c);
-    gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(dlg), false);
+    const bool highlighter = this->toolHandler->getToolType() == TOOL_HIGHLIGHTER;
+    const auto theme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme();
+    zournal::ColorPickerDialog::Options options{.title = _("Select color"), .color = this->toolHandler->getColor()};
+    options.look = [theme, highlighter](Color c) { return lookOnPage(theme, c, highlighter); };
+    constexpr size_t SWATCHES_PER_ROW = 12;
+    for (size_t i = 0; i < this->palette->size(); ++i) {
+        if (i % SWATCHES_PER_ROW == 0) {
+            options.swatches.emplace_back();
+        }
+        options.swatches.back().push_back(this->palette->getColorAt(i).getColor());
+    }
 
-    auto popup = xoj::popup::PopupWindowWrapper<XojMsgBox>(
-            GTK_DIALOG(dlg),
-            [this, dlg](int response) {
-                if (response == GTK_RESPONSE_OK) {
-                    GdkRGBA c;
-                    gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(dlg), &c);
-                    this->actionDB->fireChangeActionState(Action::TOOL_COLOR, Util::GdkRGBA_to_rgb(c));
+    auto popup = xoj::popup::PopupWindowWrapper<zournal::ColorPickerDialog>(
+            std::move(options), [this](zournal::ColorPickerDialog::Response response, Color c) {
+                if (response == zournal::ColorPickerDialog::SELECT) {
+                    this->actionDB->fireChangeActionState(Action::TOOL_COLOR, c);
                 }
                 this->actionDB->enableAction(Action::SELECT_COLOR, true);
-            },
-            XojMsgBox::IMMEDIATE);  // We need IMMEDIATE so accessing GTK_COLOR_CHOOSER(dlg) is not UB
+            });
     popup.show(GTK_WINDOW(this->win->getWindow()));
 }
 
@@ -2296,56 +2311,68 @@ bool Control::leaveFullscreen() {
 }
 
 void Control::showInkSlotDialog(size_t slot) {
-    // Start with the color that is visible now. The theme may show another one than the document has.
-    const Color shown =
-            zournal::themes::PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(this->inkSlotColors.at(slot));
-    showColorDialog(
-            FS(_F("Customize {1}") % zournal::themes::getInkSlotName(slot)), shown,
-            [this, slot](Color c) { chooseInkSlotColor(slot, c); }, [this, slot] { resetInkSlotColor(slot); });
+    using namespace zournal::themes;
+    const auto& theme = PdfThemeRegistry::findById(this->activePdfThemeId);
+    // The color to choose is the one that is visible now. The document may get another one, so that the themes can adapt it.
+    showColorDialog({.title = FS(_F("Customize {1}") % getInkSlotName(slot)),
+                     .color = PdfThemeRegistry::getActiveScreenTheme().adaptInkColor(this->inkSlotColors.at(slot)),
+                     .look =
+                             [slot, theme](Color c) {
+                                 return zournal::ColorPickerDialog::Look{
+                                         findDocumentInk(static_cast<InkSlot>(slot), c, theme), c, theme.bg};
+                             },
+                     .swatches = getThemeInks(theme)},
+                    [this, slot](Color c) { chooseInkSlotColor(slot, c); }, [this, slot] { resetInkSlotColor(slot); });
 }
 
 void Control::showThemeColorDialog(const std::string& themeId, zournal::themes::ThemeColor which,
                                    std::function<void()> closed) {
-    const auto& theme = zournal::themes::PdfThemeRegistry::findById(themeId);
+    using namespace zournal::themes;
+    const auto& theme = PdfThemeRegistry::findById(themeId);
+    zournal::ColorPickerDialog::Options options{.title = theme.name + ": " + getThemeColorName(which),
+                                                .color = getThemeColor(theme, which),
+                                                .swatches = getThemeInks(theme)};
+    if (which == ThemeColor::PAGE) {
+        options.look = [ink = theme.fg](Color c) {
+            return zournal::ColorPickerDialog::Look{DEFAULT_INK_SLOT_COLORS[INK_BLACK], ink, c};
+        };
+    } else if (which == ThemeColor::INK || which == ThemeColor::RED || which == ThemeColor::BLUE ||
+               which == ThemeColor::YELLOW) {
+        const InkSlot slot = which == ThemeColor::INK  ? INK_BLACK :
+                             which == ThemeColor::RED  ? INK_RED :
+                             which == ThemeColor::BLUE ? INK_BLUE :
+                                                         INK_YELLOW;
+        options.look = [document = DEFAULT_INK_SLOT_COLORS[slot], page = theme.bg](Color c) {
+            return zournal::ColorPickerDialog::Look{document, c, page};
+        };
+    }
     showColorDialog(
-            theme.name + ": " + zournal::themes::getThemeColorName(which),
-            zournal::themes::getThemeColor(theme, which),
-            [this, themeId, which](Color c) { setThemeColor(themeId, which, c); },
+            std::move(options), [this, themeId, which](Color c) { setThemeColor(themeId, which, c); },
             [this, themeId, which] { restoreThemeColors(themeId, which); }, std::move(closed));
 }
 
-void Control::showColorDialog(const std::string& title, Color current, std::function<void(Color)> choose,
+void Control::showColorDialog(zournal::ColorPickerDialog::Options options, std::function<void(Color)> choose,
                               std::function<void()> restore, std::function<void()> closed) {
     if (this->colorDialogOpen) {
         return;
     }
     this->colorDialogOpen = true;
-    constexpr int RESPONSE_RESTORE = 1;
-    auto* dlg = gtk_color_chooser_dialog_new(title.c_str(), GTK_WINDOW(this->win->getWindow()));
-    gtk_dialog_add_button(GTK_DIALOG(dlg), _("Restore Default"), RESPONSE_RESTORE);
-    const GdkRGBA c = Util::argb_to_GdkRGBA(current);
-    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(dlg), &c);
-    gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(dlg), false);
-
-    auto popup = xoj::popup::PopupWindowWrapper<XojMsgBox>(
-            GTK_DIALOG(dlg),
-            [this, dlg, current, choose = std::move(choose), restore = std::move(restore),
-             closed = std::move(closed)](int response) {
+    options.canRestore = true;
+    options.color.alpha = 0xff;
+    const Color current = options.color;
+    auto popup = xoj::popup::PopupWindowWrapper<zournal::ColorPickerDialog>(
+            std::move(options), [this, current, choose = std::move(choose), restore = std::move(restore),
+                                 closed = std::move(closed)](zournal::ColorPickerDialog::Response response, Color c) {
                 this->colorDialogOpen = false;
-                if (response == RESPONSE_RESTORE) {
+                if (response == zournal::ColorPickerDialog::RESTORE) {
                     restore();
-                } else if (response == GTK_RESPONSE_OK) {
-                    GdkRGBA c;
-                    gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(dlg), &c);
-                    if (const Color chosen = Util::GdkRGBA_to_rgb(c); chosen != current) {
-                        choose(chosen);
-                    }
+                } else if (response == zournal::ColorPickerDialog::SELECT && c != current) {
+                    choose(c);
                 }
                 if (closed) {
                     closed();
                 }
-            },
-            XojMsgBox::IMMEDIATE);  // We need IMMEDIATE so accessing GTK_COLOR_CHOOSER(dlg) is not UB
+            });
     popup.show(GTK_WINDOW(this->win->getWindow()));
 }
 

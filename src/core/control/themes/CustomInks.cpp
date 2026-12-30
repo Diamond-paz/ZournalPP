@@ -141,6 +141,39 @@ bool isTaken(uint32_t document) {
     return findCustomInk(document) || (slot && (*slot != INK_BLACK || document == 0));
 }
 
+struct DocumentInk {
+    Color color;
+    bool isNew;
+};
+/// @param chosen Opaque
+DocumentInk lookUpDocumentInk(InkSlot slot, Color chosen, const PdfThemeDefinition& theme) {
+    // One of the original inks?
+    for (size_t i = 0; i < INK_SLOT_COUNT; ++i) {
+        const auto other = static_cast<InkSlot>(i);
+        if (chosen == inkOf(theme, other) || (!theme.enabled && findInkSlot(chosen) == other && other != INK_BLACK)) {
+            return {theme.enabled ? DEFAULT_INK_SLOT_COLORS[i] : chosen, false};
+        }
+    }
+    // Chosen before?
+    for (const auto& ink: customInks()) {
+        if ((ink.slot == slot && ink.chosen == chosen && ink.theme == theme.id) ||
+            (!theme.enabled && ink.document == chosen)) {
+            return {ink.document, false};
+        }
+    }
+
+    uint32_t document = rgbOf(carryInk(chosen, slot, theme, PdfThemeRegistry::findById(ORIGINAL_WHITE)));
+    // A color of its own for the document. The difference cannot be seen.
+    for (uint32_t i = 1; isTaken(document) && i < 0xFF; ++i) {
+        const uint32_t blue = document & 0xFFU;
+        document = (document & 0xFFFF00U) | (blue < 0x80 ? blue + 1 : blue - 1);
+        if (i % 16 == 0) {
+            document ^= 0x000100U;
+        }
+    }
+    return {opaque(document), true};
+}
+
 }  // namespace
 
 Color carryInk(Color chosen, InkSlot slot, const PdfThemeDefinition& from, const PdfThemeDefinition& to) {
@@ -195,35 +228,19 @@ void loadCustomInks(Settings* settings, const InkSlotColors& slots) {
     }
 }
 
+Color findDocumentInk(InkSlot slot, Color chosen, const PdfThemeDefinition& theme) {
+    chosen.alpha = 0xff;
+    return lookUpDocumentInk(slot, chosen, theme).color;
+}
+
 Color addCustomInk(Settings* settings, InkSlot slot, Color chosen, const PdfThemeDefinition& theme) {
     chosen.alpha = 0xff;
-    // One of the original inks?
-    for (size_t i = 0; i < INK_SLOT_COUNT; ++i) {
-        const auto other = static_cast<InkSlot>(i);
-        if (chosen == inkOf(theme, other) || (!theme.enabled && findInkSlot(chosen) == other && other != INK_BLACK)) {
-            return theme.enabled ? DEFAULT_INK_SLOT_COLORS[i] : chosen;
-        }
+    const DocumentInk ink = lookUpDocumentInk(slot, chosen, theme);
+    if (ink.isNew) {
+        customInks().push_back({ink.color, slot, chosen, theme.id});
+        save(settings, customInks().back());
     }
-    // Chosen before?
-    for (const auto& ink: customInks()) {
-        if ((ink.slot == slot && ink.chosen == chosen && ink.theme == theme.id) ||
-            (!theme.enabled && ink.document == chosen)) {
-            return ink.document;
-        }
-    }
-
-    uint32_t document = rgbOf(carryInk(chosen, slot, theme, PdfThemeRegistry::findById(ORIGINAL_WHITE)));
-    // A color of its own for the document. The difference cannot be seen.
-    for (uint32_t i = 1; isTaken(document) && i < 0xFF; ++i) {
-        const uint32_t blue = document & 0xFFU;
-        document = (document & 0xFFFF00U) | (blue < 0x80 ? blue + 1 : blue - 1);
-        if (i % 16 == 0) {
-            document ^= 0x000100U;
-        }
-    }
-    customInks().push_back({opaque(document), slot, chosen, theme.id});
-    save(settings, customInks().back());
-    return opaque(document);
+    return ink.color;
 }
 
 CustomInkLooks getCustomInkLooks(const PdfThemeDefinition& theme, bool lightMarker) {

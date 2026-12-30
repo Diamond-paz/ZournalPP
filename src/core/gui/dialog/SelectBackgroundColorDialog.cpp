@@ -1,119 +1,101 @@
 #include "SelectBackgroundColorDialog.h"
 
-#include <cstdint>    // for uint32_t
-#include <string>     // for allocator
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
-#include <glib.h>  // for g_free, g_strdup_printf
+#include "control/settings/Settings.h"          // for SElement, Settings
+#include "control/themes/PdfThemeRegistry.h"  // for PdfThemeRegistry
+#include "util/i18n.h"                        // for _
+#include "util/safe_casts.h"                  // for as_unsigned
 
-#include "control/Control.h"            // for Control
-#include "control/settings/Settings.h"  // for SElement, Settings
-#include "util/Color.h"
-#include "util/i18n.h"                  // for _
-#include "util/safe_casts.h"            // for as_unsigned
+namespace {
+constexpr size_t LAST_COLOR_COUNT = 9;
+constexpr const char* SETTINGS_ELEMENT = "lastUsedPageBgColor";
 
-static inline std::array<GdkRGBA, 9> background1 = {
-        Util::rgb_to_GdkRGBA(Colors::xopp_lightpink),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_bisque),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_lemonchifon),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_palegoldenrod),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_lavender),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_gainsboro03),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_antiquewhite),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_gainsboro),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_snow)   //
+const std::vector<Color> BACKGROUND_COLORS = {
+        Colors::xopp_lightpink,       //
+        Colors::xopp_bisque,          //
+        Colors::xopp_lemonchifon,     //
+        Colors::xopp_palegoldenrod,   //
+        Colors::xopp_lavender,        //
+        Colors::xopp_gainsboro03,     //
+        Colors::xopp_antiquewhite,    //
+        Colors::xopp_gainsboro,       //
+        Colors::xopp_snow             //
 };
 
-static inline std::array<GdkRGBA, 6> backgroundXournal = {
-        Util::rgb_to_GdkRGBA(Colors::white),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_paleturqoise),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_aquamarine),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_pink),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_lightsalmon),  //
-        Util::rgb_to_GdkRGBA(Colors::xopp_khaki)   //
+const std::vector<Color> XOURNAL_COLORS = {
+        Colors::white,             //
+        Colors::xopp_paleturqoise,  //
+        Colors::xopp_aquamarine,    //
+        Colors::xopp_pink,          //
+        Colors::xopp_lightsalmon,   //
+        Colors::xopp_khaki          //
 };
 
-SelectBackgroundColorDialog::SelectBackgroundColorDialog(Control* control, std::function<void(Color)> callback):
-        control(control), callback(callback) {
-    lastBackgroundColors.fill(Util::rgb_to_GdkRGBA(Colors::white));
-    Settings* settings = control->getSettings();
-    SElement& el = settings->getCustomElement("lastUsedPageBgColor");
+std::string settingName(size_t i) {
+    char name[16];
+    std::snprintf(name, sizeof(name), "color%02u", static_cast<unsigned>(i));
+    return name;
+}
 
+std::vector<Color> loadLastColors(Settings* settings) {
+    std::vector<Color> colors;
+    SElement& el = settings->getCustomElement(SETTINGS_ELEMENT);
     int count = 0;
     el.getInt("count", count);
-
-    auto index = 0ULL;
-
-    for (int i = 0; i < count && index < LAST_BACKGROUND_COLOR_COUNT; i++) {
-        int iColor{};
-        char* settingName = g_strdup_printf("color%02i", i);
-        bool read = el.getInt(settingName, iColor);
-        g_free(settingName);
-
-        if (!read) {
-            continue;
+    for (int i = 0; i < count && colors.size() < LAST_COLOR_COUNT; i++) {
+        if (int value{}; el.getInt(settingName(static_cast<size_t>(i)), value)) {
+            Color c(as_unsigned(value));
+            c.alpha = 0xff;
+            colors.push_back(c);
         }
-
-        lastBackgroundColors[index] = Util::rgb_to_GdkRGBA(Color(as_unsigned(iColor)));
-
-        ++index;
     }
-
-
-    window.reset(GTK_WINDOW(gtk_color_chooser_dialog_new(_("Select background color"), nullptr)));
-    GtkColorChooser* chooser = GTK_COLOR_CHOOSER(window.get());
-    gtk_color_chooser_set_use_alpha(chooser, false);
-
-    gtk_color_chooser_add_palette(chooser, GTK_ORIENTATION_HORIZONTAL, 9, background1.size(), background1.data());
-
-    gtk_color_chooser_add_palette(chooser, GTK_ORIENTATION_HORIZONTAL, 9, backgroundXournal.size(),
-                                  backgroundXournal.data());
-
-    // Last used colors (only by background, the general last used are shared with the
-    // pen and highlighter etc.)
-    gtk_color_chooser_add_palette(chooser, GTK_ORIENTATION_HORIZONTAL, 9, static_cast<int>(lastBackgroundColors.size()),
-                                  lastBackgroundColors.data());
-
-    g_signal_connect(window.get(), "response",
-                     G_CALLBACK(+[](GtkColorChooser*, int response, SelectBackgroundColorDialog* self) {
-                         if (response == GTK_RESPONSE_DELETE_EVENT) {
-                             // Ignore DELETE_EVENT, as this is caught by the PopupWindowWrapper
-                             return;
-                         }
-                         if (response == GTK_RESPONSE_OK) {
-                             GdkRGBA color;
-                             gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(self->window.get()), &color);
-                             self->storeLastUsedValuesInSettings(color);
-                             self->callback(Util::GdkRGBA_to_argb(color));
-                         }
-                         gtk_window_close(self->window.get());
-                     }),
-                     this);
+    colors.resize(LAST_COLOR_COUNT, Colors::white);
+    return colors;
 }
 
-void SelectBackgroundColorDialog::storeLastUsedValuesInSettings(GdkRGBA color) {
-    for (auto& lastBackgroundColor: lastBackgroundColors) {
-        if (gdk_rgba_equal(&lastBackgroundColor, &color)) {
-            // The new color is already in the list, do not save
-            return;
-        }
+void storeLastColor(Settings* settings, Color color) {
+    auto colors = loadLastColors(settings);
+    if (std::find(colors.begin(), colors.end(), color) != colors.end()) {
+        return;  // It is in the list already
     }
-
-    Settings* settings = control->getSettings();
-    SElement& el = settings->getCustomElement("lastUsedPageBgColor");
-
-    // Move all colors one step back
-    for (size_t i = LAST_BACKGROUND_COLOR_COUNT - 1; i > 0; i--) {
-        lastBackgroundColors[i] = lastBackgroundColors[i - 1];
+    colors.insert(colors.begin(), color);
+    colors.resize(LAST_COLOR_COUNT);
+    SElement& el = settings->getCustomElement(SETTINGS_ELEMENT);
+    el.setInt("count", static_cast<int>(LAST_COLOR_COUNT));
+    for (size_t i = 0; i < colors.size(); i++) {
+        el.setIntHex(settingName(i), static_cast<int>(uint32_t(colors[i])));
     }
-
-    lastBackgroundColors[0] = color;
-
-    el.setInt("count", LAST_BACKGROUND_COLOR_COUNT);
-    for (size_t i = 0; i < LAST_BACKGROUND_COLOR_COUNT; i++) {
-        char* settingName = g_strdup_printf("color%02zu", i);
-        el.setIntHex(settingName, int(uint32_t(Util::GdkRGBA_to_argb(lastBackgroundColors[i]))));
-        g_free(settingName);
-    }
-
     settings->customSettingsChanged();
 }
+
+zournal::ColorPickerDialog::Options getOptions(Settings* settings, Color current) {
+    const auto theme = zournal::themes::PdfThemeRegistry::getActiveScreenTheme();
+    zournal::ColorPickerDialog::Options options{.title = _("Select background color"), .color = current};
+    if (theme.enabled) {
+        // The document has one color, and the theme shows another one
+        options.look = [theme](Color c) {
+            const auto shown = theme.recolor.convertColor({c.red, c.green, c.blue});
+            return zournal::ColorPickerDialog::Look{c, Color(shown.red, shown.green, shown.blue), std::nullopt};
+        };
+    }
+    options.swatches = {BACKGROUND_COLORS, XOURNAL_COLORS, loadLastColors(settings)};
+    return options;
+}
+}  // namespace
+
+SelectBackgroundColorDialog::SelectBackgroundColorDialog(Settings* settings, Color current,
+                                                         std::function<void(Color)> callback):
+        ColorPickerDialog(getOptions(settings, current),
+                          [settings, callback = std::move(callback)](Response response, Color color) {
+                              if (response == SELECT) {
+                                  storeLastColor(settings, color);
+                                  callback(color);
+                              }
+                          }) {}

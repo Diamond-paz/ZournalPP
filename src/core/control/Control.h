@@ -28,6 +28,7 @@
 #include "control/themes/PdfThemeRegistry.h"        // for PdfThemeRegistry
 #include "control/tools/EditSelection.h"            // for OrderChange
 #include "enums/Action.enum.h"                      // for Action
+#include "gui/dialog/ColorPickerDialog.h"           // for ColorPickerDialog
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for ColorPalette
 #include "model/DocumentHandler.h"                  // for DocumentHandler
 #include "model/DocumentListener.h"                 // for DocumentListener
@@ -670,7 +671,7 @@ private:
     unsigned int themeChoiceCount = 0;
     zournal::themes::InkSlotColors inkSlotColors = zournal::themes::DEFAULT_INK_SLOT_COLORS;
     /// Let the user choose a color, or go back to the default one
-    void showColorDialog(const std::string& title, Color current, std::function<void(Color)> choose,
+    void showColorDialog(zournal::ColorPickerDialog::Options options, std::function<void(Color)> choose,
                          std::function<void()> restore, std::function<void()> closed = {});
     void themeColorsChanged(const std::string& themeId);
 

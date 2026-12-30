@@ -202,19 +202,19 @@ LRESULT CALLBACK eyedropperWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     }
 }
 
-bool pickColorFromAnyMonitor(GdkRGBA& outRgba) {
+std::optional<Color> pickColorFromAnyMonitor() {
     EyedropperState st{};
     st.vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
     st.vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
     st.vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
     st.vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if (st.vw <= 0 || st.vh <= 0) {
-        return false;
+        return std::nullopt;
     }
 
     HDC screenDC = GetDC(nullptr);
     if (!screenDC) {
-        return false;
+        return std::nullopt;
     }
 
     st.memDC = CreateCompatibleDC(screenDC);
@@ -231,7 +231,7 @@ bool pickColorFromAnyMonitor(GdkRGBA& outRgba) {
     if (!st.dibBmp || !bits) {
         DeleteDC(st.memDC);
         ReleaseDC(nullptr, screenDC);
-        return false;
+        return std::nullopt;
     }
     st.pixels = static_cast<uint32_t*>(bits);
     st.oldBmp = static_cast<HBITMAP>(SelectObject(st.memDC, st.dibBmp));
@@ -279,84 +279,24 @@ bool pickColorFromAnyMonitor(GdkRGBA& outRgba) {
     DeleteDC(st.memDC);
 
     if (st.picked) {
-        outRgba.red = static_cast<double>(st.pickedR) / 255.0;
-        outRgba.green = static_cast<double>(st.pickedG) / 255.0;
-        outRgba.blue = static_cast<double>(st.pickedB) / 255.0;
-        outRgba.alpha = 1.0;
-        return true;
+        return Color(st.pickedR, st.pickedG, st.pickedB);
     }
-    return false;
-}
-
-void attachEyedropperToDialog(GtkWidget* dialog) {
-    if (!dialog || !GTK_IS_COLOR_CHOOSER_DIALOG(dialog)) {
-        return;
-    }
-    if (g_object_get_data(G_OBJECT(dialog), "zournal-eyedropper-attached") != nullptr) {
-        return;
-    }
-    g_object_set_data(G_OBJECT(dialog), "zournal-eyedropper-attached", GINT_TO_POINTER(1));
-
-    GtkWidget* btn = gtk_button_new_with_label("Eyedropper");
-    gtk_widget_set_tooltip_text(btn, "Pick a color from anywhere on any monitor (Esc or Right-Click cancels)");
-    GtkWidget* icon = gtk_image_new_from_icon_name("color-select-symbolic", GTK_ICON_SIZE_BUTTON);
-    if (icon) {
-        gtk_button_set_image(GTK_BUTTON(btn), icon);
-        gtk_button_set_always_show_image(GTK_BUTTON(btn), TRUE);
-    }
-
-    g_signal_connect(
-            btn, "clicked",
-            G_CALLBACK(+[](GtkButton*, gpointer data) {
-                GtkWidget* dlg = GTK_WIDGET(data);
-                if (!dlg || !GTK_IS_COLOR_CHOOSER(dlg)) {
-                    return;
-                }
-                GdkRGBA picked{};
-                if (pickColorFromAnyMonitor(picked)) {
-                    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(dlg), &picked);
-                    // Switch GtkColorChooserDialog into editor view so the exact picked #HEX is visible immediately
-                    g_object_set(G_OBJECT(dlg), "show-editor", TRUE, nullptr);
-                }
-            }),
-            dialog);
-
-    gtk_dialog_add_action_widget(GTK_DIALOG(dialog), btn, GTK_RESPONSE_NONE);
-    gtk_widget_show_all(btn);
-}
-
-gboolean colorDialogRealizeHook(GSignalInvocationHint*, guint, const GValue* paramValues, gpointer) {
-    if (!paramValues) {
-        return TRUE;
-    }
-    GObject* obj = static_cast<GObject*>(g_value_get_object(&paramValues[0]));
-    if (obj && GTK_IS_COLOR_CHOOSER_DIALOG(obj)) {
-        attachEyedropperToDialog(GTK_WIDGET(obj));
-    }
-    return TRUE;
+    return std::nullopt;
 }
 
 }  // namespace
 
-void installGlobalScreenEyedropperHook() {
-    static std::atomic<bool> installed{false};
-    if (installed.exchange(true)) {
-        return;
-    }
-    gpointer cls = g_type_class_ref(GTK_TYPE_COLOR_CHOOSER_DIALOG);
-    const guint realizeId = g_signal_lookup("realize", GTK_TYPE_WIDGET);
-    if (realizeId != 0) {
-        g_signal_add_emission_hook(realizeId, 0, colorDialogRealizeHook, nullptr, nullptr);
-    }
-    g_type_class_unref(cls);
-}
+bool hasScreenEyedropper() { return true; }
+
+std::optional<Color> pickColorFromScreen() { return pickColorFromAnyMonitor(); }
 
 }  // namespace zournal::win32
 
 #else
 
 namespace zournal::win32 {
-void installGlobalScreenEyedropperHook() {}
+bool hasScreenEyedropper() { return false; }
+std::optional<Color> pickColorFromScreen() { return std::nullopt; }
 }  // namespace zournal::win32
 
 #endif

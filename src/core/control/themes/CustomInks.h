@@ -51,6 +51,8 @@ void loadCustomInks(Settings* settings, const InkSlotColors& slots);
  * @return The color for the document. It may be one of the original colors, if that is what the theme shows as chosen.
  */
 Color addCustomInk(Settings* settings, InkSlot slot, Color chosen, const PdfThemeDefinition& theme);
+/// The color that addCustomInk() would return, for example for a preview. Nothing is stored.
+Color findDocumentInk(InkSlot slot, Color chosen, const PdfThemeDefinition& theme);
 /// @param lightMarker The yellow of the theme is too dark to mark text with, so the highlighter needs a lighter one
 CustomInkLooks getCustomInkLooks(const PdfThemeDefinition& theme, bool lightMarker);
 
