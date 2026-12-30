@@ -61,7 +61,8 @@ Practice this 2-minute drill on the blank graph page (note: blank unsaved notebo
    - The highlighter shows a box as high as its line. For a round cursor, open the menu of the highlighter in the toolbar or **Tools → Highlighter Options**.
    - Hold **`Shift`** while drawing with the pen or highlighter → a straight line.
    - Draw a shape with **Draw Shape** (rectangle, circle, arrow, line, spline) — once finished, Zournal++ automatically reverts to your previous tool! Pressing **`P`** from Draw Shape also returns immediately to freehand Pen.
-   - Open any color picker dialog and click **Eyedropper** to sample a color from **any monitor on your desktop**.
+   - Click the active ink color again to change it: drag in the area for saturation and value, use the hue slider, or type **H / S / V** or a **hex** value. The preview shows the color in the document and in the theme. **Restore Default** brings back the original one.
+   - The same dialog opens for every other color. Click **Eyedropper** in it to sample a color from **any monitor on your desktop**.
 4. **Practice the Floating Toolbox:** Tap your configured floating-toolbox trigger or switch tools from the top bar — notice how the popup stays open cleanly on Windows without vanishing on cursor entry.
 
 ---

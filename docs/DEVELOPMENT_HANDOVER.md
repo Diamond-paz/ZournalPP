@@ -31,6 +31,7 @@ Zournal++ is a fork of Xournal++ 1.3.8: C++20, GTK 3, Cairo, Poppler and QPDF, b
 | Saving `.xopp`, exporting `_annotated.pdf`, conflicts | `control/AnnotatedPdfSync.*`, `control/jobs/SaveJob.*`, `control/xojfile/SaveHandler.*` |
 | Alt+Click from the PDF to the `.tex` source, Alt+Enter from the source to the PDF | `control/SyncTexClient.*`, `control/EditorLauncher.*` |
 | Themes, their colours, the four ink colours and the user's own | `control/themes/PdfThemeRegistry.*`, `control/themes/InkSlots.*`, `control/themes/CustomInks.*`, `gui/toolbarMenubar/ThemeSwitcherItem.*`, `ColorToolItem.*` |
+| The dialog for every colour | `gui/dialog/ColorPickerDialog.*`, `src/util/HsvColor.cpp`, `gui/Win32ScreenEyedropper.*` |
 | Tools and the list of their sizes | `control/Tool.*` (`Tool::getSizes()`), `control/ToolHandler.*` |
 | Selection tools | `control/tools/Selector.*`, `view/overlays/SelectorView.*` |
 | Stylus buttons: actions, timings, profiles | `control/StylusHotkeyManager.*`, `gui/dialog/StylusHotkeysTab.*` |
@@ -231,6 +232,40 @@ Where the start time went (without a file, in ms):
 
 `launch-zournal.ps1` adds about 170 ms for PowerShell itself. The Start Menu shortcut starts the program directly. The dark title bar and the font cache cost almost nothing.
 
+### Sixth batch: one dialog for every colour
+
+| Commit | What it does |
+| :--- | :--- |
+| `e35b3fd` | Every colour is chosen by hue, saturation and value in the same dialog, with a preview that shows the colour in the document and in the theme. |
+
+**The packaging script** once worked on a wrong folder, because the quotes around a path with spaces were lost. It now refuses anything that is not a build folder.
+
+**The dialog.** `ColorPickerDialog` replaces the colour dialog of GTK. That one shows a palette first, hides hue, saturation and value behind another view, and cannot show two colours at once.
+
+| Part | Details |
+| :--- | :--- |
+| Area | Saturation to the right, value upwards. Mouse, pen, or arrow keys (1 %, with Shift 10 %) |
+| Slider next to it | Hue. Red is at both ends |
+| Numbers | Hue 0–360°, saturation and value 0–100 %, opacity only where a colour can be transparent |
+| Hex | `RRGGBB` or `RGB`, with or without `#`. **Select** is off while the text is not a colour |
+| Preview | Left the colour as it was, right the new one, both on the page of the theme. If the circle has two parts, the upper left one is the colour in the document and the lower right one what the theme shows, as in the toolbar |
+| Row of colours | The inks of the theme, the palette, or the page colours used last |
+| Buttons | **Eyedropper** for all screens, **Restore Default** where there is a default, **Cancel**, **Select** |
+
+- Black and gray have no hue of their own. `HsvColor::from()` keeps the last one, so that dragging through black does not lose it.
+- A colour that was not changed is returned exactly, although the numbers are rounded.
+- The dialog is a window of its own and has the keyboard. The keys of the main window, such as `B`, `C`, `X`, `Z` and `S`, do nothing meanwhile. `Esc` closes the dialog and not the full screen.
+
+| Opened from | Code |
+| :--- | :--- |
+| Four ink slots, by a click on the active one or a right click | `Control::showInkSlotDialog()` |
+| Eight colours of each theme except Original White | `Control::showThemeColorDialog()` |
+| Colour of the active tool: pen, highlighter, shapes, text | `Control::showColorChooserDialog()` |
+| Background of a page | `SelectBackgroundColorDialog`, which adds the colours used last |
+| All colour buttons of the preferences and of the page template | `useColorPickerForColorButtons()` replaces what a click on any `GtkColorButton` does. New buttons get the dialog without further code |
+
+**What happens to the strokes.** Nothing has changed there. A slot stores a colour for the document, which each theme replaces by a fitting one (`CustomInks`). `findDocumentInk()` tells the preview which colour the document would get. Strokes that exist keep the colour they were drawn with and still follow the themes. Changing a theme colour changes old and new strokes at once.
+
 ### Changed behaviour the user may notice
 
 - A right click on a title bar within 1.5 s after using the pen does nothing. The mouse works as before.
@@ -248,6 +283,7 @@ Where the start time went (without a file, in ms):
 - The mouse pointer comes along when the pen comes to the page, and stays there. The dial zooms around it.
 - A Button 2 that is pressed before the pen comes near also clicks once in the program below the mouse.
 - The highlighter has three sizes instead of five, and `B` goes through these three.
+- The dialog for colours has no own colours to collect any more. The row below the area shows the inks of the theme, the palette or the page colours used last.
 
 Many older ways are settings and need no change of the code: the round cursor of the highlighter, the square cursor of the eraser, the pressure mode **Simple**, the layout of the toolbars and the actions of the stylus buttons.
 
@@ -353,7 +389,7 @@ $env:MSYSTEM = 'UCRT64'; $env:CHERE_INVOKING = '1'
 ```
 
 - `cmake build` is needed when source files were added or removed, because the file list is collected with a wildcard. It also updates the commit in the version number.
-- **`package-portable.sh` deletes its target folder first.** The target is always `<build folder>/dist`. Do not change the target through a command line with quoted paths that contain spaces: PowerShell can drop the quotes, and the script then works on a different folder.
+- **`package-portable.sh` deletes its target folder first.** The target is always `<build folder>/dist`. A path with spaces can lose its quotes on the way through PowerShell and then names a different folder. The script therefore stops without touching anything if it gets more than one argument or if the folder is not one in which Zournal++ was built.
 - The version can end in `-dirty` although nothing was changed, because the Git of MSYS2 and Git for Windows treat line endings differently.
 - After an update, close and reopen Zournal++. A running instance keeps using the old program, and opening a file only hands it over to that instance.
 
@@ -371,7 +407,9 @@ Set the environment variable `ZOURNAL_PEN_TRACE` to the name of a file before st
 
 ### Tests
 
-The automatic tests for these changes are **not in the repository**. Adding them was proposed, but not decided. The owner has a copy (`claude-native-tests`), with a README. They link the built libraries, start the real program on a hidden Windows desktop with a profile of its own, and send events to it. Four sections use real input of a pen and a mouse instead, on a desktop of their own that is shown meanwhile. Last results:
+The unit tests of Xournal++ are in `test/unit_tests`. They need GoogleTest and `cmake -DENABLE_GTEST=ON`. `HsvColorTest.cpp` and `CustomInksTest.cpp` belong to the colour dialog.
+
+The tests of the whole program were temporary and are not in the repository. They linked the built libraries, started the real program on a hidden Windows desktop with a profile of its own, and sent events to it. Four sections used real input of a pen and a mouse instead. Last results:
 
 | Test | Subject | Result |
 | :--- | :--- | ---: |
@@ -383,10 +421,10 @@ The automatic tests for these changes are **not in the repository**. Adding them
 | `b2` | Button 2, 59 checks; system menu, 6 checks | 65 of 65 |
 | `pen` | Tablets, curve, settings, replay of the owner's handwriting | 35 of 35 |
 | `au` | Sound is initialised when it is first used | 7 of 7 |
-| `ni` | Third, fourth and fifth batch, 34 sections, see below | 760 of 760 |
-| `real` | Real input of a pen and a mouse: places 8, the mouse comes to the pen 18, Button 2 30, short press 3 | 59 of 59 |
+| `ni` | Third to sixth batch, 36 sections, see below | 825 of 825 |
+| `real` | Real input of a pen and a mouse: places 8, the mouse comes to the pen 18, Button 2 30, short press 3. Last run with the fifth batch, which has the same input code | 59 of 59 |
 
-Sections of `ni`: start theme 2, paper 4, dark editor 4, ink colours 26, own ink colours 18, colours in a selection 8, pen cursor 4, highlighter box 15, brush sizes 17, toolbar layouts 1, eraser 16, theme colours 20, Select Region 17, buttons 67, Button 2 26, contact 41, light contact with a held button 34, keys 21, Shift lines 12, cursor with Shift 1, Esc 18, pages sidebar 140, Alt+Click 15, scrollbars 21, pressure curve 37, Bézier curve 72, Alt+Enter 20, watching files 17, revisions of a file 3, comparing paths 9, reading numbers 2, coming to the front 7, pages rendered in advance 17, dial 28. Start them with `ni-all.sh`. The section for the dial measures time and needs a computer that is not busy.
+Sections of `ni`: start theme 2, paper 4, dark editor 4, ink colours 27, own ink colours 18, colour dialog 60, colours in a selection 8, pen cursor 4, highlighter box 15, brush sizes 17, toolbar layouts 1, eraser 16, theme colours 24, Select Region 17, buttons 67, Button 2 26, contact 41, light contact with a held button 34, keys 21, Shift lines 12, cursor with Shift 1, Esc 18, pages sidebar 140, Alt+Click 15, scrollbars 21, pressure curve 37, Bézier curve 72, Alt+Enter 20, watching files 17, revisions of a file 3, comparing paths 9, reading numbers 2, coming to the front 7, pages rendered in advance 17, dial 28.
 
 ## 6. Open points
 
@@ -433,7 +471,7 @@ Found and measured, but not changed, because the gain is small or the risk is la
 - Held buttons could optionally also work while the pen hovers, for those who cannot press harder. This was not built, because the eraser would then also erase without contact.
 - The brush size mode of the dial sends `]` and `[`. Zournal++ could use them for the brush size.
 - If tilted strokes of the Dial are still missing, the limit is in the pen. Check whether the Huion driver has a newer version or a setting for the pressure at which contact begins.
-- Decide whether the native tests should become part of the repository.
+- Tests of the whole program, as described in [section 5](#5-build-package-test), as a part of the repository.
 - See [TODO.md](../TODO.md) for the features that are planned.
 
 ## 7. Branches and merging
