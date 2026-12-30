@@ -213,10 +213,6 @@ public:
     void setEyeglassMode(bool active, bool restorePrev = true);
     void notifySpacePanOrZoomUsed();
     XojPageView* getPageForKeys() const;
-    void rememberNonEraserTool(ToolType tool);
-    ToolType getLastNonEraserTool() const;
-    void rememberNonSelectTool(ToolType tool);
-    ToolType getLastNonSelectTool() const;
     void onExternalToolSelected(ToolType tool);
     void resetTransientToolStates();
 
@@ -282,8 +278,6 @@ private:
     bool sKeyHeld = false;
     gint64 button1DownTimeUs = 0;
     bool button1Zoomed = false;
-    ToolType lastNonEraserTool = TOOL_PEN;
-    ToolType lastNonSelectTool = TOOL_PEN;
     bool spaceBtnZoomActive = false;
     bool zKeyHeld = false;
     bool eyeglassModeActive = false;

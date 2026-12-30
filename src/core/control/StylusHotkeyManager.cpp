@@ -691,7 +691,6 @@ void StylusHotkeyManager::recordDeviceActivity(const std::string& deviceName, Gd
 
 void StylusHotkeyManager::recordRawEvent(uint32_t rawButton, const std::string& classification,
                                          const std::string& mods) {
-    liveState_.lastRawButton = rawButton;
     liveState_.lastEvent = "Button " + std::to_string(rawButton) + " (" + classification + ")" +
                            (mods.empty() ? "" : (" [" + mods + "]"));
     emitLive();

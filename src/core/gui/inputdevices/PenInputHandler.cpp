@@ -41,13 +41,6 @@
 #include "PositionInputData.h"     // for PositionInputData
 #include "config-debug.h"          // for DEBUG_INPUT
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
-
 #define WIDGET_SCROLL_BORDER 25
 
 PenInputHandler::PenInputHandler(InputContext* inputContext): AbstractInputHandler(inputContext) {}
@@ -62,59 +55,6 @@ void PenInputHandler::updateLastEvent(InputEvent const& event) {
     if (getPageAtCurrentPosition(event)) {
         this->lastHitEvent = event;
     }
-}
-
-bool PenInputHandler::wrapCursorAtMonitorEdgeWin32(double& refX, double& refY, double curX, double curY,
-                                                   bool wrapHorizontal, bool wrapVertical) {
-#ifdef _WIN32
-    POINT pt{static_cast<LONG>(std::lround(curX)), static_cast<LONG>(std::lround(curY))};
-    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi{};
-    mi.cbSize = sizeof(mi);
-    if (!mon || !GetMonitorInfoW(mon, &mi)) {
-        return false;
-    }
-    const RECT r = mi.rcMonitor;
-    constexpr LONG kEdge = 2;
-    constexpr LONG kInset = 6;
-    LONG newX = pt.x;
-    LONG newY = pt.y;
-    bool wrapped = false;
-
-    if (wrapHorizontal && (r.right - r.left) > 32) {
-        if (pt.x <= r.left + kEdge) {
-            newX = r.right - kInset;
-            wrapped = true;
-        } else if (pt.x >= r.right - 1 - kEdge) {
-            newX = r.left + kInset;
-            wrapped = true;
-        }
-    }
-    if (wrapVertical && (r.bottom - r.top) > 32) {
-        if (pt.y <= r.top + kEdge) {
-            newY = r.bottom - kInset;
-            wrapped = true;
-        } else if (pt.y >= r.bottom - 1 - kEdge) {
-            newY = r.top + kInset;
-            wrapped = true;
-        }
-    }
-
-    if (wrapped) {
-        SetCursorPos(newX, newY);
-        refX += static_cast<double>(newX - pt.x);
-        refY += static_cast<double>(newY - pt.y);
-        return true;
-    }
-#else
-    (void)refX;
-    (void)refY;
-    (void)curX;
-    (void)curY;
-    (void)wrapHorizontal;
-    (void)wrapVertical;
-#endif
-    return false;
 }
 
 void PenInputHandler::ensureScrollTick() {

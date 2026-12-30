@@ -135,28 +135,9 @@ std::string AnnotatedPdfSync::canonicalizePathKey(const fs::path& p) {
 }
 
 std::optional<FileRevision> AnnotatedPdfSync::computeFileRevision(const fs::path& p) {
-    if (p.empty()) {
-        return std::nullopt;
-    }
-    std::error_code ec;
-    if (!fs::exists(p, ec) || ec) {
-        return std::nullopt;
-    }
-    auto mt = fs::last_write_time(p, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    uintmax_t sz = 0;
-    const uint64_t hash = hashFile(p, sz);
-    if (sz == 0) {
-        return std::nullopt;
-    }
     FileRevision rev;
-    rev.mtime = mt;
-    rev.size = sz;
-    rev.hash = hash;
-    rev.valid = true;
-    return rev;
+    rev.hash = hashFile(p, rev.size);
+    return rev.size != 0 ? std::optional(rev) : std::nullopt;
 }
 
 ResolvedOpenTarget AnnotatedPdfSync::resolveOpenTarget(const fs::path& inputPath) {
@@ -197,11 +178,9 @@ ResolvedOpenTarget AnnotatedPdfSync::resolveOpenTarget(const fs::path& inputPath
                 if (xoppIsCurrent) {
                     res.loadPath = siblingXopp;
                     res.xoppTarget = siblingXopp;
-                    res.isStandaloneAnnotatedPdf = false;
                 } else {
                     res.loadPath = absPath;
                     res.xoppTarget = fs::path{};
-                    res.isStandaloneAnnotatedPdf = true;
                 }
                 return res;
             }
@@ -209,7 +188,6 @@ ResolvedOpenTarget AnnotatedPdfSync::resolveOpenTarget(const fs::path& inputPath
             res.canonicalKey = canonicalizePathKey(absPath);
             res.loadPath = absPath;
             res.isPdfBacked = true;
-            res.isStandaloneAnnotatedPdf = true;
             res.xoppTarget = dir / fs::path(xoj::util::utf8(stem + ".xopp"));
             res.annotatedPdfTarget = absPath;
             return res;
@@ -292,16 +270,6 @@ void AnnotatedPdfSync::emitEvent(SyncEvent event, const fs::path& p) const {
     }
 }
 
-void AnnotatedPdfSync::recordRevision(const fs::path& p, const FileRevision& rev) {
-    if (p.empty() || !rev.valid) {
-        return;
-    }
-    const std::string key = canonicalizePathKey(p);
-    std::lock_guard<std::mutex> lock(revMutex_);
-    knownRevisions_[key] = rev;
-    selfWrittenTimes_[key] = rev.mtime;
-}
-
 std::optional<FileRevision> AnnotatedPdfSync::getKnownRevision(const fs::path& p) const {
     if (p.empty()) {
         return std::nullopt;
@@ -309,7 +277,7 @@ std::optional<FileRevision> AnnotatedPdfSync::getKnownRevision(const fs::path& p
     const std::string key = canonicalizePathKey(p);
     std::lock_guard<std::mutex> lock(revMutex_);
     auto it = knownRevisions_.find(key);
-    if (it == knownRevisions_.end() || !it->second.valid) {
+    if (it == knownRevisions_.end()) {
         return std::nullopt;
     }
     return it->second;
@@ -322,9 +290,7 @@ void AnnotatedPdfSync::recordBaseline(const fs::path& p, const std::optional<Fil
     const std::string key = canonicalizePathKey(p);
     std::lock_guard<std::mutex> lock(revMutex_);
     if (rev) {
-        auto& known = knownRevisions_[key];
-        known = *rev;
-        known.seq = writeSeq_.load(std::memory_order_relaxed);
+        knownRevisions_[key] = *rev;
     } else {
         knownRevisions_.erase(key);
     }
@@ -346,8 +312,7 @@ AnnotatedPdfSync::DiskCheck AnnotatedPdfSync::checkDisk(const fs::path& p) const
         // An empty file has nothing to lose
         return fs::file_size(p, ec) == 0 && !ec ? DiskCheck::OK : DiskCheck::UNREADABLE;
     }
-    const auto known = getKnownRevision(p);
-    return known && known->size == disk->size && known->hash == disk->hash ? DiskCheck::OK : DiskCheck::CHANGED;
+    return disk == getKnownRevision(p) ? DiskCheck::OK : DiskCheck::CHANGED;
 }
 
 void AnnotatedPdfSync::beginWrite(const fs::path& p) {
@@ -421,26 +386,8 @@ void AnnotatedPdfSync::discardUnsaved(const fs::path& xoppTarget) {
 }
 
 bool AnnotatedPdfSync::matchesSelfWrittenRevision(const fs::path& p) const {
-    if (p.empty()) {
-        return false;
-    }
-    const std::string key = canonicalizePathKey(p);
-    std::optional<FileRevision> known;
-    {
-        std::lock_guard<std::mutex> lock(revMutex_);
-        auto it = knownRevisions_.find(key);
-        if (it != knownRevisions_.end() && it->second.valid) {
-            known = it->second;
-        }
-    }
-    if (!known) {
-        return false;
-    }
-    auto cur = computeFileRevision(p);
-    if (!cur) {
-        return false;
-    }
-    return cur->size == known->size && cur->hash == known->hash;
+    const auto known = getKnownRevision(p);
+    return known && computeFileRevision(p) == known;
 }
 
 void AnnotatedPdfSync::scheduleSync(const Document* liveDoc, const fs::path& xoppTarget,
@@ -529,41 +476,6 @@ bool AnnotatedPdfSync::flush() {
     waitForXopp(lock, {});
     doneCv_.wait(lock, [this]() { return !exporting_ && pendingPdf_.empty(); });
     return pendingXopp_.empty();
-}
-
-bool AnnotatedPdfSync::isSelfWrittenTime(const fs::path& p, fs::file_time_type observedTime) const {
-    if (p.empty()) {
-        return false;
-    }
-    const std::string key = canonicalizePathKey(p);
-    std::optional<FileRevision> known;
-    bool hasTime = false;
-    fs::file_time_type writtenTime{};
-    {
-        std::lock_guard<std::mutex> lock(revMutex_);
-        auto it = knownRevisions_.find(key);
-        if (it != knownRevisions_.end() && it->second.valid) {
-            known = it->second;
-        }
-        auto tit = selfWrittenTimes_.find(key);
-        if (tit != selfWrittenTimes_.end()) {
-            hasTime = true;
-            writtenTime = tit->second;
-        }
-    }
-    // Content hash match suppresses self-save prompts regardless of mtime bucket / async delay
-    if (known) {
-        auto cur = computeFileRevision(p);
-        if (cur && cur->size == known->size && cur->hash == known->hash) {
-            return true;
-        }
-        return false;
-    }
-    if (!hasTime) {
-        return false;
-    }
-    auto diff = observedTime >= writtenTime ? (observedTime - writtenTime) : (writtenTime - observedTime);
-    return diff <= std::chrono::milliseconds(150);
 }
 
 void AnnotatedPdfSync::xoppLoop() {
@@ -787,7 +699,7 @@ SaveState AnnotatedPdfSync::writePrepared(SaveHandler& saver, const fs::path& ta
             return fail(saver.getErrorMessage());
         }
         // Remember what we wrote ourselves. Reading the file again after replacing it could pick up another program's write.
-        auto written = computeFileRevision(tmp);
+        const auto written = computeFileRevision(tmp);
         if (!written) {
             return fail("The temporary file cannot be read");
         }
@@ -798,8 +710,7 @@ SaveState AnnotatedPdfSync::writePrepared(SaveHandler& saver, const fs::path& ta
             return fail("The file cannot be replaced. It may be open in another program.");
         }
         guard.replaced = true;
-        written->seq = writeSeq_.fetch_add(1, std::memory_order_acq_rel) + 1;
-        recordRevision(target, *written);
+        recordBaseline(target, written);
         return saver.moveAttachedImages(tmp, target) ? SaveState::SAVED :
                                                        fail("The background images cannot be replaced");
     } catch (const std::exception& e) {
@@ -884,9 +795,8 @@ bool AnnotatedPdfSync::writeAnnotatedPdf(const SyncRequest& req) {
         auto pdfe = XojPdfExportFactory::createExport(req.snapshotDoc.get(), nullptr);
         if (pdfe && pdfe->createPdf(tmpPdf, false)) {
             if (atomicReplaceFile(tmpPdf, req.annotatedPdfTarget)) {
-                if (auto finalRev = computeFileRevision(req.annotatedPdfTarget)) {
-                    finalRev->seq = req.seq;
-                    recordRevision(req.annotatedPdfTarget, *finalRev);
+                if (const auto written = computeFileRevision(req.annotatedPdfTarget)) {
+                    recordBaseline(req.annotatedPdfTarget, written);
                 }
                 return true;
             }

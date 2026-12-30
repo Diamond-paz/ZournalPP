@@ -787,32 +787,12 @@ void XournalView::notifySpacePanOrZoomUsed() {
     }
 }
 
-void XournalView::rememberNonEraserTool(ToolType tool) {
-    if (tool != TOOL_ERASER && tool != TOOL_NONE) {
-        this->lastNonEraserTool = tool;
-    }
-}
-
-ToolType XournalView::getLastNonEraserTool() const { return this->lastNonEraserTool; }
-
-void XournalView::rememberNonSelectTool(ToolType tool) {
-    if (!isSelectToolType(tool) && tool != TOOL_NONE) {
-        this->lastNonSelectTool = tool;
-    }
-}
-
-ToolType XournalView::getLastNonSelectTool() const { return this->lastNonSelectTool; }
-
 void XournalView::onExternalToolSelected(ToolType tool) {
     // Do NOT wipe out eyeglass mode when Spacebar temporarily switches to Hand!
     if (this->eyeglassModeActive && !this->spaceTempHandActive) {
         this->eyeglassModeActive = false;
         this->zKeyHeld = false;
         this->getCursor()->updateCursor();
-    }
-    if (!this->spaceTempHandActive) {
-        rememberNonEraserTool(tool);
-        rememberNonSelectTool(tool);
     }
 }
 

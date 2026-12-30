@@ -250,8 +250,6 @@ protected:
     void beginDragZoom(InputEvent const& event);
     void updateDragZoom(InputEvent const& event);
     void endDragZoom();
-    static bool wrapCursorAtMonitorEdgeWin32(double& refX, double& refY, double curX, double curY,
-                                             bool wrapHorizontal, bool wrapVertical);
 
     /**
      * Stores references to the provided event in lastEvent and lastHitEvent

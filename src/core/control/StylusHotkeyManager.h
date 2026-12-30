@@ -79,7 +79,6 @@ struct LiveStylusState {
     std::string inputSource = "unknown";
     std::string lastEvent = "Waiting for input...";
     std::string activeTool = "Hand";
-    uint32_t lastRawButton = 0;
 };
 
 struct StylusDownOutcome {

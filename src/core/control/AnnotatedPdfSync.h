@@ -41,17 +41,16 @@ struct ResolvedOpenTarget {
     std::string canonicalKey;
     fs::path loadPath;
     bool isPdfBacked = false;
-    bool isStandaloneAnnotatedPdf = false;
     fs::path xoppTarget;
     fs::path annotatedPdfTarget;
 };
 
+/// Tells versions of a file apart
 struct FileRevision {
-    fs::file_time_type mtime{};
     uintmax_t size = 0;
     uint64_t hash = 0;
-    uint64_t seq = 0;
-    bool valid = false;
+
+    bool operator==(const FileRevision&) const = default;
 };
 
 /// Whether the latest changes of a document are in its .xopp file
@@ -74,6 +73,7 @@ public:
 
     static ResolvedOpenTarget resolveOpenTarget(const fs::path& inputPath);
     static std::string canonicalizePathKey(const fs::path& p);
+    /// @return nothing if the file is missing, empty or unreadable
     static std::optional<FileRevision> computeFileRevision(const fs::path& p);
 
     /**
@@ -83,8 +83,8 @@ public:
     void setEventCallback(std::function<void(SyncEvent, const fs::path&)> cb);
 
     /**
-     * Record the revision of a file that was loaded (or nothing if there was no such file) as the known clean baseline.
-     * Compute the revision before loading, so that a write by another program during the load is noticed later.
+     * Record the revision of a file that was written or loaded (or nothing if there was no such file) as the known clean
+     * baseline. Compute the revision before loading, so that a write by another program during the load is noticed later.
      */
     void recordBaseline(const fs::path& p, const std::optional<FileRevision>& rev);
 
@@ -161,14 +161,6 @@ public:
     void flushXopp(const fs::path& xoppTarget);
     void flushAllXopp();
 
-    /**
-     * Returns true if the given path was just written by this AnnotatedPdfSync instance
-     * (prevents external-change watchers from re-reloading our own writes).
-     */
-    bool isSelfWrittenTime(const fs::path& p, fs::file_time_type observedTime) const;
-
-    uint64_t lastWriteSeq() const { return writeSeq_.load(std::memory_order_acquire); }
-
 private:
     struct SyncRequest {
         std::shared_ptr<Document> snapshotDoc;
@@ -203,7 +195,6 @@ private:
     void finishXopp(const std::string& key, const SyncRequest& req, SaveState result);
     SaveState writeXopp(const SyncRequest& req);
     bool writeAnnotatedPdf(const SyncRequest& req);
-    void recordRevision(const fs::path& p, const FileRevision& rev);
     std::optional<FileRevision> getKnownRevision(const fs::path& p) const;
     static bool atomicReplaceFile(const fs::path& tmpFile, const fs::path& dstFile);
 
@@ -225,7 +216,6 @@ private:
 
     mutable std::mutex revMutex_;
     std::unordered_map<std::string, FileRevision> knownRevisions_;
-    std::unordered_map<std::string, fs::file_time_type> selfWrittenTimes_;
     std::unordered_map<std::string, int> inFlightCounts_;
     std::function<void(SyncEvent, const fs::path&)> onEvent_;
 };
