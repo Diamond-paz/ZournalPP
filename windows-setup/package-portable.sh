@@ -2,10 +2,18 @@
 set -euo pipefail
 
 # Portable Windows packaging script for Zournal (no NSIS required).
-if [ -z "${1:-}" ]; then
-    build_dir="$(pwd)"
-else
-    build_dir="$(cd "$1"; pwd)"
+# Usage: package-portable.sh [<build folder>]
+# A path with spaces arrives in pieces if the caller loses the quotes. The first piece would be another folder, and
+# <build folder>/dist is deleted below, so do nothing unless this really is a build folder.
+if [ $# -gt 1 ]; then
+    echo "Expected one build folder, but got $#: $*" >&2
+    echo "Put a path that contains spaces in quotes, or go to the repository and use: package-portable.sh build" >&2
+    exit 1
+fi
+build_dir="$(cd "${1:-.}" && pwd)"
+if [ ! -f "$build_dir/CMakeCache.txt" ] || [ ! -f "$build_dir/xournalpp.exe" ]; then
+    echo "Not a folder in which Zournal++ was built: $build_dir" >&2
+    exit 1
 fi
 
 setup_dir="$build_dir/dist"
