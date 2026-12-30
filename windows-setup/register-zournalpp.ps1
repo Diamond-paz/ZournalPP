@@ -144,7 +144,7 @@ if (-not ('ZournalShortcutHelper.ShortcutCreator' -as [type])) {
     $StartMenuLnk,
     $ExePath,
     $DistBin,
-    'Zournal++ — Fast Portable PDF & Ink Notebook',
+    'Zournal++ - Fast Portable PDF & Ink Notebook',
     $AppId
 )
 Write-Host "Created Start Menu shortcut: $StartMenuLnk" -ForegroundColor Green
@@ -154,7 +154,7 @@ if ($CreateDesktopShortcut) {
         $DesktopLnk,
         $ExePath,
         $DistBin,
-        'Zournal++ — Fast Portable PDF & Ink Notebook',
+        'Zournal++ - Fast Portable PDF & Ink Notebook',
         $AppId
     )
     Write-Host "Created Desktop shortcut: $DesktopLnk" -ForegroundColor Green
